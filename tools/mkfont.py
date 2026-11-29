@@ -276,6 +276,7 @@ icon("NW_ICON_BELL", 26, "M5 17 H19 L17 14 V10 A5 5 0 0 0 7 10 V14 L5 17 Z M10 2
 icon("NW_ICON_SIGNAL", 26, "M3 16 H6 V21 H3 Z M9 12 H12 V21 H9 Z M15 8 H18 V21 H15 Z", "The design's signal icon", filled=True)
 icon("NW_ICON_COMPASS", 26, "M12 3 L21 12 L12 21 L3 12 Z M12 8 L14 12 L12 16 L10 12 Z", "The design's diamond icon with a needle in it, for the compass")
 icon("NW_ICON_PIN", 26, "M12 21 L6 11 A6 6 0 1 1 18 11 Z M10 9 A2 2 0 1 0 14 9 A2 2 0 1 0 10 9 Z", "A map pin in the manner of the design's icons, for the satellite receiver")
+icon("NW_ICON_NOTE", 26, "M9 18 V5 L19 3 V16 M9 18 A3 2.5 0 1 1 3 18 A3 2.5 0 1 1 9 18 Z M19 16 A3 2.5 0 1 1 13 16 A3 2.5 0 1 1 19 16 Z", "Two joined notes in the manner of the design's icons, for the music player")
 icon("NW_ICON_PLAY", 26, "M7 4 L19 12 L7 20 Z", "The design's play icon", filled=True)
 icon("NW_ICON_DIAMOND", 44, "M12 3 L21 12 L12 21 L3 12 Z", "The design's diamond icon")
 icon("NW_ICON_GRID", 44, "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z", "The design's grid icon")

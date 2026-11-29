@@ -392,7 +392,7 @@ mod pages {
     use crate::app::pages::{drag, long_press, tap, Page};
     use crate::services::gestures::Direction::{self, Down, Left, Right, Up};
 
-    const PAGES: [Page; 16] = [Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds];
+    const PAGES: [Page; 18] = [Page::Music, Page::Search, Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds];
     const DIRECTIONS: [Direction; 4] = [Left, Right, Up, Down];
 
     /// Every page with every direction: the whole table.
@@ -462,7 +462,7 @@ mod pages {
     fn long_press_and_back() {
         assert_eq!(long_press(Page::Face), Some(Page::Faces));
         assert_eq!(long_press(Page::Status), Some(Page::Cards));
-        for page in [Page::Launcher, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices] {
+        for page in [Page::Launcher, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices, Page::Search, Page::Music] {
             assert_eq!(long_press(page), None);
         }
         // A tap leaves what a long press opened, back to where it came from.
@@ -472,7 +472,7 @@ mod pages {
                 None => {}
             }
         }
-        for page in [Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices] {
+        for page in [Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices, Page::Search, Page::Music] {
             assert_eq!(tap(page), None);
         }
     }
@@ -1733,6 +1733,27 @@ mod pair_table {
     }
 
     #[test]
+    fn a_device_that_paired_anew_gets_its_record_renewed_in_place() {
+        let mut table = found();
+        assert_eq!(store(&mut table, &made(0x0012, 9)), Ok(3));
+        table[3 * SLOT_LEN + 0x8C] = b'N';
+        let before = table;
+        // The same device with a new key under another id.
+        let mut again = made(0x0013, 9);
+        again[9] = 0xA5;
+        assert_eq!(store(&mut table, &again), Err(Refused::Held));
+        assert_eq!(renew(&mut table, &again), Some((3, 0x0012)));
+        assert_eq!(&table[3 * SLOT_LEN..3 * SLOT_LEN + RECORD_LEN], &again[..]);
+        // Name and type stay, and so does every other slot.
+        assert_eq!(table[3 * SLOT_LEN + RECORD_LEN..4 * SLOT_LEN], before[3 * SLOT_LEN + RECORD_LEN..4 * SLOT_LEN]);
+        assert_eq!(table[..3 * SLOT_LEN], before[..3 * SLOT_LEN]);
+        assert_eq!(table[4 * SLOT_LEN..], before[4 * SLOT_LEN..]);
+        assert!(uses(&table, 0x0013) && !uses(&table, 0x0012));
+        // A device the table does not hold is not put anywhere by this.
+        assert_eq!(renew(&mut table, &made(0x0014, 77)), None);
+    }
+
+    #[test]
     fn removing_clears_the_slot_and_says_whether_the_id_is_still_in_use() {
         let mut t = found();
         assert_eq!(remove(&mut t, 5), None);
@@ -1743,5 +1764,188 @@ mod pair_table {
         assert_eq!(remove(&mut t, 0), Some((0x10, false)));
         assert_eq!(entries(&t).count(), 0);
         assert_eq!(free_slot(&t), Some(2));
+    }
+}
+
+/// `services::inquiry`: a found device's report and the list of them.
+#[cfg(test)]
+mod inquiry {
+    use crate::services::inquiry::*;
+
+    fn report(last: u8, class: [u8; 3], fields: &[u8]) -> Vec<u8> {
+        let mut r = vec![last, 0, 0, 0, 0, 2];
+        r.extend_from_slice(&class);
+        r.push(0xC4);
+        r.extend_from_slice(fields);
+        r
+    }
+
+    #[test]
+    fn a_report_is_taken_apart() {
+        // Flags, a list of services, then the whole name.
+        let fields = [2, 1, 6, 3, 3, 0x0B, 0x11, 5, 9, b'B', b'u', b'd', b's'];
+        let found = parse(&report(7, [0x04, 0x04, 0x24], &fields)).unwrap();
+        assert_eq!(found.address, [7, 0, 0, 0, 0, 2]);
+        assert_eq!(found.rssi, -60);
+        assert_eq!(found.name(), "Buds");
+        assert!(found.is_audio());
+        assert_eq!(parse(&[0; 9]), None);
+    }
+
+    #[test]
+    fn names() {
+        // The whole name wins over the one cut short, wherever it stands.
+        assert_eq!(announced_name(&[3, 8, b'A', b'B', 4, 9, b'A', b'B', b'C']), Some(&b"ABC"[..]));
+        assert_eq!(announced_name(&[3, 8, b'A', b'B']), Some(&b"AB"[..]));
+        assert_eq!(announced_name(&[2, 1, 6]), None);
+        // A field that says it is longer than what is left ends the row.
+        assert_eq!(announced_name(&[2, 1, 6, 9, 9, b'A']), None);
+        assert_eq!(announced_name(&[]), None);
+        // What the display has no character for becomes a question
+        // mark, and a name is cut at the length kept.
+        let mut fields = vec![4, 9, b'a', 0xC3, 0xA4];
+        assert_eq!(parse(&report(1, [0, 4, 0], &fields)).unwrap().name(), "a??");
+        fields = vec![41, 9];
+        fields.extend_from_slice(&[b'x'; 40]);
+        assert_eq!(parse(&report(1, [0, 4, 0], &fields)).unwrap().name().len(), NAME_MAX);
+    }
+
+    #[test]
+    fn what_counts_as_audio() {
+        let class = |class| parse(&report(1, class, &[])).unwrap().is_audio();
+        assert!(class([0x04, 0x04, 0x24]));
+        assert!(class([0x18, 0x04, 0x20]));
+        assert!(class([0x00, 0x00, 0x24]));
+        // A phone and a computer.
+        assert!(!class([0x0C, 0x02, 0x5A]));
+        assert!(!class([0x04, 0x01, 0x10]));
+    }
+
+    #[test]
+    fn the_list() {
+        let at = |last: u8, rssi: i8, fields: &[u8]| {
+            let mut found = parse(&report(last, [0, 4, 0], fields)).unwrap();
+            found.rssi = rssi;
+            found
+        };
+        let mut list = List::new();
+        assert!(list.add(at(1, -80, &[])));
+        assert!(!list.add(at(1, -80, &[])));
+        // The same device again, now with its name: one entry still,
+        // and a later report without the name does not take it away.
+        assert!(list.add(at(1, -80, &[2, 9, b'A'])));
+        assert!(!list.add(at(1, -80, &[])));
+        assert_eq!(list.found().len(), 1);
+        assert_eq!(list.found()[0].name(), "A");
+        // The strongest comes first.
+        assert!(list.add(at(2, -40, &[])));
+        assert!(list.add(at(3, -60, &[])));
+        assert_eq!(list.found().iter().map(|f| f.address[0]).collect::<Vec<_>>(), [2, 3, 1]);
+        // A device whose signal changed moves.
+        assert!(list.add(at(1, -50, &[])));
+        assert_eq!(list.found().iter().map(|f| f.address[0]).collect::<Vec<_>>(), [2, 1, 3]);
+        assert_eq!(list.found()[1].name(), "A");
+        assert!(list.add(at(4, -70, &[])));
+        assert!(list.add(at(5, -90, &[])));
+        assert_eq!(list.found().len(), MOST);
+        // Full: a weaker one is not taken, a stronger one takes the
+        // weakest's place.
+        assert!(!list.add(at(6, -95, &[])));
+        assert!(list.add(at(7, -45, &[])));
+        assert_eq!(list.found().iter().map(|f| f.address[0]).collect::<Vec<_>>(), [2, 7, 1, 3, 4]);
+    }
+}
+
+/// `services::playlist`: the music files and the pieces a file is sent in.
+#[cfg(test)]
+mod playlist {
+    use crate::services::playlist::*;
+
+    #[test]
+    fn what_is_a_music_file() {
+        assert_eq!(codec("Song.mp3"), Some(0));
+        assert_eq!(codec("SONG.MP3"), Some(0));
+        assert_eq!(codec("talk.aac"), Some(1));
+        assert_eq!(codec("a.b.Mp3"), Some(0));
+        assert_eq!(codec("cover.jpg"), None);
+        assert_eq!(codec("mp3"), None);
+        assert!(Track::new("x.mp3", 0, false).is_none());
+        assert!(Track::new(&("n".repeat(NAME_MAX - 4) + ".mp3"), 1, false).is_some());
+        assert!(Track::new(&("n".repeat(NAME_MAX - 3) + ".mp3"), 1, false).is_none());
+    }
+
+    #[test]
+    fn pieces() {
+        assert_eq!(piece(0x1400 * 2 + 5, 0), Some((0, 0x1400)));
+        assert_eq!(piece(0x1400 * 2 + 5, 2), Some((0x2800, 5)));
+        assert_eq!(piece(0x1400 * 2 + 5, 3), None);
+        assert_eq!(piece(0x1400 * 2, 1), Some((0x1400, 0x1400)));
+        assert_eq!(piece(0x1400 * 2, 2), None);
+        assert_eq!(piece(0, 0), None);
+        assert_eq!(piece(u32::MAX, 0xFFFF), Some((0xFFFF * 0x1400, 0x1400)));
+        assert_eq!(Track::new("a.mp3", 0x1400 * 2 + 5, false).unwrap().pieces(), 3);
+    }
+
+    #[test]
+    fn the_list() {
+        let mut list = List::new();
+        assert_eq!(list.after(0), None);
+        assert!(list.add("one.mp3", 10, false));
+        assert!(!list.add("notes.txt", 10, false));
+        assert!(list.add("two.aac", 10, false));
+        assert!(list.add("three.mp3", 10, true));
+        assert_eq!(list.tracks().iter().map(|t| t.name()).collect::<Vec<_>>(), ["one.mp3", "two.aac", "three.mp3"]);
+        assert!(list.tracks()[2].built_in);
+        assert!(list.holds("ONE.MP3") && !list.holds("four.mp3"));
+        // Round at both ends.
+        assert_eq!((list.after(0), list.after(2)), (Some(1), Some(0)));
+        assert_eq!((list.before(0), list.before(2)), (Some(2), Some(1)));
+        for n in 3..MOST {
+            assert!(list.add("more.mp3", n as u32, false));
+        }
+        assert!(!list.add("one too many.mp3", 10, false));
+    }
+}
+
+/// `app::music`: the player's page.
+#[cfg(test)]
+mod music_page {
+    use crate::app::music::*;
+
+    fn view(count: u8, current: u8) -> View {
+        View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS] }
+    }
+
+    #[test]
+    fn the_chosen_track_is_in_sight() {
+        assert_eq!(first_shown(0, 0), 0);
+        assert_eq!(first_shown(3, 2), 0);
+        assert_eq!(first_shown(10, 0), 0);
+        assert_eq!(first_shown(10, 1), 0);
+        assert_eq!(first_shown(10, 5), 4);
+        assert_eq!(first_shown(10, 9), 6);
+    }
+
+    #[test]
+    fn taps() {
+        let v = view(10, 5);
+        let middle = |n: usize| button_rect(n).center();
+        assert_eq!(tap_at(middle(0).x, middle(0).y, &v), Some(Tap::Previous));
+        assert_eq!(tap_at(middle(1).x, middle(1).y, &v), Some(Tap::Toggle));
+        assert_eq!(tap_at(middle(2).x, middle(2).y, &v), Some(Tap::Next));
+        // The rows stand for the tracks from the first one shown.
+        assert_eq!(tap_at(227, 80, &v), Some(Tap::Track(4)));
+        assert_eq!(tap_at(227, 80 + 3 * 42, &v), Some(Tap::Track(7)));
+        // A row without a track, and a page without tracks.
+        assert_eq!(tap_at(227, 80 + 2 * 42, &view(2, 0)), None);
+        assert_eq!(tap_at(middle(1).x, middle(1).y, &view(0, 0)), None);
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(Row::new("Song.mp3").len, 4);
+        let long = Row::new("A Very Long Name Of A Song That Goes On.mp3");
+        assert_eq!(long.len as usize, NAME_SHOWN);
+        assert_eq!(&Row::new("caf\u{e9}.mp3").name[..5], b"caf??");
     }
 }

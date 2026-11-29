@@ -11,10 +11,15 @@ pub mod font_data;
 pub mod gestures;
 pub mod log;
 pub mod pair_table;
+pub mod inquiry;
+pub mod music;
 pub mod pairing;
+pub mod playlist;
+pub mod search;
 pub mod progress;
 #[allow(dead_code)] // some read helpers have no caller at the moment
 pub mod storage;
+pub mod tone;
 pub mod turn;
 pub mod update;
 pub mod wav;

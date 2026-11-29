@@ -92,6 +92,36 @@ fn main() {
             let view = w301_host::app::devices::View { count: 3, index: 1, kind: 2, address: [0x02, 0x1A, 0x7D, 0x00, 0x3C, 0x5E], serial: true, asking, unsaved: false };
             w301_host::app::devices::draw(&mut frame, &whole, &view);
         }
+        Some("search") | Some("search-ended") | Some("search-connected") => {
+            use w301_host::app::search::{Kept, State, View};
+            use w301_host::services::inquiry::{parse, List};
+            let mut list = List::new();
+            for (n, name) in ["WH-1000XM4", "Kitchen Speaker", "", "Living Room TV", "[TV] Samsung 7 Series (55)"].iter().enumerate() {
+                let mut report = vec![n as u8, 0, 0, 0, 0, 0, 0x04, 0x04, 0x24, 0xD0 - 8 * n as u8];
+                if !name.is_empty() {
+                    report.push(name.len() as u8 + 1);
+                    report.push(9);
+                    report.extend_from_slice(name.as_bytes());
+                }
+                list.add(parse(&report).unwrap());
+            }
+            let (state, kept) = match args.get(2).map(|s| s.as_str()) {
+                Some("search") => (State::Searching, Kept::Unknown),
+                Some("search-ended") => (State::Ended, Kept::Unknown),
+                _ => (State::Connected, Kept::Yes),
+            };
+            w301_host::app::search::draw(&mut frame, &whole, &View { state, list, chosen: list.items[0], kept, sound: w301_host::app::search::Sound::None });
+        }
+        Some("music") | Some("music-none") => {
+            use w301_host::app::music::{draw, Row, State, View, ROWS};
+            let names = ["Flying freely.mp3", "01 - Opening Night.mp3", "A Very Long Name Of A Song That Goes On.mp3", "podcast-episode-12.aac", "last.mp3"];
+            let mut rows = [Row::NONE; ROWS];
+            for (row, name) in rows.iter_mut().zip(names) {
+                *row = Row::new(name);
+            }
+            let count = if args.get(2).map(|s| s.as_str()) == Some("music") { names.len() as u8 } else { 0 };
+            draw(&mut frame, &whole, &View { state: State::Playing, count, current: 1, percent: 37, first: 0, rows });
+        }
         Some("pair") => w301_host::app::pair::draw(&mut frame, &whole, &w301_host::app::pair::View { state: w301_host::app::pair::State::Ready, suffix: *b"1A2B" }),
         Some("offer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Offered, 0, 0),
         Some("transfer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Receiving, 42, 0),

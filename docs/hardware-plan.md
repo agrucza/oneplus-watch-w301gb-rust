@@ -1505,6 +1505,171 @@ free. The watch's name is given at every start now (step 4 of the
 set-up), not only on the pairing page: a paired phone that connected
 after a restart had shown the chip's own name, "OPPO Watch RX 1122".
 
+**Headphones: the search (2026-11-27; measured on the watch) and
+connecting (built, not yet tried).** Read in the stock firmware (notes outside the
+repository): music for a headset does not go over an audio line. The
+host sends the file's bytes as they are (`.mp3` or `.aac`) to the chip
+over the same serial line, 0x1400 bytes a packet (command 0x0508),
+one packet for each request of the chip (event 0x050A); the chip
+decodes. Sounds go the same way as samples. A headset is connected
+with 0x0501 (address last byte first, then 1), which is the only
+thing the host does to pair one; play is 0x050C, 0x0706, 0x0503. The
+search is 0x0007 with 1 to start and 0 to end, with no time limit on
+the host's side; a result (event 0x0006) carries the address in six
+bytes, the class of device in three, a signal strength, and from byte
+10 the device's announcement, in which the name is the field of type
+9 or 8. The stock firmware lists a result if byte 8 is 0x24 or byte 7
+is 4, which is the class of an audio device. Checked in the
+disassembly by hand so far: the search command (0x0802B050,
+0x0802B062, 0x0806893C), the result's layout and rule (0x0802BD94),
+the connect command (0x08063A76, 0x080BC7BC: the address goes out in
+the byte order the result brought it) and the numbers of the audio
+events (0x080643AC).
+
+Decided by the user: the search is a button on the pairing page; only
+audio devices are listed; a pairing question for a headset the wearer
+tapped is answered with yes without asking again. Built: `SEARCH` on
+the pairing page opens a page on which the search runs while it is
+shown (`services::search`, `services::inquiry` for the report and the
+list, tested on the PC); the five audio devices with the strongest
+signal are listed by name, strongest first (the user's decision,
+after the first search brought in neighbours' devices too); after the
+chip says the search is over, `SEARCH AGAIN` starts another. The page stays lit for 2 minutes and a
+lowered wrist does not blank it, as on the pairing page. The log gets
+a line a report with class, signal strength, the length of the name
+and the announcement's field types, never the address or the name.
+
+Measured: a search ends by itself after 6.4 s (twice). A device is
+often reported twice, first in 10 bytes without an announcement, then
+with it; the name was field 9 in every report that had one. The
+user's headphones came as class `04 04 24` at -44 dBm; the others in
+range were at -66 to -92 dBm. One device of class `3c 24 08` was not
+listed: its middle byte has a further bit set besides the 4, and the
+stock firmware's rule, kept here, compares the whole byte.
+
+Connecting (built): a tap on a listed device ends the search and
+sends 0x0501. The tap is the yes: `pairing` answers that device's
+question without asking and keeps its record like a phone's, until
+the search page is left. With no slot free for a device not yet in
+the table nothing is sent and the page says so. The page shows
+connecting, then connected (event 0x0502) or failed (event 0x0504, or
+nothing from the chip within 30 s), and whether the device is kept.
+Nothing disconnects from the watch's side.
+
+Measured (2026-11-29): 0.5 s after 0x0501 the chip reported the
+connection, 6.3 s later the pairing's end (success) and the record
+(id 0x0010, the one freed by the removal before), which was stored in
+slot 4; no question was put by the chip. Event 0x0502 (9 bytes,
+handle 1) came 9.3 s after the tap, then 0x0514 with the device's name
+behind a length byte, 0x0701 and 0x070C `00 00 32`. The PC connected
+and fetched the log with the headphones connected.
+
+A sound to the headphones (measured 2026-11-29). Decided by the user:
+first a watch sound from a test button; then the watch's sounds go to
+the headphones while some are connected. Checked in the disassembly
+by hand: the start (0x0806769E: 0x050C, the volume, 0x050D `44 AC`),
+the data command's layout (0x080A795A: the piece's number in two
+bytes, then the bytes), where the request's two numbers stand
+(0x08096E06: bytes 2..3 and 4..5) and which piece answers it
+(0x080642D6), and the end (0x0806767C: 0x0509 `02 00`). From the side
+notes only: the silence around the samples (0x080678FC).
+`services::tone` sends a sound file that way. The stock firmware
+answers a request from its interrupt handler; here the main loop
+does, which is fast enough:
+
+- `sms.wav` (258,048 bytes of samples, with the silence 65 pieces)
+  played cleanly twice. The chip asked for a piece every 19 to 46 ms,
+  none twice; the first request came 130 to 150 ms after the start,
+  following an event 0x0507 `01 00`. A request is 6 bytes: `00 14`
+  (the piece's size), the piece wanted, the piece it has.
+- Every command of the audio group is answered by event 0x0501 with a
+  status; the first of the three start commands (0x050C with 1) got
+  7, the others 0. What 7 says is not known; the sound played.
+- 230 ms after the end was told the chip sent 0x0512 with 2 (played
+  out), then 0x0508 `01 00`.
+- After a restart the headphones, switched on, connected by
+  themselves within 15 s (0x0502 without anything sent from here).
+
+Built on that and measured the same day (the alarm's sound in full,
+492 pieces in 14.3 s without a piece asked for twice; three sounds
+ended by a tap, after which the chip reported "played out" within
+0.25 s each time and the next sound played; the test tone and, with
+the headphones off, the message's sound on the speaker): with
+headphones connected the sounds app
+and the event sounds send their file to them instead of the speaker,
+at 3, 6, 9 or 12 of 15 for the four steps of the volume setting; a
+file that is not 44.1 kHz, two channels, 16 bits (the test tone), and
+the recording, still go to the speaker. A tap on the sounds page
+while one plays to the headphones ends it: no more pieces, and the
+end is told at the chip's next request. The search page, opened with
+headphones connected, shows them instead of searching, with `PLAY`
+for the message's sound. And decided by the user: a device tapped on
+the search page that pairs anew gets its own entry in the table
+renewed (`pair_table::renew`: the record in place, type and name
+kept), the chip being told to forget the old record if its id is no
+longer used; nothing else in the table is ever replaced.
+
+**Music to the headphones (2026-11-29; playing, pause and the end of
+a file measured; going on after a pause not yet).** Decided by the user: files come onto the watch with a
+command of `tools/ota.sh` (not built yet), the player is an app in the
+launcher, and it is built whole: pause, next and previous, playing on
+to the next file, the headphones' buttons. Checked in the disassembly
+by hand: the start (0x08063EAE: 0x050C with 1, 0x0706 with 1 and
+eight zeros, 0x0503 with codec, handle, 2, 1; the builder 0x080BC81A),
+pause (0x08063C9E: 0x0706 with zeros, 0x0504 with the handle), the
+end of an MP3 file's data (0x08063C44: 0x0509 `01 00`), the answer to
+a request (0x080642D6) and that 0x051A is sent on the way to a new
+file (0x08063DD8). From the side notes only: what the events 0x0507,
+0x050B, 0x050C, 0x050D and 0x0512 mean, that the chip names the piece
+to go on with after a pause, and the buttons' events 0x0703 to 0x0707.
+The stock firmware keeps music in `3:music/`, and a file came with
+the watch: `1:packetA/tone/Flying freely.mp3`.
+
+Measured in the first try: the file that came with the watch (472,354
+bytes, 93 pieces) played; the chip asks for a piece about every 0.35 s
+once it has started, after five quick ones. "Started" (0x0507) came
+0.3 s after the start, which is also answered by 0x0513 without
+bytes and a status 7 as with a sound; 0x0706 is answered by 0x07FF
+with 0. The headphones' button came as 0x0705 (2 bytes). After the
+end was told in the middle of a file (0x0509), 0x0512 with 1 followed
+0.6 s later. After a pause (0x0706 with zeros, 0x0504), 0x050B
+followed 0.57 s later, then 0x0508 `01 00`: 0x050B says that the
+stream has stopped, not that the file is through. The first build
+took it for the latter and went on to the next file at every pause;
+corrected. After that wrong start of another file the chip first
+asked for the piece after the one it had (47), then for 0. The music
+folder already held a copy of the file that came with the watch, so
+it stood in the list twice; the one on the image volume is now left
+out when the folder has a file of that name.
+
+Measured in the second try: a paused file stays paused; about 0.5 s
+after 0x050B the chip sends 0x050D with 3, answered with 0x051A as
+the stock firmware does. When the start is sent again the chip asks
+for piece 0, whoever paused (the watch or the headphones' button,
+whose "play" came as 0x0703): it does not keep the place, so the file
+began anew. Now the watch keeps it: the first piece the chip asks for
+after a pause is answered with the piece the file had come to, less
+five (what the chip holds ahead and drops), and the chip's numbers
+are counted from there. The file played to its end; 0.55 s after the
+end was told the chip sent 0x0512 with 1.
+
+Built: `services::music` and `services::playlist` (the list and the
+pieces, tested on the PC). The list is the music folder's `.mp3` and
+`.aac` files, then the one that came with the watch; up to 24, names
+up to 64 bytes. A request is answered with the piece it names, read
+from the file at that piece's place, so the chip may ask for any;
+after the last piece the end is told. When the chip says it is
+through, the next file follows, and nothing after the last. Next,
+previous or another file while one plays: the end is told and the new
+file starts when the chip says it is through, or after 3 s. Without a
+request for 3 s while playing the file is given up. The volume is the
+watch's setting (3, 6, 9, 12 of 15), sent when the chip says it has
+started and when the setting changes. While music plays, the watch's
+sounds go to the speaker. The page (`app::music`) shows four names at
+a time around the chosen one, the state, how far the file is, and
+previous, play or pause, next; a tap on a name plays it, on the one
+that plays stops it. File names stay out of the log.
+
 Found on the way: `factory::bluetooth_address` could be called once
 only (its buffer was a one-time one), so setting the chip up again
 after switching it off and on would have failed at the address. It

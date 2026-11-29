@@ -642,10 +642,61 @@ impl FileReader {
         Ok(done)
     }
 
+    /// Go to `offset` bytes from the start; the next `read` begins there.
+    pub fn seek(&mut self, offset: u32) -> Result<(), ()> {
+        self.manager.file_seek_from_start(self.file, offset).map_err(|_| ())
+    }
+
     pub fn close(self) {
         let _ = self.manager.close_file(self.file);
         let _ = self.manager.close_volume(self.volume);
     }
+}
+
+/// Call `each` with the name and size of every file in the folder `path`
+/// on `partition` (long names where the folder has them). On failure
+/// returns the step: 2 volume, 3 root, 4 folder not found, 5 reading.
+pub fn list_files(partition: Partition, path: &str, mut each: impl FnMut(&str, u32)) -> Result<(), u8> {
+    let manager = VolumeManager::new(Emmc { partition, writable: false }, FileClock);
+    let volume = manager.open_raw_volume(VolumeIdx(0)).map_err(|_| 2)?;
+    let listed = (|| {
+        let mut dir = manager.open_root_dir(volume).map_err(|_| 3)?;
+        for part in path.split('/').filter(|p| !p.is_empty()) {
+            let found = lookup(&manager, dir, part);
+            let next = match found {
+                Ok(Some((short, true))) => manager.open_dir(dir, &short).map_err(|_| 4),
+                _ => Err(4),
+            };
+            let _ = manager.close_dir(dir);
+            dir = next?;
+        }
+        let mut storage = [0u8; 128];
+        let mut lfn = LfnBuffer::new(&mut storage);
+        let mut short_name = [0u8; 12];
+        let listed = manager.iterate_dir_lfn(dir, &mut lfn, |entry, long| {
+            if entry.attributes.is_directory() || entry.attributes.is_volume() {
+                return ControlFlow::Continue(());
+            }
+            match long {
+                Some(long) => each(long, entry.size),
+                None => {
+                    // The short name, written out as "BASE.EXT".
+                    let (base, ext) = (entry.name.base_name(), entry.name.extension());
+                    let mut n = 0;
+                    for &byte in base.iter().chain(if ext.is_empty() { [].iter() } else { b".".iter() }).chain(ext.iter()) {
+                        short_name[n] = byte;
+                        n += 1;
+                    }
+                    each(core::str::from_utf8(&short_name[..n]).unwrap_or(""), entry.size);
+                }
+            }
+            ControlFlow::Continue(())
+        });
+        let _ = manager.close_dir(dir);
+        listed.map_err(|_| 5)
+    })();
+    let _ = manager.close_volume(volume);
+    listed
 }
 
 /// True if the file at `path` on `partition` starts with exactly the bytes

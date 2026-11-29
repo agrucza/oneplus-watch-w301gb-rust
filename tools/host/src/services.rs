@@ -12,3 +12,7 @@ pub mod wav;
 pub mod progress;
 #[path = "../../../src/services/pair_table.rs"]
 pub mod pair_table;
+#[path = "../../../src/services/inquiry.rs"]
+pub mod inquiry;
+#[path = "../../../src/services/playlist.rs"]
+pub mod playlist;

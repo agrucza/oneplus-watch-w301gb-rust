@@ -71,6 +71,54 @@ pub const CMD_SET_LOCAL_NAME: u16 = 0x0012;
 
 // Events seen so far.
 /// Answer to most commands: 1 byte, 0 = accepted.
+/// Search for devices that can be found: `[1]` starts it, `[0]` ends
+/// it (the stock app's 0x0802B050 and 0x0802B062).
+pub const CMD_INQUIRY: u16 = 0x0007;
+/// A device the search found (`services::inquiry`), and the search's end.
+pub const EVT_INQUIRY_RESULT: u16 = 0x0006;
+pub const EVT_INQUIRY_COMPLETE: u16 = 0x0007;
+/// Connect to an audio device: its address as the search reported it,
+/// then 1 (the stock app's 0x08063A76 and 0x080BC7BC).
+pub const CMD_AUDIO_CONNECT: u16 = 0x0501;
+/// An audio device is connected: its address and a handle (u16).
+pub const EVT_AUDIO_CONNECTED: u16 = 0x0502;
+/// The stock app shows "connect failed" at this one.
+pub const EVT_AUDIO_CONNECT_FAILED: u16 = 0x0504;
+pub const EVT_AUDIO_DISCONNECTED: u16 = 0x0505;
+/// The connected audio device's name: its address, a length, the name
+/// (measured; the stock app writes it to the pairing table).
+pub const EVT_AUDIO_NAME: u16 = 0x0514;
+/// A sound to connected headphones (`services::tone`): where it goes
+/// (1 the headphones), the volume (0 to 15), the start of a stream of
+/// samples (the rate in two bytes), a piece of it, and its end.
+pub const CMD_AUDIO_OUTPUT: u16 = 0x050C;
+pub const CMD_AUDIO_VOLUME: u16 = 0x051B;
+pub const CMD_AUDIO_TONE_START: u16 = 0x050D;
+pub const CMD_AUDIO_DATA: u16 = 0x0508;
+pub const CMD_AUDIO_NO_MORE: u16 = 0x0509;
+/// The chip asks for the next piece, and says a source has played out.
+/// The chip's answer to a command of the audio group: 0 is "taken".
+pub const EVT_AUDIO_STATUS: u16 = 0x0501;
+pub const EVT_AUDIO_DATA_REQUEST: u16 = 0x050A;
+pub const EVT_AUDIO_PLAYED_OUT: u16 = 0x0512;
+/// Music to connected headphones (`services::music`): start (codec,
+/// the handle, 2, 1), stop or pause (the handle), "drop what you hold",
+/// and what the player is doing (1 playing or 0, then eight zeros).
+pub const CMD_AUDIO_START: u16 = 0x0503;
+pub const CMD_AUDIO_STOP: u16 = 0x0504;
+pub const CMD_AUDIO_DROP: u16 = 0x051A;
+pub const CMD_PLAYER_STATUS: u16 = 0x0706;
+/// The chip has started, is through with what it was given, cannot
+/// play the file, and an event the stock app answers with the drop.
+pub const EVT_AUDIO_STARTED: u16 = 0x0507;
+pub const EVT_AUDIO_ENDED: u16 = 0x050B;
+pub const EVT_AUDIO_FILE_ERROR: u16 = 0x050C;
+pub const EVT_AUDIO_DROP_ASKED: u16 = 0x050D;
+/// The headphones' buttons.
+pub const EVT_BUTTON_PLAY: u16 = 0x0703;
+pub const EVT_BUTTON_PAUSE: u16 = 0x0705;
+pub const EVT_BUTTON_NEXT: u16 = 0x0706;
+pub const EVT_BUTTON_PREVIOUS: u16 = 0x0707;
 pub const EVT_COMMAND_STATUS: u16 = 0x0001;
 /// The chip has (re)started and is ready for commands.
 pub const EVT_DEVICE_STARTED: u16 = 0x0005;

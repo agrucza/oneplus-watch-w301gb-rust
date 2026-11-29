@@ -40,3 +40,7 @@ pub mod gps;
 pub mod pair;
 #[path = "../../../src/app/devices.rs"]
 pub mod devices;
+#[path = "../../../src/app/search.rs"]
+pub mod search;
+#[path = "../../../src/app/music.rs"]
+pub mod music;

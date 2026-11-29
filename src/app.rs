@@ -10,11 +10,13 @@ mod gps;
 mod launcher;
 mod menu;
 mod motion;
+mod music;
 mod pages;
 mod pair;
 mod picker;
 mod panels;
 mod power;
+mod search;
 mod settings;
 mod shared;
 mod sounds;
@@ -873,6 +875,14 @@ struct Screen {
     /// What the page of paired devices shows, which of them, and whether
     /// the question to remove it is up.
     devices: devices::View,
+    /// What the search for headphones shows, and the number of the
+    /// list it was made from.
+    search: search::View,
+    /// What the music player's page shows, and the number of the list
+    /// its rows were made from.
+    music: music::View,
+    music_changes: u8,
+    search_changes: u8,
     device: usize,
     device_asking: bool,
     /// The Bluetooth transfer the transfer page shows.
@@ -952,6 +962,10 @@ impl Screen {
             gps_since: None,
             pair: pair::View { state: pair::State::Starting, suffix: [0; 4] },
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false },
+            search: search::View { state: search::State::Starting, list: crate::services::inquiry::List::new(), chosen: crate::services::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
+            search_changes: 0,
+            music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS] },
+            music_changes: 0,
             device: 0,
             device_asking: false,
             transfer: None,
@@ -1082,9 +1096,9 @@ impl Screen {
     async fn gesture(&mut self, gesture: WristGesture, log: &mut Log) -> bool {
         let show = match gesture {
             WristGesture::Raised if !self.visible && self.settings.raise_to_wake => true,
-            // What is to be seen through stays: the pairing page, a
-            // question, a transfer.
-            WristGesture::Lowered if self.visible && self.settings.raise_to_wake && !matches!(self.page, Page::Pair | Page::Transfer) => false,
+            // What is to be seen through stays: the pairing page, the
+            // search for headphones, a question, a transfer.
+            WristGesture::Lowered if self.visible && self.settings.raise_to_wake && !matches!(self.page, Page::Pair | Page::Search | Page::Transfer) => false,
             _ => return false,
         };
         self.visible = show;
@@ -1119,7 +1133,7 @@ impl Screen {
             // touching.
             Page::Gps => GPS_LIT,
             // As long as the watch is to be found by new devices.
-            Page::Pair => PAIR_LIT,
+            Page::Pair | Page::Search => PAIR_LIT,
             _ => Duration::from_secs(self.settings.display_off_s as u64),
         };
         if !self.visible || self.pull.is_some() || self.visible_since.max(self.active_at).elapsed() < timeout {
@@ -1235,6 +1249,11 @@ impl Screen {
                                 launcher::App::Compass => Page::Compass,
                                 launcher::App::Gps => Page::Gps,
                                 launcher::App::Sound => Page::Sounds,
+                                launcher::App::Music => {
+                                    // Files may have come since it was last open.
+                                    crate::services::music::rescan();
+                                    Page::Music
+                                }
                                 launcher::App::Power => Page::Power,
                             };
                             self.go_to(page, log);
@@ -1273,6 +1292,29 @@ impl Screen {
                         self.device = 0;
                         self.device_asking = false;
                         self.go_to(Page::Devices, log);
+                    } else if pair::search_at(x, y) {
+                        self.go_to(Page::Search, log);
+                    }
+                } else if self.page == Page::Music {
+                    use crate::services::music::{command, Command};
+                    match music::tap_at(x, y, &self.music) {
+                        // A tap on the track that plays stops it.
+                        Some(music::Tap::Track(n)) if n == self.music.current as usize && matches!(self.music.state, music::State::Starting | music::State::Playing | music::State::Paused) => command(Command::Stop),
+                        Some(music::Tap::Track(n)) => command(Command::Play(n)),
+                        Some(music::Tap::Previous) => command(Command::Previous),
+                        Some(music::Tap::Toggle) => command(Command::Toggle),
+                        Some(music::Tap::Next) => command(Command::Next),
+                        None => {}
+                    }
+                } else if self.page == Page::Search {
+                    if search::play_at(x, y, &self.search) {
+                        let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
+                        crate::services::tone::play();
+                    } else if search::again_at(x, y, &self.search) {
+                        crate::services::search::again();
+                    } else if let Some(n) = search::device_at(x, y, &self.search) {
+                        let _ = writeln!(log.stamp(), "search: place {} of the list was tapped", n + 1);
+                        crate::services::search::connect(n);
                     }
                 } else if self.page == Page::Devices {
                     match devices::tap_at(x, y, &self.devices) {
@@ -1727,6 +1769,32 @@ impl Screen {
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
                 gps::draw(&mut canvas, &area, &self.gps);
+            }
+            self.t.front[page] = back;
+            return Some((started, changes.area(face::whole())));
+        }
+        if self.page == Page::Music {
+            let changes = self.t.damage[page].take(back);
+            if changes.is_empty() {
+                return None;
+            }
+            let mut canvas = self.panel.canvas(frame);
+            for area in changes.rects(face::whole()) {
+                canvas.clip_to(&area);
+                music::draw(&mut canvas, &area, &self.music);
+            }
+            self.t.front[page] = back;
+            return Some((started, changes.area(face::whole())));
+        }
+        if self.page == Page::Search {
+            let changes = self.t.damage[page].take(back);
+            if changes.is_empty() {
+                return None;
+            }
+            let mut canvas = self.panel.canvas(frame);
+            for area in changes.rects(face::whole()) {
+                canvas.clip_to(&area);
+                search::draw(&mut canvas, &area, &self.search);
             }
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));
@@ -2322,7 +2390,7 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         // wearer.
         let asked = crate::services::progress::now().is_some_and(|(what, _)| what == crate::services::progress::Transfer::OfferedPairing);
         crate::services::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
-        if !matches!(screen.page, Page::Pair | Page::Transfer) && crate::services::pairing::stage() != crate::services::pairing::Stage::Starting {
+        if !matches!(screen.page, Page::Pair | Page::Search | Page::Transfer) && crate::services::pairing::stage() != crate::services::pairing::Stage::Starting {
             crate::services::pairing::left();
         }
         if screen.page == Page::Pair {
@@ -2341,6 +2409,74 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             if screen.visible && screen.pair != view {
                 screen.pair = view;
                 screen.t.damage[Page::Pair.index()].add(face::whole());
+                screen.changed = true;
+            }
+        }
+        // The search for headphones runs while its page is shown.
+        crate::services::search::want(screen.visible && screen.page == Page::Search);
+        if screen.page == Page::Search && screen.visible {
+            use crate::services::search::State;
+            let state = match crate::services::search::state() {
+                State::Starting => search::State::Starting,
+                State::Searching => search::State::Searching,
+                State::Ended => search::State::Ended,
+                State::Failed => search::State::Failed,
+                State::Connecting => search::State::Connecting,
+                State::Connected => search::State::Connected,
+                State::NotConnected => search::State::NotConnected,
+                State::Full => search::State::Full,
+            };
+            let kept = match crate::services::pairing::stage() {
+                crate::services::pairing::Stage::Paired => search::Kept::Yes,
+                crate::services::pairing::Stage::NotKept | crate::services::pairing::Stage::Full => search::Kept::No,
+                _ => search::Kept::Unknown,
+            };
+            let sound = match crate::services::tone::state() {
+                crate::services::tone::State::Idle => search::Sound::None,
+                crate::services::tone::State::Playing => search::Sound::Playing,
+                crate::services::tone::State::Played => search::Sound::Played,
+                crate::services::tone::State::Failed => search::Sound::Failed,
+            };
+            let changes = crate::services::search::changes();
+            if screen.search.state != state || screen.search.kept != kept || screen.search.sound != sound || screen.search_changes != changes {
+                screen.search = search::View { state, list: crate::services::search::list(), chosen: crate::services::search::chosen(), kept, sound };
+                screen.search_changes = changes;
+                screen.t.damage[Page::Search.index()].add(face::whole());
+                screen.changed = true;
+            }
+        }
+        if screen.page != Page::Search {
+            crate::services::tone::clear();
+        }
+        if screen.page == Page::Music && screen.visible {
+            use crate::services::music::{self as player, State};
+            let state = match player::state() {
+                State::Stopped => music::State::Stopped,
+                State::Starting => music::State::Starting,
+                State::Playing => music::State::Playing,
+                State::Paused => music::State::Paused,
+                State::Failed => music::State::Failed,
+                State::NoHeadphones => music::State::NoHeadphones,
+            };
+            let (current, percent, changes) = (player::current() as u8, player::percent(), player::changes());
+            if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes {
+                // The names only when the list or the place in it changed.
+                if screen.music_changes != changes || screen.music.current != current {
+                    let list = player::list();
+                    let first = music::first_shown(list.len as usize, current as usize);
+                    let mut rows = [music::Row::NONE; music::ROWS];
+                    for (row, track) in rows.iter_mut().zip(list.tracks().iter().skip(first)) {
+                        *row = music::Row::new(track.name());
+                    }
+                    screen.music.count = list.len;
+                    screen.music.first = first as u8;
+                    screen.music.rows = rows;
+                    screen.music_changes = changes;
+                }
+                screen.music.state = state;
+                screen.music.current = current;
+                screen.music.percent = percent;
+                screen.t.damage[Page::Music.index()].add(face::whole());
                 screen.changed = true;
             }
         }
@@ -2469,6 +2605,8 @@ async fn main_loop(
     let mut event_sound: Option<usize> = None;
     // The recording, to be played back on the next pass.
     let mut replay: Option<usize> = None;
+    // A sound is on its way to headphones (`services::tone`).
+    let mut to_headphones = false;
     // Whether the charger was on at the last look, and whether the low
     // battery has been told since it got low.
     let mut was_charging: Option<bool> = None;
@@ -2581,15 +2719,42 @@ async fn main_loop(
             let tapped = shared::take_sound();
             let quiet_hours = clock::now().is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
             let happened = event_sound.take().filter(|_| settings.event_sounds && !quiet_hours);
-            let playing = sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
+            // The button on the page of headphones plays the message's sound.
+            let tapped = tapped.or(crate::services::tone::take_asked().then_some(sounds::MESSAGE));
+            // A sound on its way to headphones has ended.
+            if to_headphones && !server.tone.playing() {
+                to_headphones = false;
+                shared::set_playing(None);
+            }
+            let playing = to_headphones || sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
             let start = match (tapped, playing) {
                 (Some(_), true) => {
-                    audio::cut();
+                    if to_headphones {
+                        server.tone.cut();
+                    } else {
+                        audio::cut();
+                    }
                     None
                 }
                 (Some(n), false) => Some(n),
                 (None, false) => replay.take().or(happened),
                 (None, true) => None,
+            };
+            // With headphones connected a sound file goes to them (the
+            // user's decision), at the watch's volume setting; one the
+            // chip cannot be given, and the recording, to the speaker.
+            let start = match start {
+                Some(n) if n < sounds::SOUNDS.len() && crate::services::search::connected() && !server.music.active() => {
+                    let volume = crate::services::tone::VOLUMES[settings.volume.min(3) as usize];
+                    if server.tone.start(&mut link, sensors.image, sounds::SOUNDS[n].1, volume, &mut log).await {
+                        to_headphones = true;
+                        shared::set_playing(Some(n));
+                        None
+                    } else {
+                        Some(n)
+                    }
+                }
+                other => other,
             };
             if let Some(n) = start {
                 match (sensors.audio.as_mut(), log.partition()) {
@@ -2828,6 +2993,12 @@ async fn main_loop(
         }
         let activity = server.step(&mut link, if quiet { QUIET_WAIT } else { BUSY_WAIT }, &mut log).await;
         server.pairing.poll(&mut link, &mut log).await;
+        server.search.poll(&mut link, &mut log).await;
+        server.tone.poll(&mut log);
+        if let Some(files) = log.partition() {
+            let volume = crate::services::tone::VOLUMES[shared::settings().volume.min(3) as usize];
+            server.music.poll(&mut link, sensors.image, files, crate::services::search::connected(), crate::services::search::handle(), volume, &mut log).await;
+        }
         // The chip woke the link and then said nothing: that is how the
         // chip looked when it was lost once (2026-11-23, with the "ready"
         // line not yet driven by hand). Switched off and on, it works

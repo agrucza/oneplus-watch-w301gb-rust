@@ -105,6 +105,24 @@ pub fn store(table: &mut Table, record: &[u8]) -> Result<usize, Refused> {
     Ok(n)
 }
 
+/// Put a record the chip handed over in the place of the one the table
+/// holds for the same device: the device paired anew, so the key it
+/// now has is the one in `record`. Type, name and state of the slot
+/// stay. Returns the slot and the id the old record had.
+pub fn renew(table: &mut Table, record: &[u8]) -> Option<(usize, u16)> {
+    if record.len() != RECORD_LEN || (record[0] == 0 && record[1] == 0) {
+        return None;
+    }
+    let held = entries(table).find(|e| e.address[..] == record[2..8])?;
+    table[held.slot * SLOT_LEN..held.slot * SLOT_LEN + RECORD_LEN].copy_from_slice(record);
+    Some((held.slot, held.id))
+}
+
+/// Whether any slot carries the record id `id`.
+pub fn uses(table: &Table, id: u16) -> bool {
+    entries(table).any(|e| e.id == id)
+}
+
 /// Take the device in slot `n` out and clear the slot. Returns its id
 /// and whether another slot still carries the same id (then the chip
 /// must keep that record: the stock firmware filed one device twice).

@@ -45,7 +45,16 @@ pub const NAME: &str = "OnePlus Watch ";
 
 /// The button that leads to the page of paired devices.
 pub fn devices_rect() -> Rectangle {
-    Rectangle::new(Point::new(127, 300), Size::new(200, 56))
+    Rectangle::new(Point::new(232, 300), Size::new(160, 56))
+}
+
+/// The button that leads to the search for headphones.
+pub fn search_rect() -> Rectangle {
+    Rectangle::new(Point::new(62, 300), Size::new(160, 56))
+}
+
+pub fn search_at(x: i32, y: i32) -> bool {
+    search_rect().contains(Point::new(x, y))
 }
 
 pub fn devices_at(x: i32, y: i32) -> bool {
@@ -79,8 +88,10 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         theme::centred(target, clip, 208, &NW_LABEL, core::str::from_utf8(&name).unwrap_or(""), BONE);
         theme::centred(target, clip, 252, &NW_MONO, "WHILE THIS PAGE IS SHOWN, 2 MIN", CHROME);
     }
-    let button = devices_rect();
-    theme::plate(target, clip, &button, 10, CYAN);
-    let y = button.top_left.y + (button.size.height as i32 - NW_TITLE.height as i32) / 2;
-    theme::centred(target, clip, y, &NW_TITLE, "DEVICES", BLACK);
+    for (button, word) in [(search_rect(), "SEARCH"), (devices_rect(), "DEVICES")] {
+        theme::plate(target, clip, &button, 10, CYAN);
+        let y = button.top_left.y + (button.size.height as i32 - NW_TITLE.height as i32) / 2;
+        let x = button.top_left.x + (button.size.width as i32 - NW_TITLE.measure(word)) / 2;
+        target.text(clip, x, y, &NW_TITLE, word, BLACK);
+    }
 }

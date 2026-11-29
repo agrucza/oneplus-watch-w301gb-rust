@@ -132,6 +132,9 @@ pub struct Server {
     pub connected: bool,
     /// Pairing a new device: it gets the chip's packets that are its own.
     pub pairing: crate::services::pairing::Pairing,
+    pub search: crate::services::search::Search,
+    pub tone: crate::services::tone::Tone,
+    pub music: crate::services::music::Music,
 }
 
 impl Server {
@@ -155,6 +158,9 @@ impl Server {
             image_partition,
             connected: false,
             pairing: crate::services::pairing::Pairing::new(),
+            search: crate::services::search::Search::new(),
+            tone: crate::services::tone::Tone::new(),
+            music: crate::services::music::Music::new(),
         })
     }
 
@@ -261,6 +267,29 @@ impl Server {
             }
             return Activity::Idle;
         };
+        // Music or a sound on its way to headphones: the chip's request
+        // is answered at once, with the link (`services::music`,
+        // `services::tone`). The music comes first; what neither takes
+        // is only logged.
+        let streaming = self.tone.playing() || self.music.active();
+        if matches!(
+            packet.opcode,
+            cypress::EVT_AUDIO_DATA_REQUEST | cypress::EVT_AUDIO_PLAYED_OUT | cypress::EVT_AUDIO_STARTED | cypress::EVT_AUDIO_ENDED | cypress::EVT_AUDIO_FILE_ERROR | cypress::EVT_AUDIO_DROP_ASKED | cypress::EVT_BUTTON_PLAY | cypress::EVT_BUTTON_PAUSE | cypress::EVT_BUTTON_NEXT | cypress::EVT_BUTTON_PREVIOUS
+        ) || (packet.opcode == cypress::EVT_AUDIO_STATUS && packet.payload == [0] && streaming)
+        {
+            let opcode = packet.opcode;
+            let mut start = [0u8; 8];
+            let n = packet.payload.len().min(start.len());
+            start[..n].copy_from_slice(&packet.payload[..n]);
+            let taken = match log.partition() {
+                Some(files) => self.music.event(opcode, &start[..n], link, self.image_partition, files, log).await,
+                None => false,
+            };
+            if !taken && !self.tone.event(opcode, &start[..n], link, log).await {
+                let _ = writeln!(log.stamp(), "cypress event {:#06x}, {} bytes, first {:02x?}: neither music nor a sound takes it", opcode, n, &start[..n.min(2)]);
+            }
+            return Activity::Handled;
+        }
         let opcode = packet.opcode;
         if opcode != EVT_SPP_RX_DATA || packet.payload.len() < 2 {
             match opcode {
@@ -295,7 +324,7 @@ impl Server {
                 }
                 EVT_SPP_TX_COMPLETE => {} // one per answer we send; not worth a log line
                 _ => {
-                    if !self.pairing.event(opcode, packet.payload, log) {
+                    if !self.pairing.event(opcode, packet.payload, log) && !self.search.event(opcode, packet.payload, log) {
                         cypress::log_packet(log, &packet);
                     }
                 }

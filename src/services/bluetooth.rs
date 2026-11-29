@@ -127,5 +127,6 @@ pub async fn set_up(link: &mut cypress::Link, log: &mut Log) -> bool {
 
     // Not to be found again, whatever it was before.
     crate::services::pairing::chip_set_up();
+    crate::services::search::chip_set_up();
     connectable
 }

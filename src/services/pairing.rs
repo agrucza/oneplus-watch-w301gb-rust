@@ -116,6 +116,38 @@ pub fn serial(address: [u8; 6]) -> bool {
     address != [0; 6] && (serial == address || reversed == address)
 }
 
+/// A device the wearer chose on the search page (`search`): its
+/// pairing is accepted without a question, and its record kept. The
+/// seventh byte counts up with every choice; 0 for none yet.
+static CHOSEN: [AtomicU8; 7] = [const { AtomicU8::new(0) }; 7];
+/// The pages were left: the choice no longer counts.
+static FORGET: AtomicBool = AtomicBool::new(false);
+
+/// The wearer chose `address` to connect to; as the search reported it.
+/// Main task only.
+pub fn chosen(address: [u8; 6]) {
+    for (to, from) in CHOSEN.iter().zip(address.iter()) {
+        to.store(*from, Ordering::Relaxed);
+    }
+    let count = CHOSEN[6].load(Ordering::Relaxed);
+    CHOSEN[6].store(if count == 255 { 1 } else { count + 1 }, Ordering::Relaxed);
+    FORGET.store(false, Ordering::Relaxed);
+    // As after a yes to a question: the device has to finish.
+    set_stage(Stage::Accepted);
+}
+
+/// Whether a device with this address could be kept: it is in the
+/// table already, or a slot is free. Main task only.
+pub fn room_for(address: [u8; 6]) -> bool {
+    pair_table::holds(table(), address) || pair_table::free_slot(table()).is_some()
+}
+
+/// The same address, in either byte order: not every packet of the
+/// chip carries it the same way round.
+fn same(a: [u8; 6], b: &[u8]) -> bool {
+    a[..] == *b || a.iter().rev().eq(b.iter())
+}
+
 /// Ask for the device in `slot` to be removed (the display task).
 pub fn request_remove(slot: usize) {
     REMOVE.store(slot as u8 + 1, Ordering::Relaxed);
@@ -230,9 +262,12 @@ pub fn stage() -> Stage {
     }
 }
 
-/// The pairing page was left: the next opening starts afresh.
+/// The pairing page and the search page were left: the next opening
+/// starts afresh, and a device chosen on the search page is no longer
+/// accepted without a question.
 pub fn left() {
     set_stage(Stage::Starting);
+    FORGET.store(true, Ordering::Relaxed);
 }
 
 fn set_stage(stage: Stage) {
@@ -277,16 +312,42 @@ pub struct Pairing {
     accepted: Option<[u8; 6]>,
     /// Its record, handed over by the chip and not yet stored.
     staged: Option<[u8; RECORD_LEN]>,
+    /// That record is of the device the wearer tapped on the search
+    /// page: it may take the place of the device's own older one.
+    staged_tapped: bool,
+    /// The count of the last choice on the search page taken in.
+    chosen_seen: u8,
+    /// That choice: the device whose question is not put to the wearer.
+    chosen: Option<[u8; 6]>,
 }
 
 impl Pairing {
     pub const fn new() -> Self {
-        Self { findable: false, prepared: false, asked: None, answer: None, accepted: None, staged: None }
+        Self { findable: false, prepared: false, asked: None, answer: None, accepted: None, staged: None, staged_tapped: false, chosen_seen: 0, chosen: None }
     }
 
     /// Take a packet from the chip if it belongs to pairing. Nothing is
     /// sent from here; `poll` does that.
+    /// Take in a choice made on the search page: the tap there was the
+    /// yes to that device.
+    fn take_choice(&mut self) {
+        let count = CHOSEN[6].load(Ordering::Relaxed);
+        if count != self.chosen_seen {
+            self.chosen_seen = count;
+            let address = [0, 1, 2, 3, 4, 5].map(|i| CHOSEN[i].load(Ordering::Relaxed));
+            self.chosen = Some(address);
+            self.accepted = Some(address);
+        } else if FORGET.swap(false, Ordering::Relaxed) && self.chosen.is_some() {
+            // Taken back; a record on its way for it is not kept.
+            if self.accepted == self.chosen {
+                self.accepted = None;
+            }
+            self.chosen = None;
+        }
+    }
+
     pub fn event(&mut self, opcode: u16, payload: &[u8], log: &mut Log) -> bool {
+        self.take_choice();
         match opcode {
             cypress::EVT_USER_CONFIRMATION if payload.len() >= 10 => {
                 let mut peer = [0u8; 6];
@@ -294,7 +355,12 @@ impl Pairing {
                 let number = u32::from_le_bytes([payload[6], payload[7], payload[8], payload[9]]);
                 let line = log.stamp();
                 let _ = write!(line, "pairing: {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} asks: ", peer[0], peer[1], peer[2], peer[3], peer[4], peer[5]);
-                if pair_table::holds(table(), peer) {
+                if self.chosen.is_some_and(|chosen| same(chosen, &peer)) {
+                    let _ = writeln!(line, "accepted, the wearer chose this device on the search page");
+                    self.answer = Some((peer, true));
+                    self.accepted = Some(peer);
+                    set_stage(Stage::Accepted);
+                } else if pair_table::holds(table(), peer) {
                     // A new pairing would replace the key the device
                     // holds, and nothing in the table is replaced: the
                     // one in the file would no longer fit, which would
@@ -344,6 +410,7 @@ impl Pairing {
                     let mut record = [0u8; RECORD_LEN];
                     record.copy_from_slice(payload);
                     self.staged = Some(record);
+                    self.staged_tapped = self.chosen.is_some_and(|chosen| same(chosen, &payload[2..8]));
                     self.accepted = None;
                 }
                 true
@@ -366,6 +433,7 @@ impl Pairing {
             self.findable = false;
             self.prepared = false;
         }
+        self.take_choice();
         if !link.is_open() {
             return;
         }
@@ -402,7 +470,23 @@ impl Pairing {
         }
         // The record of an accepted pairing: into the table and the file.
         if let Some(record) = self.staged.take() {
-            match pair_table::store(table(), &record) {
+            let stored = pair_table::store(table(), &record);
+            // A device the wearer tapped on the search page that paired
+            // anew: its own entry gets the new key (the user's decision;
+            // nothing else is ever replaced). The chip forgets the old
+            // record if its id is no longer used.
+            let renewed = if stored == Err(Refused::Held) && self.staged_tapped { pair_table::renew(table(), &record) } else { None };
+            if let Some((slot, old_id)) = renewed {
+                let new_id = u16::from_le_bytes([record[0], record[1]]);
+                let told = old_id == new_id || pair_table::uses(table(), old_id) || link.send(cypress::CMD_DELETE_NVRAM_DATA, &old_id.to_le_bytes()).await;
+                let kept = save(log);
+                publish();
+                let _ = writeln!(log.stamp(), "pairing: the device in slot {} paired anew: its record {:#06x} is replaced by {:#06x}{}{}", slot, old_id, new_id, if told { "" } else { "; the chip could NOT be told to forget the old one" }, if kept { "" } else { "; in memory only" });
+                set_stage(if kept { Stage::Paired } else { Stage::NotKept });
+                let _ = log.flush();
+                return;
+            }
+            match stored {
                 Ok(slot) => {
                     let kept = save(log);
                     publish();
