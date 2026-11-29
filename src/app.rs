@@ -961,7 +961,7 @@ impl Screen {
             gps: gps::View { report: None, seconds: 0, stopped: false },
             gps_since: None,
             pair: pair::View { state: pair::State::Starting, suffix: [0; 4] },
-            devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false },
+            devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
             search: search::View { state: search::State::Starting, list: crate::services::inquiry::List::new(), chosen: crate::services::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
             search_changes: 0,
             music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS] },
@@ -1320,6 +1320,17 @@ impl Screen {
                     match devices::tap_at(x, y, &self.devices) {
                         Some(devices::Tap::Next) => self.device += 1,
                         Some(devices::Tap::Ask) => self.device_asking = true,
+                        Some(devices::Tap::Connect) => {
+                            let slot = (0..crate::services::pair_table::SLOTS).filter(|&n| crate::services::pairing::shown(n).is_some()).nth(self.devices.index as usize);
+                            if let Some(slot) = slot {
+                                let _ = writeln!(log.stamp(), "devices: connecting to the device in slot {} was asked for by a tap", slot);
+                                crate::services::search::connect_paired(slot);
+                            }
+                        }
+                        Some(devices::Tap::Disconnect) => {
+                            let _ = writeln!(log.stamp(), "devices: ending the audio connection was asked for by a tap");
+                            crate::services::search::disconnect();
+                        }
                         Some(devices::Tap::Answer(remove)) => {
                             self.device_asking = false;
                             // The main task does it (`services::pairing`).
@@ -2492,7 +2503,21 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             let (kind, address) = shown.unwrap_or((0, [0; 6]));
             // The PC that flashes, if this is its only entry.
             let serial = pairing::serial(address) && (0..SLOTS).filter_map(pairing::shown).filter(|&(_, other)| other == address).count() == 1;
-            let view = devices::View { count: count as u8, index: screen.device as u8, kind, address, serial, asking: screen.device_asking && count > 1, unsaved: pairing::unsaved() };
+            // The name the table keeps, and with it the audio button.
+            let slot = (0..SLOTS).filter(|&n| pairing::shown(n).is_some()).nth(screen.device);
+            let (name, name_len) = slot.map_or(([0; 32], 0), pairing::shown_name);
+            let audio = if name_len == 0 || count == 0 {
+                devices::Audio::None
+            } else if crate::services::search::connected_to(address) {
+                devices::Audio::Connected
+            } else if crate::services::search::connected() {
+                devices::Audio::Busy
+            } else if crate::services::search::state() == crate::services::search::State::Connecting {
+                devices::Audio::Connecting
+            } else {
+                devices::Audio::Off
+            };
+            let view = devices::View { count: count as u8, index: screen.device as u8, kind, address, serial, asking: screen.device_asking && count > 1, unsaved: pairing::unsaved(), name, name_len, audio };
             if screen.visible && screen.devices != view {
                 screen.devices = view;
                 screen.t.damage[Page::Devices.index()].add(face::whole());

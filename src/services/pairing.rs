@@ -82,8 +82,38 @@ static REMOVE: AtomicU8 = AtomicU8::new(0);
 /// The table in memory is not what the file holds: a write failed.
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 
+/// The names the table keeps, for the page of devices.
+static NAMES: embassy_sync::blocking_mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, core::cell::RefCell<[([u8; pair_table::NAME_MAX], u8); SLOTS]>> =
+    embassy_sync::blocking_mutex::Mutex::new(core::cell::RefCell::new([([0; pair_table::NAME_MAX], 0); SLOTS]));
+
+/// The name kept for the device in slot `slot`, and its length.
+pub fn shown_name(slot: usize) -> ([u8; pair_table::NAME_MAX], u8) {
+    NAMES.lock(|names| names.borrow().get(slot).copied().unwrap_or(([0; pair_table::NAME_MAX], 0)))
+}
+
+/// An audio device said what it is called (`search`, event 0x0514):
+/// the name is kept with its entry, as the stock firmware does. Main
+/// task only.
+pub fn name_device(address: [u8; 6], name: &[u8], log: &mut Log) {
+    let Some(slot) = pair_table::slot_of(table(), address) else {
+        return;
+    };
+    if pair_table::set_name(table(), slot, name) {
+        let kept = save(log);
+        publish();
+        let _ = writeln!(log.stamp(), "pairing: the name of the device in slot {} is kept, {} characters{}", slot, name.len().min(pair_table::NAME_MAX), if kept { "" } else { "; in memory only" });
+    }
+}
+
 fn publish() {
     let table = table();
+    NAMES.lock(|names| {
+        for (n, kept) in names.borrow_mut().iter_mut().enumerate() {
+            let name = pair_table::name(table, n);
+            *kept = ([0; pair_table::NAME_MAX], name.len() as u8);
+            kept.0[..name.len()].copy_from_slice(name);
+        }
+    });
     for (n, shown) in SHOWN.iter().enumerate() {
         let entry = pair_table::entry(table, n);
         shown[0].store(entry.is_some() as u8, Ordering::Relaxed);

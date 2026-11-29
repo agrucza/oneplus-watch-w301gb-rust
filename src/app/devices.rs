@@ -1,12 +1,14 @@
 //! The page of paired devices, opened from the pairing page: one device
 //! at a time, with a button to the next and one to remove it. Removing
-//! asks first, on the confirmation screen.
+//! asks first, on the confirmation screen. A device whose name is
+//! known is an audio device (it gave the name when it connected as
+//! one): it has a button to connect to it, or to end the connection.
 
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIGNAL, STEEL, YELLOW};
+use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::services::font::Paint;
 use crate::services::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
 
@@ -26,14 +28,37 @@ pub struct View {
     pub asking: bool,
     /// The table could not be written when it last changed.
     pub unsaved: bool,
+    /// Its name, where the table keeps one, and the name's length.
+    pub name: [u8; 32],
+    pub name_len: u8,
+    /// What its audio connection is doing.
+    pub audio: Audio,
+}
+
+/// A device's audio connection.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Audio {
+    /// Not an audio device as far as is known: no button.
+    None,
+    /// Not connected: it can be connected to.
+    Off,
+    Connecting,
+    Connected,
+    /// Another audio device is connected: no button.
+    Busy,
 }
 
 pub fn next_rect() -> Rectangle {
-    Rectangle::new(Point::new(72, 270), Size::new(146, 66))
+    Rectangle::new(Point::new(72, 284), Size::new(146, 60))
 }
 
 pub fn remove_rect() -> Rectangle {
-    Rectangle::new(Point::new(236, 270), Size::new(146, 66))
+    Rectangle::new(Point::new(236, 284), Size::new(146, 60))
+}
+
+/// The button that connects to the device, or ends its connection.
+pub fn audio_rect() -> Rectangle {
+    Rectangle::new(Point::new(102, 222), Size::new(250, 52))
 }
 
 /// What a tap does.
@@ -44,6 +69,9 @@ pub enum Tap {
     Ask,
     /// The answer to that question.
     Answer(bool),
+    /// Connect to the device shown as an audio device, or end that.
+    Connect,
+    Disconnect,
 }
 
 /// What a tap at (x, y) does. The last device cannot be removed:
@@ -52,6 +80,12 @@ pub fn tap_at(x: i32, y: i32, view: &View) -> Option<Tap> {
     let at = Point::new(x, y);
     if view.asking {
         confirm::answer_at(x, y).map(Tap::Answer)
+    } else if view.count > 0 && audio_rect().contains(at) {
+        match view.audio {
+            Audio::Off => Some(Tap::Connect),
+            Audio::Connected => Some(Tap::Disconnect),
+            _ => None,
+        }
     } else if view.count > 1 && next_rect().contains(at) {
         Some(Tap::Next)
     } else if view.count > 1 && remove_rect().contains(at) {
@@ -101,17 +135,47 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         1 => "PHONE, LOW ENERGY",
         _ => "DEVICE",
     };
-    theme::centred(target, clip, 130, &NW_MONO, kind, CHROME);
+    // By its name where one is known, with the address under it; else
+    // by its type and address.
     let text = written(view.address);
-    theme::centred(target, clip, 158, &NW_LABEL, core::str::from_utf8(&text).unwrap_or(""), BONE);
-    if view.serial {
-        theme::centred(target, clip, 200, &NW_MONO, "THE PC THAT SENDS FIRMWARE", YELLOW);
+    let address = core::str::from_utf8(&text).unwrap_or("");
+    if view.name_len > 0 {
+        let mut shown = [b'?'; 32];
+        let len = (view.name_len as usize).min(shown.len());
+        for (to, &from) in shown.iter_mut().zip(&view.name[..len]) {
+            if (0x20..0x7F).contains(&from) {
+                *to = from;
+            }
+        }
+        theme::centred(target, clip, 122, &NW_MONO, core::str::from_utf8(&shown[..len]).unwrap_or(""), BONE);
+        theme::centred(target, clip, 150, &NW_MONO, address, CHROME);
+    } else {
+        theme::centred(target, clip, 122, &NW_MONO, kind, CHROME);
+        theme::centred(target, clip, 150, &NW_LABEL, address, BONE);
     }
     if view.unsaved {
-        theme::centred(target, clip, 226, &NW_MONO, "LAST CHANGE NOT WRITTEN", SIGNAL);
+        theme::centred(target, clip, 186, &NW_MONO, "LAST CHANGE NOT WRITTEN", SIGNAL);
+    } else if view.serial {
+        theme::centred(target, clip, 186, &NW_MONO, "THE PC THAT SENDS FIRMWARE", YELLOW);
+    }
+    let audio = match view.audio {
+        Audio::Off => Some(("CONNECT", GREEN, true)),
+        Audio::Connected => Some(("DISCONNECT", YELLOW, true)),
+        Audio::Connecting => Some(("CONNECTING", STEEL, false)),
+        Audio::None | Audio::Busy => None,
+    };
+    if let Some((word, color, filled)) = audio {
+        let rect = audio_rect();
+        let y = rect.top_left.y + (rect.size.height as i32 - NW_LABEL.height as i32) / 2;
+        if filled {
+            theme::plate(target, clip, &rect, 10, color);
+        } else {
+            theme::frame(target, clip, &rect, 10, color);
+        }
+        theme::centred(target, clip, y, &NW_LABEL, word, if filled { BLACK } else { BONE });
     }
     if view.count < 2 {
-        theme::centred(target, clip, 290, &NW_MONO, "THE LAST DEVICE STAYS", CHROME);
+        theme::centred(target, clip, 300, &NW_MONO, "THE LAST DEVICE STAYS", CHROME);
         return;
     }
     for (rect, word, color, filled) in [(next_rect(), "NEXT", STEEL, false), (remove_rect(), "REMOVE", SIGNAL, true)] {

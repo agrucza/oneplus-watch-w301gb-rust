@@ -1754,6 +1754,33 @@ mod pair_table {
     }
 
     #[test]
+    fn a_devices_name_is_kept_in_its_slot() {
+        let mut table = found();
+        assert_eq!(store(&mut table, &made(0x0012, 9)), Ok(3));
+        let before = table;
+        assert_eq!(name(&table, 3), b"");
+        assert!(set_name(&mut table, 3, b"Buds"));
+        assert_eq!(name(&table, 3), b"Buds");
+        // The same name again changes nothing; a shorter one leaves
+        // nothing of the longer behind; a long one is cut.
+        assert!(!set_name(&mut table, 3, b"Buds"));
+        assert!(set_name(&mut table, 3, b"B"));
+        assert_eq!(name(&table, 3), b"B");
+        assert!(set_name(&mut table, 3, &[b'x'; 40]));
+        assert_eq!(name(&table, 3).len(), NAME_MAX);
+        // Only the name's place in that slot differs, and the record
+        // and the type are as they were.
+        assert_eq!(table[..3 * SLOT_LEN + RECORD_LEN], before[..3 * SLOT_LEN + RECORD_LEN]);
+        assert_eq!(table[3 * SLOT_LEN + 0xAD..], before[3 * SLOT_LEN + 0xAD..]);
+        // An empty slot takes no name.
+        assert!(!set_name(&mut table, 5, b"Nobody"));
+        // A device is found by its address either way round.
+        assert_eq!(slot_of(&table, [0x02, 0, 0, 0, 0, 9]), Some(3));
+        assert_eq!(slot_of(&table, [9, 0, 0, 0, 0, 0x02]), Some(3));
+        assert_eq!(slot_of(&table, [1, 2, 3, 4, 5, 6]), None);
+    }
+
+    #[test]
     fn removing_clears_the_slot_and_says_whether_the_id_is_still_in_use() {
         let mut t = found();
         assert_eq!(remove(&mut t, 5), None);
@@ -1998,5 +2025,29 @@ mod music_page {
         let long = Row::new("A Very Long Name Of A Song That Goes On.mp3");
         assert_eq!(long.len as usize, NAME_SHOWN);
         assert_eq!(&Row::new("caf\u{e9}.mp3").name[..5], b"caf??");
+    }
+}
+
+/// `app::devices`: the audio button of a paired device.
+#[cfg(test)]
+mod devices_page {
+    use crate::app::devices::*;
+
+    fn view(audio: Audio) -> View {
+        View { count: 3, index: 0, kind: 2, address: [1, 2, 3, 4, 5, 6], serial: false, asking: false, unsaved: false, name: [b'a'; 32], name_len: 4, audio }
+    }
+
+    #[test]
+    fn the_audio_button() {
+        let at = audio_rect().center();
+        assert_eq!(tap_at(at.x, at.y, &view(Audio::Off)), Some(Tap::Connect));
+        assert_eq!(tap_at(at.x, at.y, &view(Audio::Connected)), Some(Tap::Disconnect));
+        for none in [Audio::None, Audio::Connecting, Audio::Busy] {
+            assert_eq!(tap_at(at.x, at.y, &view(none)), None);
+        }
+        // The other buttons are where they were asked for.
+        let (next, remove) = (next_rect().center(), remove_rect().center());
+        assert_eq!(tap_at(next.x, next.y, &view(Audio::Off)), Some(Tap::Next));
+        assert_eq!(tap_at(remove.x, remove.y, &view(Audio::Off)), Some(Tap::Ask));
     }
 }

@@ -19,6 +19,10 @@ pub const FILE_LEN: usize = SLOTS * SLOT_LEN;
 /// The id and what the chip hands over and takes back with it.
 pub const RECORD_LEN: usize = 2 + 136;
 const TYPE_AT: usize = 0xAD;
+/// A device's name: text ended by a zero, written by the stock firmware
+/// for audio devices when they connect.
+const NAME_AT: usize = 0x8C;
+pub const NAME_MAX: usize = 0x20;
 /// The slots new pairings go to, and the type they get.
 const OURS: core::ops::RangeInclusive<usize> = 2..=6;
 const OUR_TYPE: u8 = 2;
@@ -121,6 +125,35 @@ pub fn renew(table: &mut Table, record: &[u8]) -> Option<(usize, u16)> {
 /// Whether any slot carries the record id `id`.
 pub fn uses(table: &Table, id: u16) -> bool {
     entries(table).any(|e| e.id == id)
+}
+
+/// The name kept for the device in slot `n`; empty if there is none.
+pub fn name(table: &Table, n: usize) -> &[u8] {
+    let Some(field) = table.get(n * SLOT_LEN + NAME_AT..n * SLOT_LEN + NAME_AT + NAME_MAX) else {
+        return &[];
+    };
+    &field[..field.iter().position(|&b| b == 0).unwrap_or(NAME_MAX)]
+}
+
+/// Keep `name` (cut at the most a slot holds) for the device in slot
+/// `n`. True if that changed the table.
+pub fn set_name(table: &mut Table, n: usize, new: &[u8]) -> bool {
+    let new = &new[..new.len().min(NAME_MAX)];
+    if entry(table, n).is_none() || name(table, n) == new {
+        return false;
+    }
+    let field = &mut table[n * SLOT_LEN + NAME_AT..n * SLOT_LEN + NAME_AT + NAME_MAX + 1];
+    field.fill(0);
+    field[..new.len()].copy_from_slice(new);
+    true
+}
+
+/// The first slot that holds the device with this address; `address`
+/// in either byte order.
+pub fn slot_of(table: &Table, address: [u8; 6]) -> Option<usize> {
+    let mut reversed = address;
+    reversed.reverse();
+    entries(table).find(|e| e.address == address || e.address == reversed).map(|e| e.slot)
 }
 
 /// Take the device in slot `n` out and clear the slot. Returns its id

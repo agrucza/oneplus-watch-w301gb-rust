@@ -89,7 +89,9 @@ fn main() {
         Some("pairing") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::OfferedPairing, 0, 482_913),
         Some("devices") | Some("devices-ask") => {
             let asking = args.get(2).map(|s| s.as_str()) == Some("devices-ask");
-            let view = w301_host::app::devices::View { count: 3, index: 1, kind: 2, address: [0x02, 0x1A, 0x7D, 0x00, 0x3C, 0x5E], serial: true, asking, unsaved: false };
+            let mut name = [0u8; 32];
+            name[..10].copy_from_slice(b"WH-1000XM4");
+            let view = w301_host::app::devices::View { count: 3, index: 1, kind: 2, address: [0x02, 0x1A, 0x7D, 0x00, 0x3C, 0x5E], serial: false, asking, unsaved: false, name, name_len: 10, audio: w301_host::app::devices::Audio::Off };
             w301_host::app::devices::draw(&mut frame, &whole, &view);
         }
         Some("search") | Some("search-ended") | Some("search-connected") => {

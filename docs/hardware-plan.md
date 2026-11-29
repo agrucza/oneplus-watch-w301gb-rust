@@ -1703,6 +1703,30 @@ Open: the wearer found the music quiet at the setting's highest step
 `00 00 32`, which may be their own volume, 50 of 127; nothing from
 here sets that one, and the stock firmware does not either.
 
+**Paired audio devices: names, connecting, ending the connection
+(2026-11-29; measured on the watch).** The name an audio
+device gives when it connects (event 0x0514) is kept in its slot of
+the pairing table, where the stock firmware keeps it (0x8C, 32 bytes
+and a zero), and the table written. The page of devices shows a
+device by that name, with its address under it. A device with a name
+counts as an audio device and has a button: `CONNECT` sends 0x0501
+with its address last byte first (inferred from the chip's other
+commands; the table has it first byte first) and 1, without a search
+and without the headphones being in their pairing mode; `DISCONNECT`
+on the one that is connected sends 0x0502 with the connection's
+handle (0x08063AF4, 0x080BC7F4, read by hand). While another audio
+device is connected there is no button. A connection that does not
+come about within 30 s brings the `CONNECT` button back.
+
+Measured: the headphones' name (15 characters) was kept in slot 4 at
+their first connection and the table written and read back.
+`DISCONNECT` was followed by "disconnected" (0x0505) about 1 s later,
+three times; `CONNECT` by "connected" (0x0502) 3.2 to 3.3 s later,
+three times, so the address goes out the right way round; music
+played after the last one. The headphones spoke their own
+announcement only at the first connection after being switched on,
+not at the later ones; nothing from here asks for it.
+
 Found on the way: `factory::bluetooth_address` could be called once
 only (its buffer was a one-time one), so setting the chip up again
 after switching it off and on would have failed at the address. It

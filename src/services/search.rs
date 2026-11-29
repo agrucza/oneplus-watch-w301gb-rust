@@ -55,6 +55,13 @@ static CHANGES: AtomicU8 = AtomicU8::new(0);
 static CHIP_FRESH: AtomicBool = AtomicBool::new(false);
 /// The place in the list the wearer tapped, plus 1; 0 for none.
 static TAPPED: AtomicU8 = AtomicU8::new(0);
+/// A slot of the pairing table whose device is to be connected to,
+/// plus 1; 0 for none. And a wish to end the audio connection.
+static CONNECT_SLOT: AtomicU8 = AtomicU8::new(0);
+static DISCONNECT: AtomicBool = AtomicBool::new(false);
+/// The address of the audio device that is connected, as the chip's
+/// event gave it.
+static PEER: [AtomicU8; 6] = [const { AtomicU8::new(0) }; 6];
 /// An audio device is connected, whoever began it.
 static CONNECTED: AtomicBool = AtomicBool::new(false);
 /// The audio connection's handle, as the chip gave it.
@@ -107,6 +114,26 @@ pub fn list() -> List {
 pub fn connect(n: usize) {
     TAPPED.store(n as u8 + 1, Ordering::Relaxed);
     crate::hal::wake::nudge();
+}
+
+/// Connect to the paired device in slot `slot` of the pairing table
+/// as an audio device (the display task, from the page of devices).
+pub fn connect_paired(slot: usize) {
+    CONNECT_SLOT.store(slot as u8 + 1, Ordering::Relaxed);
+    crate::hal::wake::nudge();
+}
+
+/// End the audio connection (the display task).
+pub fn disconnect() {
+    DISCONNECT.store(true, Ordering::Relaxed);
+    crate::hal::wake::nudge();
+}
+
+/// Whether `address` (as the pairing table writes it) is the audio
+/// device that is connected.
+pub fn connected_to(address: [u8; 6]) -> bool {
+    let peer = [0, 1, 2, 3, 4, 5].map(|i| PEER[i].load(Ordering::Relaxed));
+    connected() && address != [0; 6] && (peer == address || peer.iter().rev().eq(address.iter()))
 }
 
 /// Whether an audio device is connected.
@@ -190,6 +217,9 @@ impl Search {
             cypress::EVT_AUDIO_CONNECTED => {
                 let _ = writeln!(log.stamp(), "audio: a device is connected, {} bytes, handle {:?}", payload.len(), payload.get(6..8));
                 CONNECTED.store(true, Ordering::Relaxed);
+                for (to, from) in PEER.iter().zip(payload.iter()) {
+                    to.store(*from, Ordering::Relaxed);
+                }
                 if let Some(handle) = payload.get(6..8) {
                     HANDLE[0].store(handle[0], Ordering::Relaxed);
                     HANDLE[1].store(handle[1], Ordering::Relaxed);
@@ -210,6 +240,9 @@ impl Search {
                 // The name of the device just connected; shown, not logged.
                 let len = (payload[6] as usize).min(payload.len() - 7).min(inquiry::NAME_MAX);
                 let _ = writeln!(log.stamp(), "audio: the connected device's name, {} characters", len);
+                let mut address = [0u8; 6];
+                address.copy_from_slice(&payload[..6]);
+                pairing::name_device(address, &payload[7..7 + len], log);
                 CHOSEN.lock(|chosen| {
                     let mut chosen = chosen.borrow_mut();
                     chosen.name = [0; inquiry::NAME_MAX];
@@ -261,6 +294,41 @@ impl Search {
             let _ = writeln!(log.stamp(), "audio: the chip said nothing about the connection in {} s", CONNECT_WITHIN.as_secs());
             self.connecting = None;
             set_state(State::NotConnected);
+        }
+        // From the page of devices: connect to a paired one. The address
+        // goes out last byte first, as in the chip's other commands
+        // (the table has it first byte first); the search hands it over
+        // that way round too.
+        let slot = CONNECT_SLOT.swap(0, Ordering::Relaxed) as usize;
+        if slot != 0 && !connected() && state() != State::Connecting {
+            if let Some((_, mut address)) = pairing::shown(slot - 1) {
+                let (name, len) = pairing::shown_name(slot - 1);
+                CHOSEN.lock(|chosen| {
+                    let mut chosen = chosen.borrow_mut();
+                    *chosen = Found::NONE;
+                    chosen.name[..len as usize].copy_from_slice(&name[..len as usize]);
+                    chosen.name_len = len;
+                });
+                CHANGES.fetch_add(1, Ordering::Relaxed);
+                address.reverse();
+                let mut sent = true;
+                if self.running {
+                    sent = link.send(cypress::CMD_INQUIRY, &[0]).await;
+                    self.running = false;
+                }
+                let mut payload = [1u8; 7];
+                payload[..6].copy_from_slice(&address);
+                sent = sent && link.send(cypress::CMD_AUDIO_CONNECT, &payload).await;
+                let _ = writeln!(log.stamp(), "audio: connecting to the paired device in slot {}: {}", slot - 1, if sent { "sent" } else { "NOT sent" });
+                self.connecting = sent.then(|| Instant::now() + CONNECT_WITHIN);
+                set_state(if sent { State::Connecting } else { State::NotConnected });
+                let _ = log.flush();
+            }
+        }
+        if DISCONNECT.swap(false, Ordering::Relaxed) && connected() {
+            let sent = link.send(cypress::CMD_AUDIO_DISCONNECT, &handle()).await;
+            let _ = writeln!(log.stamp(), "audio: asked to end the connection: {}", if sent { "sent" } else { "NOT sent" });
+            let _ = log.flush();
         }
         let wanted = WANTED.load(Ordering::Relaxed);
         // A tap on a found device, while the list is shown.

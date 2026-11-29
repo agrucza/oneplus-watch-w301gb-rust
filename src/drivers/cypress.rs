@@ -80,6 +80,9 @@ pub const EVT_INQUIRY_COMPLETE: u16 = 0x0007;
 /// Connect to an audio device: its address as the search reported it,
 /// then 1 (the stock app's 0x08063A76 and 0x080BC7BC).
 pub const CMD_AUDIO_CONNECT: u16 = 0x0501;
+/// End the audio connection with this handle (the stock app's
+/// 0x08063AF4 and 0x080BC7F4).
+pub const CMD_AUDIO_DISCONNECT: u16 = 0x0502;
 /// An audio device is connected: its address and a handle (u16).
 pub const EVT_AUDIO_CONNECTED: u16 = 0x0502;
 /// The stock app shows "connect failed" at this one.
