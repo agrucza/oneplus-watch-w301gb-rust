@@ -2462,13 +2462,15 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes {
                 // The names only when the list or the place in it changed.
                 if screen.music_changes != changes || screen.music.current != current {
-                    let list = player::list();
-                    let first = music::first_shown(list.len as usize, current as usize);
+                    let count = player::count();
+                    let first = music::first_shown(count, current as usize);
                     let mut rows = [music::Row::NONE; music::ROWS];
-                    for (row, track) in rows.iter_mut().zip(list.tracks().iter().skip(first)) {
-                        *row = music::Row::new(track.name());
+                    for (n, row) in rows.iter_mut().enumerate() {
+                        if let Some(track) = player::track(first + n) {
+                            *row = music::Row::new(track.shown());
+                        }
                     }
-                    screen.music.count = list.len;
+                    screen.music.count = count as u8;
                     screen.music.first = first as u8;
                     screen.music.rows = rows;
                     screen.music_changes = changes;

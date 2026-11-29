@@ -1532,10 +1532,10 @@ mod transfer {
         assert_eq!(answer_at(no.x, no.y), Some(false));
         assert_eq!(answer_at(227, 100), None);
         // Every offer has its question, a transfer under way has none.
-        for offer in [Transfer::Offered, Transfer::OfferedGet, Transfer::OfferedPut, Transfer::OfferedPairing] {
+        for offer in [Transfer::Offered, Transfer::OfferedGet, Transfer::OfferedPut, Transfer::OfferedPairing, Transfer::OfferedMusic] {
             assert!(offer.is_offer() && question(offer, 0).is_some());
         }
-        for running in [Transfer::Receiving, Transfer::Sending, Transfer::Waiting] {
+        for running in [Transfer::Receiving, Transfer::ReceivingMusic, Transfer::Sending, Transfer::Waiting] {
             assert!(!running.is_offer() && question(running, 0).is_none());
         }
         // Only a pairing's question carries a number to compare.
@@ -1889,7 +1889,6 @@ mod playlist {
     #[test]
     fn the_list() {
         let mut list = List::new();
-        assert_eq!(list.after(0), None);
         assert!(list.add("one.mp3", 10, false));
         assert!(!list.add("notes.txt", 10, false));
         assert!(list.add("two.aac", 10, false));
@@ -1897,13 +1896,65 @@ mod playlist {
         assert_eq!(list.tracks().iter().map(|t| t.name()).collect::<Vec<_>>(), ["one.mp3", "two.aac", "three.mp3"]);
         assert!(list.tracks()[2].built_in);
         assert!(list.holds("ONE.MP3") && !list.holds("four.mp3"));
-        // Round at both ends.
-        assert_eq!((list.after(0), list.after(2)), (Some(1), Some(0)));
-        assert_eq!((list.before(0), list.before(2)), (Some(2), Some(1)));
         for n in 3..MOST {
             assert!(list.add("more.mp3", n as u32, false));
         }
         assert!(!list.add("one too many.mp3", 10, false));
+    }
+}
+
+/// `services::playlist`: files sent from the PC, their short names and titles.
+#[cfg(test)]
+mod music_titles {
+    use crate::services::playlist::*;
+
+    #[test]
+    fn which_titles_are_taken() {
+        assert!(title_ok("01 - Opening Night (live).mp3"));
+        assert!(title_ok("talk.AAC"));
+        assert!(!title_ok("cover.jpg"));
+        assert!(!title_ok("a/b.mp3"));
+        assert!(!title_ok("a,b.mp3"));
+        assert!(!title_ok("a:b.mp3"));
+        assert!(!title_ok("back\\slash.mp3"));
+        assert!(!title_ok("caf\u{e9}.mp3"));
+        assert!(!title_ok("tab\there.mp3"));
+        assert!(title_ok(&("n".repeat(NAME_MAX - 4) + ".mp3")));
+        assert!(!title_ok(&("n".repeat(NAME_MAX - 3) + ".mp3")));
+    }
+
+    #[test]
+    fn short_names() {
+        assert_eq!(short_name(1, "a.mp3"), Some(*b"TRACK001.MP3"));
+        assert_eq!(short_name(999, "a.AAC"), Some(*b"TRACK999.AAC"));
+        assert_eq!(short_name(0, "a.mp3"), None);
+        assert_eq!(short_name(1000, "a.mp3"), None);
+        assert_eq!(short_name(1, "a.txt"), None);
+    }
+
+    #[test]
+    fn the_list_of_titles() {
+        let index = b"TRACK001.MP3\tFirst Song.mp3\nTRACK002.AAC\tA Talk.aac\r\nnot a line\nTRACK001.MP3\tFirst Song (again).mp3\n";
+        // The last line for a file counts.
+        assert_eq!(index_title(index, "track001.mp3"), Some("First Song (again).mp3"));
+        assert_eq!(index_title(index, "TRACK002.AAC"), Some("A Talk.aac"));
+        assert_eq!(index_title(index, "TRACK003.MP3"), None);
+        assert_eq!(index_short(index, "a talk.AAC"), Some("TRACK002.AAC"));
+        assert_eq!(index_short(index, "First Song.mp3"), Some("TRACK001.MP3"));
+        assert_eq!(index_short(index, "Unknown.mp3"), None);
+        assert_eq!(index_title(b"", "TRACK001.MP3"), None);
+    }
+
+    #[test]
+    fn a_track_is_shown_by_its_title() {
+        let mut list = List::new();
+        assert!(list.add_titled("TRACK001.MP3", 10, false, Some("First Song.mp3")));
+        assert!(list.add_titled("Flying freely.mp3", 10, false, None));
+        assert_eq!(list.tracks()[0].shown(), "First Song.mp3");
+        assert_eq!(list.tracks()[0].name(), "TRACK001.MP3");
+        assert_eq!(list.tracks()[1].shown(), "Flying freely.mp3");
+        // Held by title as well as by name.
+        assert!(list.holds("first song.mp3") && list.holds("track001.mp3") && !list.holds("other.mp3"));
     }
 }
 

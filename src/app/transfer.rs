@@ -8,7 +8,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIGNAL, STEEL, YELLOW};
+use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::services::font::Paint;
 use crate::services::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 use crate::services::progress::Transfer;
@@ -29,7 +29,8 @@ pub fn question(transfer: Transfer, number: u32) -> Option<Question> {
         Transfer::OfferedGet => (CYAN, "TRANSFER FILE?", ["A PC ASKS FOR A FILE", "FROM THIS WATCH"]),
         Transfer::OfferedPut => (CYAN, "TRANSFER FILE?", ["A PC ASKS TO WRITE", "A FILE TO THIS WATCH"]),
         Transfer::OfferedPairing => (CYAN, "PAIR DEVICE?", ["ACCEPT ONLY IF THE DEVICE", "SHOWS THIS NUMBER"]),
-        Transfer::Receiving | Transfer::Sending | Transfer::Waiting => return None,
+        Transfer::OfferedMusic => (GREEN, "RECEIVE MUSIC?", ["A PC ASKS TO SEND", "A MUSIC FILE TO THIS WATCH"]),
+        Transfer::Receiving | Transfer::ReceivingMusic | Transfer::Sending | Transfer::Waiting => return None,
     };
     let number = (transfer == Transfer::OfferedPairing).then_some(number);
     Some(Question { title: "BLUETOOTH", color, question, detail, no: "DENY", yes: "ACCEPT", hint: "UPPER BUTTON : ACCEPT", number, danger: false })
@@ -50,6 +51,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, transfer: Transfer, perc
     }
     let (color, what, note) = match transfer {
         Transfer::Receiving => (YELLOW, "RECEIVING FIRMWARE", "FROM A PC OVER BLUETOOTH"),
+        Transfer::ReceivingMusic => (GREEN, "RECEIVING MUSIC", "FROM A PC OVER BLUETOOTH"),
         Transfer::Waiting => (CYAN, "ACCEPTED", "WAITING FOR THE PC TO BEGIN"),
         _ => (CYAN, "SENDING A FILE", "TO A PC OVER BLUETOOTH"),
     };

@@ -1670,6 +1670,39 @@ a time around the chosen one, the state, how far the file is, and
 previous, play or pause, next; a tap on a name plays it, on the one
 that plays stops it. File names stay out of the log.
 
+**Music from the PC (2026-11-29; measured on the watch).**
+`tools/ota.sh music FILE` (`tools/music.py`) offers a music file
+(`AT^W301OFFER=MUSIC`), the wearer says yes on the watch as for a
+package, and the file is pushed with the stock protocol's file push to
+`3:music/<title>`, the title being the file's name on the PC with what
+the display cannot show, and `/ \ , :`, replaced by `_`, 64
+characters at most. The filesystem code cannot write long names, so
+the watch stores the file in the music folder as `TRACK001.MP3` (the
+first free number) and adds a line to `NAMES.TXT` there: the short
+name, a tab, the title. The player shows the title. A file of a title
+that is there already takes that file's place. A file that does not
+arrive whole, is ended on the watch, or cannot be written is deleted,
+and the sender is told to send the last part again, at which it gives
+up with an error. No file is taken while music plays. Titles stay out
+of the log, the command that carries one included. Not built: taking
+a file off the watch again.
+
+Measured: a file of 918,674 bytes arrived and was stored in 8 s, one
+of 3,406,505 bytes in 31 s (about 110 KB a second), as `TRACK001.MP3`
+and `TRACK002.MP3`; the player listed three files and played both new
+ones. Between different files: next and a tap on another name started
+the new file 0.55 s after the end of the old one was told; a file
+that played to its end was followed by the next one by itself; going
+on after a pause worked in a file from the PC too. With one of the
+files the chip asked for piece 3 a second time 0.1 s after the first;
+it was given again. Not seen: a file that does not arrive whole, one
+ended on the watch, a title that is there already, an AAC file.
+
+Open: the wearer found the music quiet at the setting's highest step
+(12 of 15 sent). At connecting the headphones report 0x070C
+`00 00 32`, which may be their own volume, 50 of 127; nothing from
+here sets that one, and the stock firmware does not either.
+
 Found on the way: `factory::bluetooth_address` could be called once
 only (its buffer was a one-time one), so setting the chip up again
 after switching it off and on would have failed at the address. It

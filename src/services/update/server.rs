@@ -35,6 +35,13 @@
 //! the booking goes back to the stock firmware until the new image is
 //! complete and verified.
 //!
+//! Music: after a yes to "AT^W301OFFER=MUSIC" one file may be pushed the
+//! same way to `3:music/<title>`, `<title>` being what the file is called
+//! on the PC, ending in .mp3 or .aac. It is stored in the music folder
+//! under a short name of our own, and the title in the folder's list of
+//! titles (`services::playlist`). A file of a title that is there
+//! already takes that file's place.
+//!
 //! One extra command: "00AT^W301STOCK" -> "OK\r\n", then reset. With the
 //! return ticket booked at boot, that brings the stock firmware back.
 
@@ -48,6 +55,7 @@ use crate::services::log::Log;
 use crate::services::progress::{self, Transfer};
 use crate::boot::ticket;
 use crate::services::update::package::{crc32_update, Package, PACKAGE_HEADER};
+use crate::services::playlist;
 use crate::services::storage::{self, FileReader, FileWriter, Partition};
 
 // Serial-port (SPP) packets of the Cypress chip, group 0x04.
@@ -95,6 +103,22 @@ const AWAITED_FOR: Duration = Duration::from_secs(20);
 /// as gone.
 const REFUSE_FOR: Duration = Duration::from_secs(15);
 
+/// A music file on its way in.
+struct MusicIn {
+    writer: FileWriter,
+    /// The name it is stored under, and what it is called on the PC.
+    short: [u8; 12],
+    title: [u8; playlist::NAME_MAX],
+    title_len: usize,
+    /// The list of titles does not know the file yet.
+    new: bool,
+    /// A piece of it could not be written.
+    failed: bool,
+}
+
+/// The music folder as the filesystem code names it.
+const MUSIC_DIR: &str = "MUSIC";
+
 /// What one `Server::step` did.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
@@ -117,6 +141,7 @@ pub struct Server {
     /// when it stays there.
     awaited: Option<Instant>,
     package: Option<Package>,
+    music_in: Option<MusicIn>,
     /// Length of a complete, verified image.
     ready_image: Option<usize>,
     rx_errors_logged: u32,
@@ -160,6 +185,7 @@ impl Server {
             pairing: crate::services::pairing::Pairing::new(),
             search: crate::services::search::Search::new(),
             tone: crate::services::tone::Tone::new(),
+            music_in: None,
             music: crate::services::music::Music::new(),
         })
     }
@@ -168,6 +194,87 @@ impl Server {
     /// answer, so nothing slow should run in between.
     pub fn transferring(&self) -> bool {
         matches!(self.state, State::Receiving { .. })
+    }
+
+    /// Close a music file that was coming in. Complete and written, its
+    /// title goes into the list of titles and the player reads the
+    /// folder again; otherwise the file is deleted.
+    /// True if the file is stored.
+    fn end_music(&mut self, complete: bool, log: &mut Log) -> bool {
+        let Some(music) = self.music_in.take() else {
+            return false;
+        };
+        let closed = music.writer.finish().is_ok();
+        let short = core::str::from_utf8(&music.short).unwrap_or("");
+        let Some(files) = log.partition() else {
+            return false;
+        };
+        let stored = complete && closed && !music.failed;
+        if stored {
+            let mut line = [0u8; 12 + 1 + playlist::NAME_MAX + 1];
+            line[..12].copy_from_slice(&music.short);
+            line[12] = b'\t';
+            line[13..13 + music.title_len].copy_from_slice(&music.title[..music.title_len]);
+            line[13 + music.title_len] = b'\n';
+            let listed = !music.new || storage::append(files, MUSIC_DIR, playlist::INDEX, &line[..14 + music.title_len]).is_ok();
+            let _ = writeln!(log.stamp(), "music: the file is stored as {}{}", short, if listed { "" } else { "; its title could NOT be written" });
+        } else {
+            let deleted = storage::delete(files, MUSIC_DIR, short).is_ok();
+            let _ = writeln!(log.stamp(), "music: the file did not arrive whole or could not be written (complete {}, closed {}, write failed {}); {} {}", complete, closed, music.failed, short, if deleted { "is deleted" } else { "could NOT be deleted" });
+        }
+        crate::services::music::rescan();
+        stored
+    }
+
+    /// Open the file for a music file called `title` that is to come in:
+    /// the one of that title if there is one, else the first free of
+    /// our short names. None, with the reason logged, if it cannot be.
+    fn begin_music(&mut self, title: &str, size: usize, log: &mut Log) -> bool {
+        let Some(files) = log.partition() else {
+            return false;
+        };
+        if !playlist::title_ok(title) || size == 0 {
+            let _ = writeln!(log.stamp(), "music: not a music file's name the watch takes ({} characters), or empty", title.len());
+            return false;
+        }
+        if self.music.active() {
+            let _ = writeln!(log.stamp(), "music: no file is taken while music plays");
+            return false;
+        }
+        let known = playlist::index_short(crate::services::music::read_index(files), title).filter(|s| s.len() == 12);
+        let mut short = [0u8; 12];
+        match known {
+            Some(known) => short.copy_from_slice(known.as_bytes()),
+            None => {
+                // Which of our numbers are taken, whatever the ending.
+                let mut taken = [false; 1000];
+                let _ = storage::list_files(files, "music", |name, _| {
+                    let number = name.get(..8).and_then(|n| n.strip_prefix("TRACK").or(n.strip_prefix("track"))).and_then(|n| n.parse::<usize>().ok());
+                    if let Some(number) = number.filter(|&n| n < taken.len()) {
+                        taken[number] = true;
+                    }
+                });
+                let Some(name) = (1..1000u16).find(|&n| !taken[n as usize]).and_then(|n| playlist::short_name(n, title)) else {
+                    let _ = writeln!(log.stamp(), "music: no name is free for another file");
+                    return false;
+                };
+                short = name;
+            }
+        }
+        match FileWriter::create(files, MUSIC_DIR, core::str::from_utf8(&short).unwrap_or("")) {
+            Ok(writer) => {
+                let mut kept = [0u8; playlist::NAME_MAX];
+                kept[..title.len()].copy_from_slice(title.as_bytes());
+                // The title stays out of the log: it is the wearer's music.
+                let _ = writeln!(log.stamp(), "music: receiving a file of {} bytes as {}{}", size, core::str::from_utf8(&short).unwrap_or(""), if known.is_some() { ", in place of the one of the same title" } else { "" });
+                self.music_in = Some(MusicIn { writer, short, title: kept, title_len: title.len(), new: known.is_none(), failed: false });
+                true
+            }
+            Err(step) => {
+                let _ = writeln!(log.stamp(), "music: the file could not be created (step {})", step);
+                false
+            }
+        }
     }
 
     /// Whether the wearer accepted an offer of `what` shortly before; a
@@ -201,6 +308,7 @@ impl Server {
                 if let Some(p) = self.package.take() {
                     let _ = p.finish(total);
                 }
+                let _ = self.end_music(false, log);
                 self.state = State::Refusing { since: Instant::now(), answer_at: Instant::now() };
                 self.chunk_len = 0;
                 progress::end();
@@ -310,6 +418,7 @@ impl Server {
                         if let Some(p) = self.package.take() {
                             let _ = p.finish(total);
                         }
+                        let _ = self.end_music(false, log);
                         self.state = State::Commands;
                         self.chunk_len = 0;
                         progress::end();
@@ -346,13 +455,21 @@ impl Server {
         match self.state {
             State::Commands => {
                 let text = core::str::from_utf8(data).unwrap_or("");
-                let _ = writeln!(log.stamp(), "bluetooth rx: {:?}", text);
+                // A music file's title is the wearer's business: the
+                // command that carries it is not written out.
+                if text.starts_with("33") && text.contains("3:music/") {
+                    let _ = writeln!(log.stamp(), "bluetooth rx: the command that opens the channel for a music file");
+                } else {
+                    let _ = writeln!(log.stamp(), "bluetooth rx: {:?}", text);
+                }
                 if text.contains("AT^W301OFFER") {
                     // Answered when the wearer has decided (see the top).
                     let what = if text.contains("OFFER=GET") {
                         Transfer::OfferedGet
                     } else if text.contains("OFFER=PUT") {
                         Transfer::OfferedPut
+                    } else if text.contains("OFFER=MUSIC") {
+                        Transfer::OfferedMusic
                     } else {
                         Transfer::Offered
                     };
@@ -383,9 +500,26 @@ impl Server {
                     let (_ext, path, size) = (parts.next(), parts.next(), parts.next());
                     let size = size.and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
                     answer = b"ERROR\r\n";
+                    // A music file, if the wearer said yes to one.
+                    let title = path.and_then(|p| p.strip_prefix("3:music/"));
+                    if let Some(title) = title {
+                        let accepted = self.take_accepted(Transfer::OfferedMusic);
+                        if !accepted {
+                            let _ = writeln!(log.stamp(), "music: a file that was not offered and accepted on the watch is refused");
+                        } else if self.begin_music(title, size, log) {
+                            self.state = State::Receiving { total: size, received: 0 };
+                            self.chunk_len = 0;
+                            self.receiving_since = Instant::now();
+                            progress::begin(Transfer::ReceivingMusic);
+                            answer = b"330";
+                        } else {
+                            // Accepted and shown, but it did not begin.
+                            progress::end();
+                        }
+                    }
                     // Only a package the wearer said yes to, shortly before.
-                    let accepted = self.take_accepted(Transfer::Offered);
-                    if !accepted {
+                    let accepted = title.is_none() && self.take_accepted(Transfer::Offered);
+                    if !accepted && title.is_none() {
                         let _ = writeln!(log.stamp(), "ota: a package that was not offered and accepted on the watch is refused");
                     }
                     let acceptable = accepted && path == Some(PACKAGE_PATH) && size > PACKAGE_HEADER + 4;
@@ -486,12 +620,24 @@ impl Server {
                         if let Some(p) = self.package.as_mut() {
                             p.feed(body, total);
                         }
+                        if let Some(music) = self.music_in.as_mut() {
+                            music.failed |= music.writer.write(body).is_err();
+                        }
                         let received = received + body.len();
                         answer = b"310";
                         progress::at(received, total);
                         if received == total {
                             self.state = State::Commands;
                             progress::end();
+                            if self.music_in.is_some() {
+                                let _ = writeln!(log.stamp(), "music: {} bytes arrived in {} s", total, self.receiving_since.elapsed().as_secs());
+                                // Not stored: the sender is told "again",
+                                // at which it gives up with an error.
+                                if !self.end_music(true, log) {
+                                    answer = b"311";
+                                    self.state = State::Refusing { since: Instant::now(), answer_at: Instant::now() + Duration::from_millis(500) };
+                                }
+                            }
                             match self.package.take().map(|p| p.finish(total)) {
                                 Some(Ok(len)) => {
                                     self.ready_image = Some(len);

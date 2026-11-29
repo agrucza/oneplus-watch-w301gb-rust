@@ -23,12 +23,16 @@ pub enum Transfer {
     /// A device asks to be paired and shows a number (`number`): the
     /// wearer is to say whether the watch shows the same.
     OfferedPairing,
+    /// A PC asks to send a music file, as with a package.
+    OfferedMusic,
+    /// A music file arrives.
+    ReceivingMusic,
 }
 
 impl Transfer {
     /// Whether this is a question to the wearer.
     pub fn is_offer(self) -> bool {
-        matches!(self, Transfer::Offered | Transfer::OfferedGet | Transfer::OfferedPut | Transfer::OfferedPairing)
+        matches!(self, Transfer::Offered | Transfer::OfferedGet | Transfer::OfferedPut | Transfer::OfferedPairing | Transfer::OfferedMusic)
     }
 }
 
@@ -79,6 +83,8 @@ pub fn now() -> Option<(Transfer, u8)> {
         5 => Transfer::OfferedPut,
         6 => Transfer::Waiting,
         7 => Transfer::OfferedPairing,
+        8 => Transfer::OfferedMusic,
+        9 => Transfer::ReceivingMusic,
         _ => return None,
     };
     Some((transfer, PERCENT.load(Ordering::Relaxed)))

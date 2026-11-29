@@ -1,5 +1,11 @@
 //! The music files on the watch, as the player lists them, and the
 //! arithmetic of sending one to the Bluetooth chip in pieces.
+//!
+//! A file sent from the PC is stored under a short name of our own
+//! ("TRACK001.MP3"): the filesystem code cannot write long names. What
+//! the file is called on the PC, its title, is kept in a list beside
+//! the files (`INDEX`): a line for each file, the short name, a tab,
+//! the title.
 
 /// The longest file name kept.
 pub const NAME_MAX: usize = 64;
@@ -21,6 +27,53 @@ pub fn codec(name: &str) -> Option<u8> {
     }
 }
 
+/// The list of titles in the music folder.
+pub const INDEX: &str = "NAMES.TXT";
+/// The most bytes of it that are read.
+pub const INDEX_MAX: usize = 4096;
+
+/// Whether a file sent from the PC may be called `title`: a music file
+/// by its ending, not longer than a name is kept, in characters the
+/// display has, and nothing that means something in a path, in the
+/// transfer's command or in the list of titles.
+pub fn title_ok(title: &str) -> bool {
+    codec(title).is_some() && title.len() <= NAME_MAX && title.bytes().all(|b| (0x20..0x7F).contains(&b) && !matches!(b, b'/' | b'\\' | b',' | b':'))
+}
+
+/// The lines of the list of titles: short name and title.
+fn index_lines(index: &[u8]) -> impl Iterator<Item = (&str, &str)> {
+    index.split(|&b| b == b'\n').filter_map(|line| core::str::from_utf8(line).ok()?.trim_end_matches('\r').split_once('\t'))
+}
+
+/// The title of the file with the short name `short`; the last line
+/// that names it counts.
+pub fn index_title<'a>(index: &'a [u8], short: &str) -> Option<&'a str> {
+    index_lines(index).filter(|(name, _)| name.eq_ignore_ascii_case(short)).last().map(|(_, title)| title)
+}
+
+/// The short name of the file with this title, if one has it.
+pub fn index_short<'a>(index: &'a [u8], title: &str) -> Option<&'a str> {
+    index_lines(index).filter(|(_, known)| known.eq_ignore_ascii_case(title)).last().map(|(name, _)| name)
+}
+
+/// The short name for file number `n` (1 to 999) with the ending of
+/// `title`: "TRACK001.MP3".
+pub fn short_name(n: u16, title: &str) -> Option<[u8; 12]> {
+    let ending: &[u8; 3] = match codec(title)? {
+        0 => b"MP3",
+        _ => b"AAC",
+    };
+    if !(1..=999).contains(&n) {
+        return None;
+    }
+    let mut name = *b"TRACK000.XXX";
+    name[5] += (n / 100) as u8;
+    name[6] += (n / 10 % 10) as u8;
+    name[7] += (n % 10) as u8;
+    name[9..].copy_from_slice(ending);
+    Some(name)
+}
+
 /// A music file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Track {
@@ -29,11 +82,15 @@ pub struct Track {
     pub built_in: bool,
     pub name: [u8; NAME_MAX],
     pub name_len: u8,
+    /// What the file is called on the PC it came from; empty for a
+    /// file that is on the watch under its own name.
+    pub title: [u8; NAME_MAX],
+    pub title_len: u8,
     pub size: u32,
 }
 
 impl Track {
-    pub const NONE: Track = Track { built_in: false, name: [0; NAME_MAX], name_len: 0, size: 0 };
+    pub const NONE: Track = Track { built_in: false, name: [0; NAME_MAX], name_len: 0, title: [0; NAME_MAX], title_len: 0, size: 0 };
 
     /// A track for the file `name`, if it is a music file with a name
     /// that can be kept whole.
@@ -50,6 +107,24 @@ impl Track {
 
     pub fn name(&self) -> &str {
         core::str::from_utf8(&self.name[..self.name_len as usize]).unwrap_or("")
+    }
+
+    /// What the page calls the file: its title, or its name.
+    pub fn shown(&self) -> &str {
+        if self.title_len == 0 {
+            self.name()
+        } else {
+            core::str::from_utf8(&self.title[..self.title_len as usize]).unwrap_or("")
+        }
+    }
+
+    /// Give the track the title the list of titles has for it.
+    pub fn titled(mut self, title: Option<&str>) -> Track {
+        if let Some(title) = title.filter(|t| !t.is_empty() && t.len() <= NAME_MAX) {
+            self.title[..title.len()].copy_from_slice(title.as_bytes());
+            self.title_len = title.len() as u8;
+        }
+        self
     }
 
     /// How many pieces the file makes.
@@ -83,7 +158,12 @@ impl List {
 
     /// Take a file in; false if it is no music file or the list is full.
     pub fn add(&mut self, name: &str, size: u32, built_in: bool) -> bool {
-        let Some(track) = Track::new(name, size, built_in) else {
+        self.add_titled(name, size, built_in, None)
+    }
+
+    /// As `add`, with the file's title where the list of titles has one.
+    pub fn add_titled(&mut self, name: &str, size: u32, built_in: bool, title: Option<&str>) -> bool {
+        let Some(track) = Track::new(name, size, built_in).map(|t| t.titled(title)) else {
             return false;
         };
         if self.len as usize == MOST {
@@ -96,16 +176,6 @@ impl List {
 
     /// Whether a file of this name is in the list, whatever its case.
     pub fn holds(&self, name: &str) -> bool {
-        self.tracks().iter().any(|t| t.name().eq_ignore_ascii_case(name))
-    }
-
-    /// The track after `n`, going round at the end; none in an empty list.
-    pub fn after(&self, n: usize) -> Option<usize> {
-        (self.len > 0).then(|| (n + 1) % self.len as usize)
-    }
-
-    /// The track before `n`, going round at the start.
-    pub fn before(&self, n: usize) -> Option<usize> {
-        (self.len > 0).then(|| (n + self.len as usize - 1) % self.len as usize)
+        self.tracks().iter().any(|t| t.name().eq_ignore_ascii_case(name) || t.shown().eq_ignore_ascii_case(name))
     }
 }

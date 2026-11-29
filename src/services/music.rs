@@ -119,8 +119,33 @@ pub fn changes() -> u8 {
     CHANGES.load(Ordering::Relaxed)
 }
 
-pub fn list() -> List {
-    LIST.lock(|list| *list.borrow())
+/// How many tracks the list has.
+pub fn count() -> usize {
+    LIST.lock(|list| list.borrow().len as usize)
+}
+
+/// Track `n` of the list.
+pub fn track(n: usize) -> Option<playlist::Track> {
+    LIST.lock(|list| list.borrow().tracks().get(n).copied())
+}
+
+/// The list of titles as read from the music folder at the last scan;
+/// main task only.
+fn index() -> &'static mut ([u8; playlist::INDEX_MAX], usize) {
+    static mut INDEX: ([u8; playlist::INDEX_MAX], usize) = ([0; playlist::INDEX_MAX], 0);
+    // Safety: only the main task runs this, one use at a time.
+    unsafe { &mut *(&raw mut INDEX) }
+}
+
+/// Read the list of titles from the music folder; empty if there is none.
+pub fn read_index(files: Partition) -> &'static [u8] {
+    let index = index();
+    index.1 = 0;
+    if let Ok(mut file) = FileReader::open(files, "music/NAMES.TXT") {
+        index.1 = file.read(&mut index.0).unwrap_or(0);
+        file.close();
+    }
+    &index.0[..index.1]
 }
 
 /// Ask something of the player (the display task).
@@ -206,10 +231,15 @@ impl Music {
 
     /// Read the list of files from the two folders.
     fn scan(image: Partition, files: Partition, log: &mut Log) {
-        let mut list = List::new();
+        // Built in place: the list is too large to be passed around.
+        static mut SCANNED: List = List::new();
+        // Safety: only the main task runs this, one use at a time.
+        let list = unsafe { &mut *(&raw mut SCANNED) };
+        *list = List::new();
         let mut skipped = 0;
+        let titles = read_index(files);
         let in_folder = storage::list_files(files, FOLDER, |name, size| {
-            if !list.add(name, size, false) {
+            if !list.add_titled(name, size, false, playlist::index_title(titles, name)) && !name.eq_ignore_ascii_case(playlist::INDEX) {
                 skipped += 1;
             }
         });
@@ -223,7 +253,7 @@ impl Music {
             }
         });
         let _ = writeln!(log.stamp(), "music: {} files in the music folder ({:?}), {} that came with the watch ({:?}); {} others passed over", own, in_folder, list.len - own, built_in, skipped);
-        LIST.lock(|shared| *shared.borrow_mut() = list);
+        LIST.lock(|shared| *shared.borrow_mut() = *list);
         if current() >= list.len as usize {
             CURRENT.store(0, Ordering::Relaxed);
         }
@@ -245,7 +275,7 @@ impl Music {
     async fn begin(&mut self, n: usize, link: &mut Link, image: Partition, files: Partition, log: &mut Log) {
         self.close();
         self.pending = None;
-        let Some(track) = list().tracks().get(n).copied() else {
+        let Some(track) = track(n) else {
             set_state(State::Stopped);
             return;
         };
@@ -268,7 +298,7 @@ impl Music {
         // What the chip still holds of another file is not wanted.
         let sent = link.send(cypress::CMD_AUDIO_DROP, &[]).await && self.send_start(link, codec).await;
         // The name stays out of the log: it is the wearer's music.
-        let _ = writeln!(log.stamp(), "music: track {} of {}, codec {}, {} bytes, {} pieces: start {}", n + 1, list().len, codec, size, track.pieces(), if sent { "sent" } else { "NOT sent" });
+        let _ = writeln!(log.stamp(), "music: track {} of {}, codec {}, {} bytes, {} pieces: start {}", n + 1, count(), codec, size, track.pieces(), if sent { "sent" } else { "NOT sent" });
         if !sent {
             file.close();
             set_state(State::Failed);
@@ -289,7 +319,7 @@ impl Music {
         self.close();
         let next = match self.pending.take() {
             Some((n, _)) => Some(n),
-            None => Some(current() + 1).filter(|&n| n < list().len as usize),
+            None => Some(current() + 1).filter(|&n| n < count()),
         };
         match next {
             Some(n) => self.begin(n, link, image, files, log).await,
@@ -406,7 +436,7 @@ impl Music {
                 self.refused += 1;
                 let _ = writeln!(log.stamp(), "music: the chip cannot play track {} ({} in a row)", current() + 1, self.refused);
                 let _ = link.send(cypress::CMD_AUDIO_DROP, &[]).await;
-                if self.refused as usize >= list().len as usize {
+                if self.refused as usize >= count() {
                     self.close();
                     self.pending = None;
                     set_state(State::Failed);
@@ -488,8 +518,8 @@ impl Music {
             4 => Command::Stop,
             n => Command::Play((n & 0x7F) as usize),
         };
-        let tracks = list();
-        if tracks.len == 0 {
+        let tracks = count();
+        if tracks == 0 {
             return;
         }
         if !connected {
@@ -501,9 +531,9 @@ impl Music {
         }
         let _ = writeln!(log.stamp(), "music: {:?} asked for, state {:?}", command, state());
         let target = match command {
-            Command::Play(n) => Some(n.min(tracks.len as usize - 1)),
-            Command::Next => tracks.after(current()),
-            Command::Previous => tracks.before(current()),
+            Command::Play(n) => Some(n.min(tracks - 1)),
+            Command::Next => Some((current() + 1) % tracks),
+            Command::Previous => Some((current() + tracks - 1) % tracks),
             Command::Toggle => match self.playing.as_mut() {
                 Some(playing) if !playing.paused => {
                     playing.paused = true;

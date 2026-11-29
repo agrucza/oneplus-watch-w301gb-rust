@@ -445,6 +445,28 @@ pub fn append(partition: Partition, dir: &str, file: &str, data: &[u8]) -> Resul
     written.and(flushed)
 }
 
+/// Delete the file `short` (an 8.3 name) in the folder `dir` of the root.
+/// On failure returns the step: 2 volume, 3 root, 4 folder, 5 the file.
+pub fn delete(partition: Partition, dir: &str, short: &str) -> Result<(), u8> {
+    let manager = VolumeManager::new(Emmc { partition, writable: true }, FileClock);
+    let volume = manager.open_raw_volume(VolumeIdx(0)).map_err(|_| 2)?;
+    let deleted = (|| {
+        let root = manager.open_root_dir(volume).map_err(|_| 3)?;
+        let folder = match lookup(&manager, root, dir) {
+            Ok(Some((short, true))) => manager.open_dir(root, &short).map_err(|_| 4),
+            _ => Err(4),
+        };
+        let _ = manager.close_dir(root);
+        let folder = folder?;
+        let deleted = manager.delete_entry_in_dir(folder, short).map_err(|_| 5);
+        let _ = manager.close_dir(folder);
+        deleted
+    })();
+    let _ = manager.close_volume(volume);
+    let flushed = flush_writes().map_err(|_| 5);
+    deleted.and(flushed)
+}
+
 /// Read the last `buf.len()` bytes (or all, if shorter) of `/dir/file`.
 /// Returns (file length, bytes read).
 pub fn read_tail(partition: Partition, dir: &str, file: &str, buf: &mut [u8]) -> Result<(u32, usize), u8> {
@@ -530,6 +552,38 @@ impl FileWriter {
         let file = manager.open_file_in_dir(dir, &short, Mode::ReadWriteTruncate).map_err(|_| 6)?;
         let _ = manager.close_dir(dir);
         Ok(Self { manager, volume, file })
+    }
+
+    /// Create the file `short` (an 8.3 name in capitals) in the folder
+    /// `dir` of the root (likewise), or empty it if it is there; the
+    /// folder is made if it is missing.
+    /// On failure returns the step: 2 volume, 3 root, 4 folder, 6 file.
+    pub fn create(partition: Partition, dir: &str, short: &str) -> Result<Self, u8> {
+        let manager = VolumeManager::new(Emmc { partition, writable: true }, FileClock);
+        let volume = manager.open_raw_volume(VolumeIdx(0)).map_err(|_| 2)?;
+        let opened = (|| {
+            let root = manager.open_root_dir(volume).map_err(|_| 3)?;
+            // Made only if the root has nothing of that name, by its
+            // long name or its short one.
+            let folder = match lookup(&manager, root, dir) {
+                Ok(Some((short, true))) => manager.open_dir(root, &short).map_err(|_| 4),
+                Ok(None) => manager.make_dir_in_dir(root, dir).and_then(|_| manager.open_dir(root, dir)).map_err(|_| 4),
+                _ => Err(4),
+            };
+            let _ = manager.close_dir(root);
+            let folder = folder?;
+            let file = manager.open_file_in_dir(folder, short, Mode::ReadWriteCreateOrTruncate).map_err(|_| 6);
+            let _ = manager.close_dir(folder);
+            file
+        })();
+        match opened {
+            Ok(file) => Ok(Self { manager, volume, file }),
+            Err(step) => {
+                let _ = manager.close_volume(volume);
+                let _ = flush_writes();
+                Err(step)
+            }
+        }
     }
 
     /// Append `data` to the file.
