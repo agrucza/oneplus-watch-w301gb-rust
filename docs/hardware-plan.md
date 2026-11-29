@@ -1727,6 +1727,35 @@ played after the last one. The headphones spoke their own
 announcement only at the first connection after being switched on,
 not at the later ones; nothing from here asks for it.
 
+**Deleting music (2026-11-29; measured on the watch).**
+Decided by the user: on the watch and from the PC; on the watch by a
+long press on a file's name, which asks first; the file that came
+with the watch like any other. Built: a long press on a name of the
+music page puts up the confirmation screen with the name (`KEEP`,
+`DELETE`); a yes has `services::music` stop music that plays, delete
+the file, take its lines out of the list of titles and read the
+folders again. `tools/ota.sh music-ls` lists the files for the PC
+(`AT^W301MUSIC?` after a yes to an offer of a file from the watch:
+a line a file, name, tab, size, then `OK`), and `tools/ota.sh
+music-rm NAME` deletes one by the name the list shows
+(`AT^W301OFFER=MUSICRM`, the wearer's yes, `AT^W301MUSICRM=<name>`).
+The copy of the stock firmware's file in the music folder can be
+deleted; the file on the image volume, which the list then shows
+again, cannot: that volume is not written. The filesystem code's
+delete only strikes a file's entry out and leaves its clusters taken,
+so the file is emptied first, which gives back all but its first
+cluster; that one stays taken. A title in the list of titles counts
+only while it is the last line for its file, so a number used again
+does not lead an old title to the new file.
+
+Measured: the list of three files went to the PC; a long press on a
+name and `KEEP` left the list as it was; a long press and `DELETE`
+took the file off (45 ms); `music-rm` after a yes on the watch took
+the other one off (80 ms); the list then had the stock firmware's
+file alone. A file sent after that was stored under the first number
+again (918,674 bytes in 14 s), was listed and played. Not seen:
+deleting while music plays, and deleting the stock firmware's copy.
+
 Found on the way: `factory::bluetooth_address` could be called once
 only (its buffer was a one-time one), so setting the chip up again
 after switching it off and on would have failed at the address. It

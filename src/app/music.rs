@@ -6,6 +6,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::confirm::{self, Question};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::services::font::Paint;
 use crate::services::font_data::{NW_LABEL, NW_MONO};
@@ -60,6 +61,13 @@ pub struct View {
     /// The first track shown, and the names from there.
     pub first: u8,
     pub rows: [Row; ROWS],
+    /// The question whether to delete a file is up: the file's name.
+    pub asking: Option<Row>,
+}
+
+/// The question before a file is deleted.
+pub fn question() -> Question {
+    Question { title: "MUSIC", color: SIGNAL, question: "DELETE FILE?", detail: ["IT IS TAKEN OFF", "THE WATCH"], no: "KEEP", yes: "DELETE", hint: "", number: None, danger: true }
 }
 
 /// The first track to show so that the chosen one is in sight, with
@@ -88,6 +96,8 @@ pub fn button_rect(n: usize) -> Rectangle {
 pub enum Tap {
     /// The track with this number in the list.
     Track(usize),
+    /// The answer to the question whether to delete a file.
+    Answer(bool),
     Previous,
     Toggle,
     Next,
@@ -96,6 +106,9 @@ pub enum Tap {
 /// What a tap at (x, y) asks for.
 pub fn tap_at(x: i32, y: i32, view: &View) -> Option<Tap> {
     let at = Point::new(x, y);
+    if view.asking.is_some() {
+        return confirm::answer_at(x, y).map(Tap::Answer);
+    }
     if view.count == 0 {
         return None;
     }
@@ -125,6 +138,12 @@ impl core::fmt::Write for Line {
 /// Draw the part of the page that lies in `clip`.
 pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     theme::clear(target, clip);
+    if let Some(row) = view.asking {
+        confirm::draw(target, clip, &question());
+        // Which one: its name, where a number to compare would stand.
+        theme::centred(target, clip, 204, &NW_MONO, core::str::from_utf8(&row.name[..row.len as usize]).unwrap_or(""), BONE);
+        return;
+    }
     theme::title(target, clip, "MUSIC", GREEN);
     if view.count == 0 {
         theme::centred(target, clip, 170, &NW_MONO, "NO MUSIC ON THE WATCH", CHROME);

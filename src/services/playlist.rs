@@ -51,9 +51,29 @@ pub fn index_title<'a>(index: &'a [u8], short: &str) -> Option<&'a str> {
     index_lines(index).filter(|(name, _)| name.eq_ignore_ascii_case(short)).last().map(|(_, title)| title)
 }
 
-/// The short name of the file with this title, if one has it.
+/// The short name of the file with this title, if one has it: a line
+/// counts only while it is the last one for its file.
 pub fn index_short<'a>(index: &'a [u8], title: &str) -> Option<&'a str> {
-    index_lines(index).filter(|(_, known)| known.eq_ignore_ascii_case(title)).last().map(|(name, _)| name)
+    index_lines(index).filter(|(name, known)| known.eq_ignore_ascii_case(title) && index_title(index, name).is_some_and(|last| last.eq_ignore_ascii_case(title))).last().map(|(name, _)| name)
+}
+
+/// Copy the list of titles to `out` without the lines for the file
+/// `short`, each remaining line ended by a line feed. Returns how many
+/// bytes that is.
+pub fn index_without(index: &[u8], short: &str, out: &mut [u8]) -> usize {
+    let mut len = 0;
+    for (name, title) in index_lines(index).filter(|(name, _)| !name.eq_ignore_ascii_case(short)) {
+        let line = name.len() + 1 + title.len() + 1;
+        if len + line > out.len() {
+            break;
+        }
+        out[len..len + name.len()].copy_from_slice(name.as_bytes());
+        out[len + name.len()] = b'\t';
+        out[len + name.len() + 1..len + line - 1].copy_from_slice(title.as_bytes());
+        out[len + line - 1] = b'\n';
+        len += line;
+    }
+    len
 }
 
 /// The short name for file number `n` (1 to 999) with the ending of

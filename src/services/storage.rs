@@ -445,7 +445,8 @@ pub fn append(partition: Partition, dir: &str, file: &str, data: &[u8]) -> Resul
     written.and(flushed)
 }
 
-/// Delete the file `short` (an 8.3 name) in the folder `dir` of the root.
+/// Delete the file `short` (its long name or its 8.3 name) in the folder
+/// `dir` of the root.
 /// On failure returns the step: 2 volume, 3 root, 4 folder, 5 the file.
 pub fn delete(partition: Partition, dir: &str, short: &str) -> Result<(), u8> {
     let manager = VolumeManager::new(Emmc { partition, writable: true }, FileClock);
@@ -458,7 +459,18 @@ pub fn delete(partition: Partition, dir: &str, short: &str) -> Result<(), u8> {
         };
         let _ = manager.close_dir(root);
         let folder = folder?;
-        let deleted = manager.delete_entry_in_dir(folder, short).map_err(|_| 5);
+        // By its long name or its short one. The filesystem code's
+        // delete only strikes the entry out and leaves the file's
+        // clusters taken; emptying the file first gives back all but
+        // its first one.
+        let deleted = match lookup(&manager, folder, short) {
+            Ok(Some((short, false))) => manager
+                .open_file_in_dir(folder, &short, Mode::ReadWriteTruncate)
+                .and_then(|file| manager.close_file(file))
+                .and_then(|_| manager.delete_entry_in_dir(folder, &short))
+                .map_err(|_| 5),
+            _ => Err(5),
+        };
         let _ = manager.close_dir(folder);
         deleted
     })();

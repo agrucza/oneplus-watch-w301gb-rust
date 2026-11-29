@@ -163,6 +163,15 @@ pub fn command(command: Command) {
     crate::hal::wake::nudge();
 }
 
+/// A track to be deleted: its number in the list plus 1; 0 for none.
+static DELETE: AtomicU8 = AtomicU8::new(0);
+
+/// Ask for track `n` to be taken off the watch (the display task).
+pub fn delete(n: usize) {
+    DELETE.store(n as u8 + 1, Ordering::Relaxed);
+    crate::hal::wake::nudge();
+}
+
 /// Have the folders read again (the display task, when the page opens).
 pub fn rescan() {
     RESCAN.store(1, Ordering::Relaxed);
@@ -226,6 +235,61 @@ impl Music {
     fn close(&mut self) {
         if let Some(playing) = self.playing.take() {
             playing.file.close();
+        }
+    }
+
+    /// Take track `n` off the watch: music that plays is stopped, the
+    /// file deleted, its line taken out of the list of titles and the
+    /// folders read again. The file that came with the watch stays: it
+    /// is on a volume that is not written. True if the file is gone.
+    pub async fn remove(&mut self, n: usize, link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
+        let Some(track) = track(n) else {
+            return false;
+        };
+        if track.built_in {
+            let _ = writeln!(log.stamp(), "music: track {} came with the watch and is not deleted", n + 1);
+            return false;
+        }
+        if self.active() {
+            self.close();
+            self.pending = None;
+            let _ = self.send_stop(link).await;
+            PERCENT.store(0, Ordering::Relaxed);
+            set_state(State::Stopped);
+        }
+        // The name stays out of the log: it is the wearer's music.
+        let deleted = storage::delete(files, "MUSIC", track.name());
+        let mut listed = true;
+        if deleted.is_ok() && playlist::index_title(read_index(files), track.name()).is_some() {
+            static mut REST: [u8; playlist::INDEX_MAX] = [0; playlist::INDEX_MAX];
+            // Safety: only the main task runs this, one use at a time.
+            let rest = unsafe { &mut *(&raw mut REST) };
+            let (index, len) = index();
+            let kept = playlist::index_without(&index[..*len], track.name(), rest);
+            listed = storage::FileWriter::create(files, "MUSIC", playlist::INDEX).is_ok_and(|mut writer| {
+                let written = kept == 0 || writer.write(&rest[..kept]).is_ok();
+                writer.finish().is_ok() && written
+            });
+        }
+        let _ = writeln!(log.stamp(), "music: track {} of {} deleted: {:?}{}", n + 1, count(), deleted, if listed { "" } else { "; the list of titles could NOT be written" });
+        // The chosen track keeps its place where it can.
+        if n < current() {
+            CURRENT.store(current() as u8 - 1, Ordering::Relaxed);
+        }
+        Self::scan(image, files, log);
+        let _ = log.flush();
+        deleted.is_ok()
+    }
+
+    /// As `remove`, for the track the page calls `title`.
+    pub async fn remove_title(&mut self, title: &str, link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
+        let found = (0..count()).find(|&n| track(n).is_some_and(|t| t.shown().eq_ignore_ascii_case(title) || t.name().eq_ignore_ascii_case(title)));
+        match found {
+            Some(n) => self.remove(n, link, image, files, log).await,
+            None => {
+                let _ = writeln!(log.stamp(), "music: no track of the name asked for");
+                false
+            }
         }
     }
 
@@ -509,6 +573,10 @@ impl Music {
                 let _ = writeln!(log.stamp(), "music: the chip did not say it is through; the next track is started regardless");
                 self.begin(n, link, image, files, log).await;
             }
+        }
+        let delete = DELETE.swap(0, Ordering::Relaxed) as usize;
+        if delete != 0 {
+            let _ = self.remove(delete - 1, link, image, files, log).await;
         }
         let command = match COMMAND.swap(0, Ordering::Relaxed) {
             0 => return,

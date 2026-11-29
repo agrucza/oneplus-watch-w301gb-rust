@@ -42,6 +42,11 @@
 //! titles (`services::playlist`). A file of a title that is there
 //! already takes that file's place.
 //!
+//! "AT^W301MUSIC?", after a yes to "AT^W301OFFER=GET", is answered with
+//! a line for each music file, its name and its size with a tab
+//! between, and "OK". "AT^W301MUSICRM=<name>", after a yes to
+//! "AT^W301OFFER=MUSICRM", deletes the file of that name.
+//!
 //! One extra command: "00AT^W301STOCK" -> "OK\r\n", then reset. With the
 //! return ticket booked at boot, that brings the stock firmware back.
 
@@ -102,6 +107,21 @@ const AWAITED_FOR: Duration = Duration::from_secs(20);
 /// How long after the last data of a refused package the sender counts
 /// as gone.
 const REFUSE_FOR: Duration = Duration::from_secs(15);
+
+/// Text written into a buffer.
+struct Cursor<'a> {
+    bytes: &'a mut [u8],
+    len: usize,
+}
+
+impl core::fmt::Write for Cursor<'_> {
+    fn write_str(&mut self, text: &str) -> core::fmt::Result {
+        let n = text.len().min(self.bytes.len() - self.len);
+        self.bytes[self.len..self.len + n].copy_from_slice(&text.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
 
 /// A music file on its way in.
 struct MusicIn {
@@ -451,6 +471,10 @@ impl Server {
         let mut install = false;
         let mut to_stock = false;
         let mut export: Option<([u8; 128], usize)> = None; // "<volume>:<path>" to send to the PC
+        // The music files are to be listed for the PC, or one deleted:
+        // done below, with the link.
+        let mut list_music = false;
+        let mut remove_music: Option<([u8; playlist::NAME_MAX], usize)> = None;
     
         match self.state {
             State::Commands => {
@@ -459,6 +483,8 @@ impl Server {
                 // command that carries it is not written out.
                 if text.starts_with("33") && text.contains("3:music/") {
                     let _ = writeln!(log.stamp(), "bluetooth rx: the command that opens the channel for a music file");
+                } else if text.contains("AT^W301MUSICRM=") {
+                    let _ = writeln!(log.stamp(), "bluetooth rx: the command that deletes a music file");
                 } else {
                     let _ = writeln!(log.stamp(), "bluetooth rx: {:?}", text);
                 }
@@ -468,6 +494,8 @@ impl Server {
                         Transfer::OfferedGet
                     } else if text.contains("OFFER=PUT") {
                         Transfer::OfferedPut
+                    } else if text.contains("OFFER=MUSICRM") {
+                        Transfer::OfferedMusicDelete
                     } else if text.contains("OFFER=MUSIC") {
                         Transfer::OfferedMusic
                     } else {
@@ -587,6 +615,25 @@ impl Server {
                         let _ = writeln!(log.stamp(), "put: not offered and accepted on the watch: refused");
                     }
                     answer = if accepted && put_small_file(put.trim_end(), log) { b"OK\r\n" } else { b"ERROR\r\n" };
+                } else if text.contains("AT^W301MUSIC?") {
+                    if self.take_accepted(Transfer::OfferedGet) {
+                        list_music = true;
+                    } else {
+                        let _ = writeln!(log.stamp(), "music: the list was not offered and accepted on the watch: refused");
+                        answer = b"ERROR\r\n";
+                    }
+                    progress::end();
+                } else if let Some((_, name)) = text.split_once("AT^W301MUSICRM=") {
+                    let name = name.trim_end();
+                    if self.take_accepted(Transfer::OfferedMusicDelete) && name.len() <= playlist::NAME_MAX {
+                        let mut kept = [0u8; playlist::NAME_MAX];
+                        kept[..name.len()].copy_from_slice(name.as_bytes());
+                        remove_music = Some((kept, name.len()));
+                    } else {
+                        let _ = writeln!(log.stamp(), "music: deleting was not offered and accepted on the watch: refused");
+                        answer = b"ERROR\r\n";
+                    }
+                    progress::end();
                 } else if text.contains("AT^W301STOCK") {
                     to_stock = true;
                     answer = b"OK\r\n";
@@ -668,6 +715,41 @@ impl Server {
             }
         }
     
+        if list_music {
+            // A line a file: what the player calls it, a tab, its size.
+            let mut sent = Ok(false);
+            for n in 0..crate::services::music::count() {
+                let Some(track) = crate::services::music::track(n) else {
+                    break;
+                };
+                let mut line = [0u8; playlist::NAME_MAX + 16];
+                let name = track.shown().as_bytes();
+                line[..name.len()].copy_from_slice(name);
+                let mut rest = Cursor { bytes: &mut line[name.len()..], len: 0 };
+                let _ = write!(rest, "\t{}\r\n", track.size);
+                let len = name.len() + rest.len;
+                sent = spp_send(link, handle, &line[..len]).await;
+                if sent.is_err() {
+                    break;
+                }
+            }
+            if sent.is_ok() {
+                sent = spp_send(link, handle, b"OK\r\n").await;
+            }
+            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", crate::services::music::count(), sent.map(|_| ()));
+        }
+        if let Some((name, n)) = remove_music {
+            let name = core::str::from_utf8(&name[..n]).unwrap_or("");
+            let removed = match log.partition() {
+                Some(files) => self.music.remove_title(name, link, self.image_partition, files, log).await,
+                None => false,
+            };
+            let answer: &[u8] = if removed { b"OK\r\n" } else { b"ERROR\r\n" };
+            if spp_send(link, handle, answer).await.is_err() {
+                let _ = writeln!(log.stamp(), "bluetooth: answer could not be sent");
+            }
+        }
+
         if let Some((name, n)) = export {
             let what = core::str::from_utf8(&name[..n]).unwrap_or("");
             // Write out what is still in RAM first, so a pulled log is complete.

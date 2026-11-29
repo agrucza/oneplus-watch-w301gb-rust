@@ -114,15 +114,16 @@ fn main() {
             };
             w301_host::app::search::draw(&mut frame, &whole, &View { state, list, chosen: list.items[0], kept, sound: w301_host::app::search::Sound::None });
         }
-        Some("music") | Some("music-none") => {
+        Some("music") | Some("music-none") | Some("music-ask") => {
             use w301_host::app::music::{draw, Row, State, View, ROWS};
             let names = ["Flying freely.mp3", "01 - Opening Night.mp3", "A Very Long Name Of A Song That Goes On.mp3", "podcast-episode-12.aac", "last.mp3"];
             let mut rows = [Row::NONE; ROWS];
             for (row, name) in rows.iter_mut().zip(names) {
                 *row = Row::new(name);
             }
-            let count = if args.get(2).map(|s| s.as_str()) == Some("music") { names.len() as u8 } else { 0 };
-            draw(&mut frame, &whole, &View { state: State::Playing, count, current: 1, percent: 37, first: 0, rows });
+            let count = if args.get(2).map(|s| s.as_str()) != Some("music-none") { names.len() as u8 } else { 0 };
+            let asking = (args.get(2).map(|s| s.as_str()) == Some("music-ask")).then_some(rows[1]);
+            draw(&mut frame, &whole, &View { state: State::Playing, count, current: 1, percent: 37, first: 0, rows, asking });
         }
         Some("pair") => w301_host::app::pair::draw(&mut frame, &whole, &w301_host::app::pair::View { state: w301_host::app::pair::State::Ready, suffix: *b"1A2B" }),
         Some("offer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Offered, 0, 0),

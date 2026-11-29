@@ -882,6 +882,8 @@ struct Screen {
     /// its rows were made from.
     music: music::View,
     music_changes: u8,
+    /// The track the question whether to delete it is about.
+    music_asking: Option<usize>,
     search_changes: u8,
     device: usize,
     device_asking: bool,
@@ -964,8 +966,9 @@ impl Screen {
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
             search: search::View { state: search::State::Starting, list: crate::services::inquiry::List::new(), chosen: crate::services::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
             search_changes: 0,
-            music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS] },
+            music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS], asking: None },
             music_changes: 0,
+            music_asking: None,
             device: 0,
             device_asking: false,
             transfer: None,
@@ -1298,6 +1301,13 @@ impl Screen {
                 } else if self.page == Page::Music {
                     use crate::services::music::{command, Command};
                     match music::tap_at(x, y, &self.music) {
+                        Some(music::Tap::Answer(delete)) => {
+                            if let (true, Some(n)) = (delete, self.music_asking) {
+                                let _ = writeln!(log.stamp(), "music: deleting track {} was asked for by a tap", n + 1);
+                                crate::services::music::delete(n);
+                            }
+                            self.music_asking = None;
+                        }
                         // A tap on the track that plays stops it.
                         Some(music::Tap::Track(n)) if n == self.music.current as usize && matches!(self.music.state, music::State::Starting | music::State::Playing | music::State::Paused) => command(Command::Stop),
                         Some(music::Tap::Track(n)) => command(Command::Play(n)),
@@ -1399,6 +1409,14 @@ impl Screen {
                 let _ = writeln!(log.stamp(), "touch: long press at {}, {}", x, y);
                 if let (Some(page), None) = (pages::long_press(self.page), self.pull) {
                     self.go_to(page, log);
+                } else if self.page == Page::Music && self.music_asking.is_none() {
+                    // On a file's name: ask whether to delete it. Not
+                    // the one that came with the watch, which stays.
+                    if let Some(music::Tap::Track(n)) = music::tap_at(x, y, &self.music) {
+                        if crate::services::music::track(n).is_some_and(|track| !track.built_in) {
+                            self.music_asking = Some(n);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -2459,6 +2477,9 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         if screen.page != Page::Search {
             crate::services::tone::clear();
         }
+        if screen.page != Page::Music {
+            screen.music_asking = None;
+        }
         if screen.page == Page::Music && screen.visible {
             use crate::services::music::{self as player, State};
             let state = match player::state() {
@@ -2470,7 +2491,12 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
                 State::NoHeadphones => music::State::NoHeadphones,
             };
             let (current, percent, changes) = (player::current() as u8, player::percent(), player::changes());
-            if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes {
+            let asking = screen.music_asking.and_then(player::track).map(|track| music::Row::new(track.shown()));
+            if asking.is_none() {
+                screen.music_asking = None;
+            }
+            if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes || screen.music.asking != asking {
+                screen.music.asking = asking;
                 // The names only when the list or the place in it changed.
                 if screen.music_changes != changes || screen.music.current != current {
                     let count = player::count();

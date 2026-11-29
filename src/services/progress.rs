@@ -27,12 +27,14 @@ pub enum Transfer {
     OfferedMusic,
     /// A music file arrives.
     ReceivingMusic,
+    /// A PC asks to delete a music file, the same way.
+    OfferedMusicDelete,
 }
 
 impl Transfer {
     /// Whether this is a question to the wearer.
     pub fn is_offer(self) -> bool {
-        matches!(self, Transfer::Offered | Transfer::OfferedGet | Transfer::OfferedPut | Transfer::OfferedPairing | Transfer::OfferedMusic)
+        matches!(self, Transfer::Offered | Transfer::OfferedGet | Transfer::OfferedPut | Transfer::OfferedPairing | Transfer::OfferedMusic | Transfer::OfferedMusicDelete)
     }
 }
 
@@ -85,6 +87,7 @@ pub fn now() -> Option<(Transfer, u8)> {
         7 => Transfer::OfferedPairing,
         8 => Transfer::OfferedMusic,
         9 => Transfer::ReceivingMusic,
+        10 => Transfer::OfferedMusicDelete,
         _ => return None,
     };
     Some((transfer, PERCENT.load(Ordering::Relaxed)))

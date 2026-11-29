@@ -12,6 +12,8 @@
 #   tools/ota.sh clock      compare the watch's clock with this computer's (appends to target/clock.txt)
 #   tools/ota.sh put FILE NAME   put a small file into 3:log/ under a short name (Rust app only)
 #   tools/ota.sh music FILE   send an .mp3 or .aac file to the watch's music player (Rust app only)
+#   tools/ota.sh music-ls     list the music files on the watch (Rust app only)
+#   tools/ota.sh music-rm NAME   delete a music file on the watch, by the name the list shows (Rust app only)
 #   tools/ota.sh pairings   copy the watch's pairing file (it holds keys) into $OPW_DIR/pairings/, outside the project
 #
 # `send` finds out which firmware is running. To the Rust app it sends a
@@ -80,6 +82,12 @@ put) # a small file the firmware reads but does not carry
     ;;
 music) # a music file (.mp3 or .aac) for the watch's music player
     python3 tools/music.py "${2:?file}"
+    ;;
+music-ls) # the music files on the watch
+    python3 tools/music.py --list
+    ;;
+music-rm) # delete a music file on the watch, by the name the list shows
+    python3 tools/music.py --delete "${2:?name}"
     ;;
 log) # fetch the Rust app's log (works with either firmware) and show its end
     python3 tools/offer.py GET

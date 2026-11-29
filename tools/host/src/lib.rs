@@ -1532,7 +1532,7 @@ mod transfer {
         assert_eq!(answer_at(no.x, no.y), Some(false));
         assert_eq!(answer_at(227, 100), None);
         // Every offer has its question, a transfer under way has none.
-        for offer in [Transfer::Offered, Transfer::OfferedGet, Transfer::OfferedPut, Transfer::OfferedPairing, Transfer::OfferedMusic] {
+        for offer in [Transfer::Offered, Transfer::OfferedGet, Transfer::OfferedPut, Transfer::OfferedPairing, Transfer::OfferedMusic, Transfer::OfferedMusicDelete] {
             assert!(offer.is_offer() && question(offer, 0).is_some());
         }
         for running in [Transfer::Receiving, Transfer::ReceivingMusic, Transfer::Sending, Transfer::Waiting] {
@@ -1967,9 +1967,27 @@ mod music_titles {
         assert_eq!(index_title(index, "TRACK002.AAC"), Some("A Talk.aac"));
         assert_eq!(index_title(index, "TRACK003.MP3"), None);
         assert_eq!(index_short(index, "a talk.AAC"), Some("TRACK002.AAC"));
-        assert_eq!(index_short(index, "First Song.mp3"), Some("TRACK001.MP3"));
         assert_eq!(index_short(index, "Unknown.mp3"), None);
         assert_eq!(index_title(b"", "TRACK001.MP3"), None);
+        // A title that an earlier line gave a file which has another
+        // one since no longer leads to that file.
+        assert_eq!(index_short(index, "First Song.mp3"), None);
+        assert_eq!(index_short(index, "first song (AGAIN).mp3"), Some("TRACK001.MP3"));
+    }
+
+    #[test]
+    fn a_deleted_files_lines_leave_the_list_of_titles() {
+        let index = b"TRACK001.MP3\tFirst.mp3\nTRACK002.AAC\tA Talk.aac\r\nTRACK001.MP3\tFirst again.mp3\nTRACK003.MP3\tThird.mp3\n";
+        let mut out = [0u8; 128];
+        let len = index_without(index, "track001.mp3", &mut out);
+        assert_eq!(&out[..len], b"TRACK002.AAC\tA Talk.aac\nTRACK003.MP3\tThird.mp3\n");
+        let len = index_without(index, "TRACK009.MP3", &mut out);
+        assert_eq!(index_title(&out[..len], "TRACK001.MP3"), Some("First again.mp3"));
+        assert_eq!(index_without(b"TRACK001.MP3\tOnly.mp3\n", "TRACK001.MP3", &mut out), 0);
+        // What does not fit whole is left out, not cut.
+        let mut small = [0u8; 30];
+        let len = index_without(index, "TRACK001.MP3", &mut small);
+        assert_eq!(&small[..len], b"TRACK002.AAC\tA Talk.aac\n");
     }
 
     #[test]
@@ -1991,7 +2009,7 @@ mod music_page {
     use crate::app::music::*;
 
     fn view(count: u8, current: u8) -> View {
-        View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS] }
+        View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS], asking: None }
     }
 
     #[test]
@@ -2017,6 +2035,14 @@ mod music_page {
         // A row without a track, and a page without tracks.
         assert_eq!(tap_at(227, 80 + 2 * 42, &view(2, 0)), None);
         assert_eq!(tap_at(middle(1).x, middle(1).y, &view(0, 0)), None);
+        // While the question whether to delete is up, only its two
+        // buttons answer.
+        let mut asking = view(10, 5);
+        asking.asking = Some(Row::new("Song.mp3"));
+        assert_eq!(tap_at(227, 80, &asking), None);
+        let (no, yes) = (crate::app::confirm::no_rect().center(), crate::app::confirm::yes_rect().center());
+        assert_eq!(tap_at(no.x, no.y, &asking), Some(Tap::Answer(false)));
+        assert_eq!(tap_at(yes.x, yes.y, &asking), Some(Tap::Answer(true)));
     }
 
     #[test]

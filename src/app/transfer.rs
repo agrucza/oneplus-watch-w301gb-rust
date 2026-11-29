@@ -30,6 +30,7 @@ pub fn question(transfer: Transfer, number: u32) -> Option<Question> {
         Transfer::OfferedPut => (CYAN, "TRANSFER FILE?", ["A PC ASKS TO WRITE", "A FILE TO THIS WATCH"]),
         Transfer::OfferedPairing => (CYAN, "PAIR DEVICE?", ["ACCEPT ONLY IF THE DEVICE", "SHOWS THIS NUMBER"]),
         Transfer::OfferedMusic => (GREEN, "RECEIVE MUSIC?", ["A PC ASKS TO SEND", "A MUSIC FILE TO THIS WATCH"]),
+        Transfer::OfferedMusicDelete => (SIGNAL, "DELETE MUSIC?", ["A PC ASKS TO DELETE", "A MUSIC FILE ON THIS WATCH"]),
         Transfer::Receiving | Transfer::ReceivingMusic | Transfer::Sending | Transfer::Waiting => return None,
     };
     let number = (transfer == Transfer::OfferedPairing).then_some(number);
