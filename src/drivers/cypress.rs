@@ -122,6 +122,12 @@ pub const EVT_BUTTON_PLAY: u16 = 0x0703;
 pub const EVT_BUTTON_PAUSE: u16 = 0x0705;
 pub const EVT_BUTTON_NEXT: u16 = 0x0706;
 pub const EVT_BUTTON_PREVIOUS: u16 = 0x0707;
+/// The headphones' own volume, in the chip maker's published protocol
+/// (the stock app uses neither): the headphones say what it is, and
+/// the host sets it. Both carry the remote-control connection's handle
+/// (u16) and the volume in hundredths.
+pub const EVT_HEADPHONE_VOLUME: u16 = 0x070C;
+pub const CMD_HEADPHONE_VOLUME: u16 = 0x1113;
 pub const EVT_COMMAND_STATUS: u16 = 0x0001;
 /// The chip has (re)started and is ready for commands.
 pub const EVT_DEVICE_STARTED: u16 = 0x0005;

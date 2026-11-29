@@ -64,6 +64,10 @@ static DISCONNECT: AtomicBool = AtomicBool::new(false);
 static PEER: [AtomicU8; 6] = [const { AtomicU8::new(0) }; 6];
 /// An audio device is connected, whoever began it.
 static CONNECTED: AtomicBool = AtomicBool::new(false);
+/// What the headphones last said of their own volume: the handle of
+/// the remote-control connection it came over, and the volume in
+/// hundredths; 255 while not known.
+static REMOTE: [AtomicU8; 3] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(255)];
 /// The audio connection's handle, as the chip gave it.
 static HANDLE: [AtomicU8; 2] = [AtomicU8::new(1), AtomicU8::new(0)];
 static CHOSEN: Mutex<CriticalSectionRawMutex, RefCell<Found>> = Mutex::new(RefCell::new(Found::NONE));
@@ -139,6 +143,13 @@ pub fn connected_to(address: [u8; 6]) -> bool {
 /// Whether an audio device is connected.
 pub fn connected() -> bool {
     CONNECTED.load(Ordering::Relaxed)
+}
+
+/// The remote-control connection's handle, and the headphones' own
+/// volume in hundredths if they have said it.
+pub fn remote() -> ([u8; 2], Option<u8>) {
+    let volume = REMOTE[2].load(Ordering::Relaxed);
+    ([REMOTE[0].load(Ordering::Relaxed), REMOTE[1].load(Ordering::Relaxed)], (volume != 255).then_some(volume))
 }
 
 /// The audio connection's handle.
@@ -264,9 +275,17 @@ impl Search {
                 }
                 true
             }
+            cypress::EVT_HEADPHONE_VOLUME if payload.len() >= 3 => {
+                for (to, from) in REMOTE.iter().zip(payload.iter()) {
+                    to.store(*from, Ordering::Relaxed);
+                }
+                let _ = writeln!(log.stamp(), "audio: the headphones say their volume is {} of 100 (handle {:02x} {:02x})", payload[2], payload[0], payload[1]);
+                true
+            }
             cypress::EVT_AUDIO_DISCONNECTED => {
                 let _ = writeln!(log.stamp(), "audio: the device is disconnected, {} bytes", payload.len());
                 CONNECTED.store(false, Ordering::Relaxed);
+                REMOTE[2].store(255, Ordering::Relaxed);
                 if state() == State::Connected {
                     // The list again if the page is shown, else a new
                     // search at its next opening.

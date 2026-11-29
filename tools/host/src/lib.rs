@@ -2009,7 +2009,7 @@ mod music_page {
     use crate::app::music::*;
 
     fn view(count: u8, current: u8) -> View {
-        View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS], asking: None }
+        View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS], asking: None, volume: 1, volumes: 4 }
     }
 
     #[test]
@@ -2019,7 +2019,7 @@ mod music_page {
         assert_eq!(first_shown(10, 0), 0);
         assert_eq!(first_shown(10, 1), 0);
         assert_eq!(first_shown(10, 5), 4);
-        assert_eq!(first_shown(10, 9), 6);
+        assert_eq!(first_shown(10, 9), 10 - ROWS);
     }
 
     #[test]
@@ -2031,9 +2031,14 @@ mod music_page {
         assert_eq!(tap_at(middle(2).x, middle(2).y, &v), Some(Tap::Next));
         // The rows stand for the tracks from the first one shown.
         assert_eq!(tap_at(227, 80, &v), Some(Tap::Track(4)));
-        assert_eq!(tap_at(227, 80 + 3 * 42, &v), Some(Tap::Track(7)));
+        assert_eq!(tap_at(227, 80 + 2 * 42, &v), Some(Tap::Track(6)));
+        // Under the list, the volume: quieter on the left, louder on the right.
+        let (quieter, louder) = (volume_rect(false).center(), volume_rect(true).center());
+        assert_eq!(tap_at(quieter.x, quieter.y, &v), Some(Tap::Quieter));
+        assert_eq!(tap_at(louder.x, louder.y, &v), Some(Tap::Louder));
+        assert_eq!(tap_at(227, quieter.y, &v), None);
         // A row without a track, and a page without tracks.
-        assert_eq!(tap_at(227, 80 + 2 * 42, &view(2, 0)), None);
+        assert_eq!(tap_at(227, 80 + 42, &view(1, 0)), None);
         assert_eq!(tap_at(middle(1).x, middle(1).y, &view(0, 0)), None);
         // While the question whether to delete is up, only its two
         // buttons answer.

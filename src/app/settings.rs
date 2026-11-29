@@ -127,6 +127,8 @@ pub enum Tap {
     NextStepGoal,
     NextHeartMonitor,
     NextVolume,
+    /// A volume step chosen outright, from 0 (the music page's buttons).
+    Volume(u8),
     EventSounds,
 }
 
@@ -286,6 +288,7 @@ impl Settings {
             Tap::NextStepGoal => Settings { step_goal: next(&STEP_GOALS, self.step_goal), ..self },
             Tap::NextHeartMonitor => Settings { heart_monitor: next(&HeartMonitor::ALL, self.heart_monitor), ..self },
             Tap::NextVolume => Settings { volume: (self.volume + 1) % VOLUMES, ..self },
+            Tap::Volume(step) => Settings { volume: step.min(VOLUMES - 1), ..self },
             Tap::EventSounds => Settings { event_sounds: !self.event_sounds, ..self },
         }
     }

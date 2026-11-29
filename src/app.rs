@@ -966,7 +966,7 @@ impl Screen {
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
             search: search::View { state: search::State::Starting, list: crate::services::inquiry::List::new(), chosen: crate::services::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
             search_changes: 0,
-            music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS], asking: None },
+            music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS], asking: None, volume: 0, volumes: settings::VOLUMES },
             music_changes: 0,
             music_asking: None,
             device: 0,
@@ -1314,6 +1314,9 @@ impl Screen {
                         Some(music::Tap::Previous) => command(Command::Previous),
                         Some(music::Tap::Toggle) => command(Command::Toggle),
                         Some(music::Tap::Next) => command(Command::Next),
+                        Some(music::Tap::Quieter) if self.music.volume > 0 => self.set(settings::Tap::Volume(self.music.volume - 1), log),
+                        Some(music::Tap::Louder) if self.music.volume + 1 < settings::VOLUMES => self.set(settings::Tap::Volume(self.music.volume + 1), log),
+                        Some(music::Tap::Quieter | music::Tap::Louder) => {}
                         None => {}
                     }
                 } else if self.page == Page::Search {
@@ -2495,8 +2498,10 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             if asking.is_none() {
                 screen.music_asking = None;
             }
-            if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes || screen.music.asking != asking {
+            let volume = shared::settings().volume.min(settings::VOLUMES - 1);
+            if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes || screen.music.asking != asking || screen.music.volume != volume {
                 screen.music.asking = asking;
+                screen.music.volume = volume;
                 // The names only when the list or the place in it changed.
                 if screen.music_changes != changes || screen.music.current != current {
                     let count = player::count();
@@ -2794,12 +2799,13 @@ async fn main_loop(
                 (None, true) => None,
             };
             // With headphones connected a sound file goes to them (the
-            // user's decision), at the watch's volume setting; one the
+            // user's decision), the headphones' own volume set by the
+            // watch's volume setting; one the
             // chip cannot be given, and the recording, to the speaker.
             let start = match start {
                 Some(n) if n < sounds::SOUNDS.len() && crate::services::search::connected() && !server.music.active() => {
-                    let volume = crate::services::tone::VOLUMES[settings.volume.min(3) as usize];
-                    if server.tone.start(&mut link, sensors.image, sounds::SOUNDS[n].1, volume, &mut log).await {
+                    let volume = crate::services::tone::HEADPHONES[settings.volume.min(3) as usize];
+                    if server.tone.start(&mut link, sensors.image, sounds::SOUNDS[n].1, volume, crate::services::search::remote().0, &mut log).await {
                         to_headphones = true;
                         shared::set_playing(Some(n));
                         None
@@ -3049,8 +3055,9 @@ async fn main_loop(
         server.search.poll(&mut link, &mut log).await;
         server.tone.poll(&mut log);
         if let Some(files) = log.partition() {
-            let volume = crate::services::tone::VOLUMES[shared::settings().volume.min(3) as usize];
-            server.music.poll(&mut link, sensors.image, files, crate::services::search::connected(), crate::services::search::handle(), volume, &mut log).await;
+            let step = shared::settings().volume.min(3) as usize;
+            let headphones = (crate::services::tone::HEADPHONES[step], crate::services::search::remote().0);
+            server.music.poll(&mut link, sensors.image, files, crate::services::search::connected(), crate::services::search::handle(), headphones, &mut log).await;
         }
         // The chip woke the link and then said nothing: that is how the
         // chip looked when it was lost once (2026-11-23, with the "ready"

@@ -5,7 +5,8 @@
 //! 0x080678FC, the answer to a request 0x080642D6 and 0x08067B02):
 //!
 //! - 0x050C with 1, the volume (0x051B, 0 to 15), then 0x050D with the
-//!   bytes 44 AC (44100).
+//!   bytes 44 AC (44100). The level sent is always the full one, and
+//!   the headphones are asked for their own volume (0x1113).
 //! - The chip asks for data (event 0x050A; bytes 2..3 the piece it
 //!   wants, 4..5 the piece it has). Each request is answered with one
 //!   piece: 0x0508, the piece's number, up to 0x1400 bytes. The piece
@@ -30,9 +31,14 @@ use crate::services::wav;
 
 /// The most bytes of sound in one piece.
 const PIECE: usize = 0x1400;
-/// The volume sent with a sound, of 15, for each step of the watch's
-/// volume setting.
-pub const VOLUMES: [u8; 4] = [3, 6, 9, 12];
+/// The chip's own level for what goes to headphones, of 15: always
+/// full. How loud it is in the ears is the headphones' own volume.
+pub const FULL: u8 = 15;
+/// The headphones' own volume, in hundredths, for the four steps of
+/// the watch's volume setting (the user's decision, who found 100 too
+/// loud; measured: the chip takes the command and the headphones
+/// answer with what they took).
+pub const HEADPHONES: [u8; 4] = [40, 55, 70, 85];
 /// Without a request for this long the sound is given up; the stock
 /// firmware's watchdog allows about as much.
 const QUIET: Duration = Duration::from_millis(3000);
@@ -268,11 +274,12 @@ impl Tone {
     }
 
     /// Send the sound file `path` on the volume `image` to the connected
-    /// headphones, at `volume` of 15. False if it is not on its way: one
+    /// headphones, whose own volume is set to `volume` hundredths over
+    /// the remote-control connection `remote`. False if it is not on its way: one
     /// is playing, the file is not one the chip can be given (44.1 kHz,
     /// two channels, 16 bits, as the stock firmware's stream is), or the
     /// chip could not be told.
-    pub async fn start(&mut self, link: &mut Link, image: Partition, path: &str, volume: u8, log: &mut Log) -> bool {
+    pub async fn start(&mut self, link: &mut Link, image: Partition, path: &str, volume: u8, remote: [u8; 2], log: &mut Log) -> bool {
         if self.playing.is_some() || !link.is_open() {
             return false;
         }
@@ -300,8 +307,11 @@ impl Tone {
         let lead = bytes_a_second / 10 / 8 * 8;
         let tail = bytes_a_second / 10 * 3;
         let samples = wav.data_len.min(file.len().saturating_sub(wav.data_at));
-        let _ = writeln!(log.stamp(), "tone: {} to the headphones at volume {}: {} bytes of samples; {} + {} bytes of silence", path, volume, samples, lead, tail);
-        let sent = link.send(cypress::CMD_AUDIO_OUTPUT, &[1]).await && link.send(cypress::CMD_AUDIO_VOLUME, &[volume.min(15)]).await && link.send(cypress::CMD_AUDIO_TONE_START, &[0x44, 0xAC]).await;
+        let _ = writeln!(log.stamp(), "tone: {} to the headphones, asked for volume {} of 100: {} bytes of samples; {} + {} bytes of silence", path, volume, samples, lead, tail);
+        let sent = link.send(cypress::CMD_AUDIO_OUTPUT, &[1]).await
+            && link.send(cypress::CMD_AUDIO_VOLUME, &[FULL]).await
+            && link.send(cypress::CMD_HEADPHONE_VOLUME, &[remote[0], remote[1], volume.min(100)]).await
+            && link.send(cypress::CMD_AUDIO_TONE_START, &[0x44, 0xAC]).await;
         if !sent {
             let _ = writeln!(log.stamp(), "tone: the chip could NOT be told to start");
             file.close();

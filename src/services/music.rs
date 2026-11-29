@@ -8,7 +8,9 @@
 //! - Start: 0x050C with 1, the player's state "playing" (0x0706: 1 and
 //!   eight zeros), 0x0503 with the codec (0 MP3, 1 AAC), the audio
 //!   connection's handle, 2 and 1. The chip answers with "started"
-//!   (event 0x0507), at which the volume is sent (0x051B, 0 to 15).
+//!   (event 0x0507), at which the volume is sent (0x051B, 0 to 15):
+//!   always the full one. How loud it is in the ears is the headphones'
+//!   own volume, which they are asked to set (0x1113, in hundredths).
 //! - The chip asks for data (event 0x050A; bytes 2..3 the piece it
 //!   wants). A piece is 0x1400 bytes of the file, so piece n begins at
 //!   n times that; it is sent with 0x0508, its number first.
@@ -215,16 +217,19 @@ pub struct Music {
     /// A track to start once the chip has played out what it has, or
     /// at this time at the latest.
     pending: Option<(usize, Instant)>,
-    /// The audio connection's handle and the volume last sent.
+    /// The audio connection's handle.
     handle: [u8; 2],
-    volume: u8,
+    /// The headphones' own volume to ask for, in hundredths, and the
+    /// handle of the connection it is asked over.
+    headphones: u8,
+    remote: [u8; 2],
     /// Files in a row the chip could not play.
     refused: u8,
 }
 
 impl Music {
     pub const fn new() -> Self {
-        Self { playing: None, pending: None, handle: [1, 0], volume: 0, refused: 0 }
+        Self { playing: None, pending: None, handle: [1, 0], headphones: 0, remote: [0, 0], refused: 0 }
     }
 
     /// True while the chip's requests for data are the music's.
@@ -323,6 +328,12 @@ impl Music {
         }
         CHANGES.fetch_add(1, Ordering::Relaxed);
         crate::hal::wake::nudge();
+    }
+
+    /// Ask the headphones to set their own volume.
+    async fn ask_headphones(&mut self, link: &mut Link, log: &mut Log) {
+        let sent = link.send(cypress::CMD_HEADPHONE_VOLUME, &[self.remote[0], self.remote[1], self.headphones]).await;
+        let _ = writeln!(log.stamp(), "music: the headphones are asked for volume {} of 100: {}", self.headphones, if sent { "sent" } else { "NOT sent" });
     }
 
     async fn send_start(&mut self, link: &mut Link, codec: u8) -> bool {
@@ -463,8 +474,9 @@ impl Music {
                 true
             }
             cypress::EVT_AUDIO_STARTED if self.playing.is_some() => {
-                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[self.volume]).await;
-                let _ = writeln!(log.stamp(), "music: the chip says it has started; volume {} {}", self.volume, if sent { "sent" } else { "NOT sent" });
+                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[crate::services::tone::FULL]).await;
+                let _ = writeln!(log.stamp(), "music: the chip says it has started; its full level {}", if sent { "sent" } else { "NOT sent" });
+                self.ask_headphones(link, log).await;
                 true
             }
             cypress::EVT_AUDIO_PLAYED_OUT if self.active() => {
@@ -530,9 +542,10 @@ impl Music {
 
     /// Do what was asked of the player, and look after one that plays.
     /// Called by the main loop every pass. `handle` is the audio
-    /// connection's, `volume` of 15.
+    /// connection's; `headphones` is the volume to ask the headphones
+    /// for, in hundredths, and the handle to ask over.
     #[allow(clippy::too_many_arguments)]
-    pub async fn poll(&mut self, link: &mut Link, image: Partition, files: Partition, connected: bool, handle: [u8; 2], volume: u8, log: &mut Log) {
+    pub async fn poll(&mut self, link: &mut Link, image: Partition, files: Partition, connected: bool, handle: [u8; 2], headphones: (u8, [u8; 2]), log: &mut Log) {
         if RESCAN.swap(0, Ordering::Relaxed) != 0 && self.playing.is_none() {
             Self::scan(image, files, log);
         }
@@ -548,10 +561,11 @@ impl Music {
             set_state(State::Stopped);
         }
         // The volume setting was changed while music plays.
-        if volume != self.volume {
-            self.volume = volume;
+        self.remote = headphones.1;
+        if headphones.0 != self.headphones {
+            self.headphones = headphones.0;
             if self.playing.as_ref().is_some_and(|p| !p.paused) {
-                let _ = link.send(cypress::CMD_AUDIO_VOLUME, &[volume]).await;
+                self.ask_headphones(link, log).await;
             }
         }
         if let Some(playing) = self.playing.as_ref() {

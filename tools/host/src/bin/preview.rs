@@ -123,7 +123,7 @@ fn main() {
             }
             let count = if args.get(2).map(|s| s.as_str()) != Some("music-none") { names.len() as u8 } else { 0 };
             let asking = (args.get(2).map(|s| s.as_str()) == Some("music-ask")).then_some(rows[1]);
-            draw(&mut frame, &whole, &View { state: State::Playing, count, current: 1, percent: 37, first: 0, rows, asking });
+            draw(&mut frame, &whole, &View { state: State::Playing, count, current: 1, percent: 37, first: 0, rows, asking, volume: 2, volumes: 4 });
         }
         Some("pair") => w301_host::app::pair::draw(&mut frame, &whole, &w301_host::app::pair::View { state: w301_host::app::pair::State::Ready, suffix: *b"1A2B" }),
         Some("offer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Offered, 0, 0),

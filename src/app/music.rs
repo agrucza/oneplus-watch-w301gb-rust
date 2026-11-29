@@ -23,7 +23,7 @@ pub enum State {
 }
 
 /// How many tracks the page shows at once, and the most of a name.
-pub const ROWS: usize = 4;
+pub const ROWS: usize = 3;
 pub const NAME_SHOWN: usize = 30;
 
 /// A track's name as far as a row has room for it.
@@ -63,6 +63,10 @@ pub struct View {
     pub rows: [Row; ROWS],
     /// The question whether to delete a file is up: the file's name.
     pub asking: Option<Row>,
+    /// The step of the watch's volume setting, from 0, and how many
+    /// steps there are.
+    pub volume: u8,
+    pub volumes: u8,
 }
 
 /// The question before a file is deleted.
@@ -85,6 +89,12 @@ fn row_rect(n: usize) -> Rectangle {
     Rectangle::new(Point::new(LEFT, TOP + n as i32 * ROW), Size::new(WIDTH as u32, ROW as u32))
 }
 
+/// The volume line under the list: quieter on its left, louder on its
+/// right.
+pub fn volume_rect(louder: bool) -> Rectangle {
+    Rectangle::new(Point::new(if louder { 318 } else { 62 }, TOP + ROWS as i32 * ROW + 4), Size::new(74, 38))
+}
+
 /// The three buttons: previous, play or pause, next.
 pub fn button_rect(n: usize) -> Rectangle {
     let (x, width) = [(62, 104), (174, 106), (288, 104)][n.min(2)];
@@ -101,6 +111,9 @@ pub enum Tap {
     Previous,
     Toggle,
     Next,
+    /// The volume setting a step down or up.
+    Quieter,
+    Louder,
 }
 
 /// What a tap at (x, y) asks for.
@@ -111,6 +124,12 @@ pub fn tap_at(x: i32, y: i32, view: &View) -> Option<Tap> {
     }
     if view.count == 0 {
         return None;
+    }
+    if volume_rect(false).contains(at) {
+        return Some(Tap::Quieter);
+    }
+    if volume_rect(true).contains(at) {
+        return Some(Tap::Louder);
     }
     for (n, tap) in [Tap::Previous, Tap::Toggle, Tap::Next].into_iter().enumerate() {
         if button_rect(n).contains(at) {
@@ -170,6 +189,23 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         theme::centred(target, clip, rect.top_left.y + (ROW - NW_MONO.height as i32) / 2, &NW_MONO, name, color);
     }
     theme::rule(target, clip, LEFT, TOP + view.count.min(ROWS as u8) as i32 * ROW, WIDTH, STEEL);
+
+    // The volume: a button either side, the steps as blocks between.
+    for (louder, word) in [(false, "-"), (true, "+")] {
+        let rect = volume_rect(louder);
+        let at_end = if louder { view.volume + 1 >= view.volumes } else { view.volume == 0 };
+        theme::frame(target, clip, &rect, 8, if at_end { STEEL } else { BONE });
+        let y = rect.top_left.y + (rect.size.height as i32 - NW_LABEL.height as i32) / 2;
+        let x = rect.top_left.x + (rect.size.width as i32 - NW_LABEL.measure(word)) / 2;
+        target.text(clip, x, y, &NW_LABEL, word, if at_end { STEEL } else { BONE });
+    }
+    let steps = view.volumes.max(1) as i32;
+    let (from, to) = (volume_rect(false).top_left.x + 74 + 14, volume_rect(true).top_left.x - 14);
+    let block = (to - from - (steps - 1) * 6) / steps;
+    for n in 0..steps {
+        let rect = Rectangle::new(Point::new(from + n * (block + 6), volume_rect(false).top_left.y + 12), Size::new(block as u32, 14));
+        let _ = target.fill_solid(&rect.intersection(clip), if n <= view.volume as i32 { GREEN } else { STEEL });
+    }
 
     let mut line = Line { bytes: [0; 32], len: 0 };
     let (word, color) = match view.state {

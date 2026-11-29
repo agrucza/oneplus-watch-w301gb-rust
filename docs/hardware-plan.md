@@ -1727,6 +1727,38 @@ played after the last one. The headphones spoke their own
 announcement only at the first connection after being switched on,
 not at the later ones; nothing from here asks for it.
 
+**The headphones' volume (2026-11-29; the command and the buttons
+measured, the final steps not yet tried).** The chip maker's
+published protocol (its header and its watch example, read on the
+web) has what the stock firmware never uses: the headphones report
+their own volume (event 0x070C: the remote-control connection's
+handle, the volume in hundredths), and the host sets it (command
+0x1113, the same two things). Measured: the user's headphones, which
+have no volume buttons, report 50 at every connection; asked for 80,
+50, 60, 70 and 80 they answered with 79, 50, 60, 69 and 79 within
+0.1 s, the command being answered by 0x07FF with 0; the music grew
+louder and quieter with it. With the chip's own level at 3, 6, 9 and
+12 of 15 on top (0x051B), the lower steps were nearly inaudible and
+the highest (12, and 80) still too quiet.
+
+Decided by the user: the chip's level is always the full one (15),
+and the four steps of the watch's volume setting set the headphones'
+volume alone, 40, 60, 80 and 100; and the music page has a quieter
+and a louder button. Built: both for music and for the watch's sounds
+to headphones; the volume is asked for when the chip has started a
+file, when a sound starts, and when the setting changes while music
+plays. The music page lists three files instead of four and has, in
+the freed line, `-` and `+` either side of four blocks; they change
+the same setting as the settings app (`settings::Tap::Volume`).
+
+Measured: each tap on `-` or `+` was followed within 0.06 s by the
+headphones reporting the volume asked for (39, 60, 79, 100, 79). At
+their next connection the headphones reported 81, not 50: they keep
+what they were last set to. The user found 100 too loud and chose
+40, 55, 70 and 85 for the four steps; those are built and not yet
+tried. Not tried either: a watch sound to the headphones at the new
+volume.
+
 **For later: a full volume (noted 2026-11-29, put off by the user).**
 The filesystem crate in use, embedded-sdmmc 0.10.0, can allocate
 clusters past the end of a nearly full volume and so overwrite what
