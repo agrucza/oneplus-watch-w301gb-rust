@@ -1727,6 +1727,19 @@ played after the last one. The headphones spoke their own
 announcement only at the first connection after being switched on,
 not at the later ones; nothing from here asks for it.
 
+**For later: a full volume (noted 2026-11-29, put off by the user).**
+The filesystem crate in use, embedded-sdmmc 0.10.0, can allocate
+clusters past the end of a nearly full volume and so overwrite what
+follows it on the eMMC; that is corrected on the crate's development
+branch and not yet released. Music is the first thing here that could
+fill a volume. To do: have the watch refuse a music file when there
+is not clearly room for it (or limit what the music folder may hold),
+after reading how large the volume is and how full. The same branch
+makes deleting give a file's clusters back, which would replace the
+emptying before a delete here. Writing long file names is still not
+in the crate (its issue 12), so the short names and the list of
+titles stay unless the entries are written by code of our own.
+
 **Deleting music (2026-11-29; measured on the watch).**
 Decided by the user: on the watch and from the PC; on the watch by a
 long press on a file's name, which asks first; the file that came
