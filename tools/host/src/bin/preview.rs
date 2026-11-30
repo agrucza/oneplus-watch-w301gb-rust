@@ -2,7 +2,7 @@
 //! file (PPM), to look at a design without the watch.
 //!
 //!   cargo run --bin preview -- OUT.ppm [MILLISECONDS] [boxes]
-//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status
+//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|activity|activity-none|activity-full|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status
 //!
 //! MILLISECONDS moves the animation; a third argument outlines every
 //! element's rectangle. Text is blended in software here, on black; on the
@@ -168,6 +168,15 @@ fn main() {
                 launcher.touch(Some((227, 400 - up)), 2);
             }
             w301_host::app::launcher::draw(&mut frame, &whole, &launcher)
+        }
+        Some(name @ ("activity" | "activity-none" | "activity-full")) => {
+            use w301_host::app::activity::{draw, Day, View};
+            let day = match name {
+                "activity" => Some(Day { steps: 6_412, distance_m: 4_730, energy: 318, floors: 7, exercise_minutes: 34, active_hours: 0b0000_0011_1011_0111_1100_0000 }),
+                "activity-full" => Some(Day { steps: 123_456, distance_m: 98_760, energy: 4_321, floors: 120, exercise_minutes: 599, active_hours: 0x00FF_FFFF }),
+                _ => None,
+            };
+            draw(&mut frame, &whole, &View { day, step_goal: 10_000 })
         }
         Some("picker") => w301_host::app::picker::draw(&mut frame, &whole, &w301_host::app::picker::Picker::new("QUIET FROM", 22 * 60)),
         Some("picker-seconds") => w301_host::app::picker::draw(&mut frame, &whole, &w301_host::app::picker::Picker::with_seconds("TIMER", 25 * 60 + 30)),

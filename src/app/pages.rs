@@ -52,6 +52,8 @@ pub enum Page {
     Music,
     /// A phone call (`super::call`); it comes up by itself.
     Call,
+    /// The day's activity (`super::activity`).
+    Activity,
 }
 
 /// How many frames the pages have between them (`Page::frames`).
@@ -59,7 +61,7 @@ pub const FRAMES: usize = 9;
 
 impl Page {
     /// A number for each page, from 0, for tables with an entry a page.
-    pub const COUNT: usize = 19;
+    pub const COUNT: usize = 20;
     pub fn index(self) -> usize {
         match self {
             Page::Face => 0,
@@ -81,6 +83,7 @@ impl Page {
             Page::Search => 16,
             Page::Music => 17,
             Page::Call => 18,
+            Page::Activity => 19,
         }
     }
 
@@ -114,6 +117,7 @@ impl Page {
             Page::Search => (6, 1),
             Page::Music => (6, 1),
             Page::Call => (6, 1),
+            Page::Activity => (6, 1),
             Page::Launcher => (7, 1),
             Page::Power => (8, 1),
         }
@@ -124,7 +128,7 @@ impl Page {
     /// True for a page whose frame another page uses too: its picture
     /// may be gone when it is opened.
     pub fn shared_frame(self) -> bool {
-        matches!(self, Page::Faces | Page::Cards | Page::Picker | Page::Settings | Page::Compass | Page::Sounds | Page::Transfer | Page::Gps | Page::Pair | Page::Devices | Page::Search | Page::Music | Page::Call)
+        matches!(self, Page::Faces | Page::Cards | Page::Picker | Page::Settings | Page::Compass | Page::Sounds | Page::Transfer | Page::Gps | Page::Pair | Page::Devices | Page::Search | Page::Music | Page::Call | Page::Activity)
     }
 }
 

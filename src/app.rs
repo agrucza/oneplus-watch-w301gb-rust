@@ -2,6 +2,7 @@
 
 mod alerts;
 mod call;
+mod activity;
 mod compass;
 mod confirm;
 mod controls;
@@ -912,6 +913,8 @@ struct Screen {
     /// The compass's report as the compass page shows it, and when it
     /// was last taken over.
     compass: Option<compass::View>,
+    /// What the activity page shows.
+    activity: activity::View,
     /// The heading the dial has got to on its way after the reports, and
     /// when it was last carried on.
     compass_heading: f32,
@@ -996,6 +999,7 @@ impl Screen {
             device_asking: false,
             transfer: None,
             compass: None,
+            activity: activity::View { day: None, step_goal: 0 },
             compass_heading: 0.0,
             compass_at: Instant::now(),
             picker: None,
@@ -1276,6 +1280,7 @@ impl Screen {
                                 launcher::App::Settings => Page::Settings,
                                 launcher::App::Alerts => Page::Below,
                                 launcher::App::Status => Page::Status,
+                                launcher::App::Activity => Page::Activity,
                                 launcher::App::Compass => Page::Compass,
                                 launcher::App::Gps => Page::Gps,
                                 launcher::App::Sound => Page::Sounds,
@@ -1674,6 +1679,24 @@ impl Screen {
             self.pull_on(now, readings, lux, bluetooth_connected, measuring_heart, log).await;
             return;
         }
+        // The activity page follows the Apollo's summary of the day and
+        // the goal.
+        let activity = activity::View {
+            day: readings.and_then(|r| r.day).map(|day| activity::Day {
+                steps: day.steps,
+                distance_m: day.distance_m,
+                energy: day.calories,
+                floors: day.floors,
+                exercise_minutes: day.exercise_minutes,
+                active_hours: day.active_hours,
+            }),
+            step_goal: self.settings.step_goal,
+        };
+        if activity != self.activity {
+            self.activity = activity;
+            self.t.damage[Page::Activity.index()].add(face::whole());
+            self.changed |= self.page == Page::Activity;
+        }
         // The settings list let go runs on by itself.
         if self.page == Page::Settings && self.scroll.tick(now.as_millis()) {
             self.t.damage[Page::Settings.index()].add(menu::moving_rect());
@@ -1845,6 +1868,19 @@ impl Screen {
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
                 settings::draw(&mut canvas, &area, &self.settings);
+            }
+            self.t.front[page] = back;
+            return Some((started, changes.area(face::whole())));
+        }
+        if self.page == Page::Activity {
+            let changes = self.t.damage[page].take(back);
+            if changes.is_empty() {
+                return None;
+            }
+            let mut canvas = self.panel.canvas(frame);
+            for area in changes.rects(face::whole()) {
+                canvas.clip_to(&area);
+                activity::draw(&mut canvas, &area, &self.activity);
             }
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));

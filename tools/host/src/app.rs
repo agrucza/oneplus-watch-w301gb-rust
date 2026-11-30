@@ -26,6 +26,8 @@ pub mod picker;
 pub mod launcher;
 #[path = "../../../src/app/menu.rs"]
 pub mod menu;
+#[path = "../../../src/app/activity.rs"]
+pub mod activity;
 #[path = "../../../src/app/compass.rs"]
 pub mod compass;
 #[path = "../../../src/app/sounds.rs"]

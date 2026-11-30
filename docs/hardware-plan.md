@@ -606,6 +606,22 @@ any size (`Art`), both blended by the blitter like text.
   oldest out, and it stays in its place in the alphabet as well. With
   nothing opened yet there is no shelf. The shelf is kept in the
   settings file (`last_used=`).
+- Activity page (`app::activity`; 2026-11-30, decided by the user;
+  built and tested on the PC, not yet seen on the watch): a row
+  ACTIVITY in the launcher. It shows the Apollo's summary of the day,
+  which was decoded before but shown nowhere except for the steps on
+  the face: the steps over the goal with a bar, distance in km, energy
+  in kcal, floors, minutes of exercise, and a strip of the day's 24
+  hours in which the hours with activity stand tall. Until a summary
+  has come it says so. On the watch the same evening: opened from the
+  launcher and shown for 28 s while the Apollo's summary stood at 2632
+  steps, 1881 m, 168 kcal, no floors, 3 minutes, 6 active hours; the
+  user took the strip for the past days, so it got the hours of the
+  day under it (0, 6, 12, 18) and the text ACTIVE IN n HOURS TODAY
+  (that not yet seen on the watch). A count that changes while the
+  page is open has not been seen. Still to come, decided with it: the wearer's
+  body data for distance and energy, an alert when the goal is
+  reached, and the past days.
 - Settings app (`app::menu`; built 2026-11-24, not yet tried on the
   watch): what the launcher's "settings" opens. Every setting as a row
   of a list, with what it is set to; a tap switches it or takes the

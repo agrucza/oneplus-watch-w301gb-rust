@@ -23,11 +23,13 @@ use embedded_graphics::primitives::Rectangle;
 use super::menu::Scroll;
 use super::theme::{self, BLACK, BONE, C, CYAN, GREEN, INK_3, SIGNAL, SIZE, STEEL, STEEL_2, YELLOW};
 use crate::services::font::{Art, Paint};
-use crate::services::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_SIGNAL, NW_TITLE};
+use crate::services::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_PULSE, NW_ICON_SIGNAL, NW_TITLE};
 
 /// What the launcher opens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum App {
+    /// The day's steps and what goes with them.
+    Activity,
     Alerts,
     Compass,
     /// The satellite receiver.
@@ -44,7 +46,7 @@ pub enum App {
 }
 
 /// The apps in the order of the list: by name.
-pub const APPS: [App; 8] = [App::Alerts, App::Compass, App::Gps, App::Music, App::Power, App::Settings, App::Sound, App::Status];
+pub const APPS: [App; 9] = [App::Activity, App::Alerts, App::Compass, App::Gps, App::Music, App::Power, App::Settings, App::Sound, App::Status];
 
 /// How many apps the shelf holds.
 pub const SHELF: usize = 3;
@@ -66,6 +68,7 @@ impl App {
     /// An app's name, icon and colour.
     fn look(self) -> (&'static str, &'static Art, Rgb565) {
         match self {
+            App::Activity => ("ACTIVITY", &NW_ICON_PULSE, GREEN),
             App::Alerts => ("ALERTS", &NW_ICON_BELL, YELLOW),
             App::Compass => ("COMPASS", &NW_ICON_COMPASS, CYAN),
             App::Gps => ("GPS", &NW_ICON_PIN, CYAN),

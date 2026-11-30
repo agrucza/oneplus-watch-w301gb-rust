@@ -392,7 +392,7 @@ mod pages {
     use crate::app::pages::{drag, long_press, tap, Page};
     use crate::services::gestures::Direction::{self, Down, Left, Right, Up};
 
-    const PAGES: [Page; 19] = [Page::Music, Page::Search, Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Call];
+    const PAGES: [Page; 20] = [Page::Activity, Page::Music, Page::Search, Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Call];
     const DIRECTIONS: [Direction; 4] = [Left, Right, Up, Down];
 
     /// Every page with every direction: the whole table.
@@ -462,7 +462,7 @@ mod pages {
     fn long_press_and_back() {
         assert_eq!(long_press(Page::Face), Some(Page::Faces));
         assert_eq!(long_press(Page::Status), Some(Page::Cards));
-        for page in [Page::Launcher, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices, Page::Search, Page::Music] {
+        for page in [Page::Launcher, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices, Page::Search, Page::Music, Page::Activity] {
             assert_eq!(long_press(page), None);
         }
         // A tap leaves what a long press opened, back to where it came from.
@@ -472,7 +472,7 @@ mod pages {
                 None => {}
             }
         }
-        for page in [Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices, Page::Search, Page::Music] {
+        for page in [Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Transfer, Page::Gps, Page::Pair, Page::Devices, Page::Search, Page::Music, Page::Activity] {
             assert_eq!(tap(page), None);
         }
     }
@@ -1294,6 +1294,68 @@ mod apollo_messages {
         let mut readings = Readings::default();
         readings.update(DAILY, &[&[0x1a, 0xb4, 0x01][..], &bytes[..]].concat());
         assert_eq!((readings.steps, readings.day), (Some(3396), Some(day)));
+    }
+}
+
+#[cfg(test)]
+mod activity {
+    use crate::app::activity::{hour_rect, Day, View};
+    use crate::app::theme::{C, SIZE};
+    use crate::services::font::Paint;
+    use embedded_graphics::pixelcolor::Rgb565;
+    use embedded_graphics::prelude::*;
+
+    #[test]
+    fn the_hours_stand_side_by_side_on_the_glass() {
+        let mut right = 0;
+        for h in 0..24 {
+            for active in [false, true] {
+                let r = hour_rect(h, active);
+                assert!(r.top_left.x > right || active, "hour {h}");
+                let (x1, y1) = (r.top_left.x + r.size.width as i32 - 1, r.top_left.y + r.size.height as i32 - 1);
+                for (x, y) in [(r.top_left.x, r.top_left.y), (x1, y1)] {
+                    assert!((x - C).pow(2) + (y - C).pow(2) <= (SIZE / 2).pow(2), "{r:?}");
+                }
+                // Tall or low, an hour stands on the same line.
+                assert_eq!(y1, hour_rect(0, true).top_left.y + hour_rect(0, true).size.height as i32 - 1);
+            }
+            right = hour_rect(h, true).top_left.x + hour_rect(h, true).size.width as i32 - 1;
+        }
+        // The strip is in the middle.
+        assert_eq!(hour_rect(0, true).top_left.x - 0, SIZE - 1 - right + 0);
+    }
+
+    /// A picture that only checks that nothing is drawn outside it.
+    struct Glass;
+
+    impl OriginDimensions for Glass {
+        fn size(&self) -> Size {
+            Size::new(SIZE as u32, SIZE as u32)
+        }
+    }
+
+    impl DrawTarget for Glass {
+        type Color = Rgb565;
+        type Error = core::convert::Infallible;
+        fn draw_iter<I: IntoIterator<Item = Pixel<Rgb565>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+            for Pixel(p, _) in pixels {
+                assert!((0..SIZE).contains(&p.x) && (0..SIZE).contains(&p.y), "drawn outside the picture at {p:?}");
+            }
+            Ok(())
+        }
+    }
+
+    impl Paint for Glass {}
+
+    #[test]
+    fn any_day_can_be_drawn() {
+        let whole = crate::app::theme::whole();
+        for day in [None, Some(Day { steps: 0, distance_m: 0, energy: 0, floors: 0, exercise_minutes: 0, active_hours: 0 }), Some(Day { steps: u32::MAX, distance_m: u32::MAX, energy: u16::MAX, floors: u16::MAX, exercise_minutes: u16::MAX, active_hours: u32::MAX })] {
+            for step_goal in [0, 6_000, 15_000] {
+                let mut frame = Glass;
+                crate::app::activity::draw(&mut frame, &whole, &View { day, step_goal });
+            }
+        }
     }
 }
 
