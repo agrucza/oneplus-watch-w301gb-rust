@@ -863,6 +863,10 @@ mod settings {
                         heart_monitor: HeartMonitor::ALL[switches as usize % 3],
                         volume: switches % 4,
                         event_sounds: switches & 8 != 0,
+                        body: {
+                            use crate::app::settings::Body;
+                            [Body::NOT_SET, Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) }, Body { male: Some(false), born: None, weight_kg: None, height_cm: Some(100) }][(switches as usize / 3) % 3]
+                        },
                         recent: {
                             use crate::app::launcher::APPS;
                             [[None; 3], [Some(APPS[3]), None, None], [Some(APPS[7]), Some(APPS[0]), Some(APPS[5])]][switches as usize % 3]
@@ -1298,6 +1302,99 @@ mod apollo_messages {
 }
 
 #[cfg(test)]
+mod body {
+    use crate::app::picker::{button_rect, Outcome, Picker};
+    use crate::app::settings::{Body, Settings, Tap, FILE_SIZE};
+    use crate::drivers::apollo::messages;
+
+    #[test]
+    fn the_message_is_the_stock_apps() {
+        // Field 1 a byte, 2 the age, 3 and 4 numbers with a fraction.
+        let mut expected = vec![0x08, 1, 0x10, 42, 0x1D];
+        expected.extend(82.0f32.to_le_bytes());
+        expected.push(0x25);
+        expected.extend(181.0f32.to_le_bytes());
+        assert_eq!(messages::body(true, 42, 82, 181).as_bytes(), &expected[..]);
+        // What is not set is left out, for the Apollo to take its own.
+        assert_eq!(messages::body(false, 0, 0, 175).as_bytes(), &[&[0x25][..], &175.0f32.to_le_bytes()[..]].concat()[..]);
+        assert!(messages::body(false, 0, 0, 0).as_bytes().is_empty());
+    }
+
+    #[test]
+    fn the_age_follows_the_year() {
+        let body = Body { born: Some(1984), ..Body::NOT_SET };
+        assert_eq!(body.age(2026), Some(42));
+        assert_eq!(body.age(2027), Some(43));
+        // A clock that is behind the year of birth gives no age of 0.
+        assert_eq!(body.age(1980), Some(1));
+        assert_eq!(Body::NOT_SET.age(2026), None);
+    }
+
+    #[test]
+    fn the_body_stays_out_of_what_is_printed() {
+        let body = Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) };
+        let settings = Settings { body, ..Settings::START };
+        let whole = format!("{:?}", settings);
+        assert!(whole.ends_with("body: Body(set) }"), "{whole}");
+        let printed = format!("{:?} {:?}", body, Tap::Body(body));
+        for secret in ["1984", "82", "181", "male", "true"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        assert!(printed.contains("Body(set)"));
+        assert!(format!("{:?}", Settings::START).contains("Body(not set)"));
+    }
+
+    #[test]
+    fn the_largest_file_fits() {
+        use crate::app::launcher::App;
+        let settings = Settings {
+            brightness: Some(3),
+            display_off_s: 60,
+            quiet: true,
+            move_reminder: true,
+            step_goal: 15_000,
+            recent: [App::named("SETTINGS"), App::named("ACTIVITY"), App::named("COMPASS")],
+            body: Body { male: Some(false), born: Some(2020), weight_kg: Some(250), height_cm: Some(230) },
+            ..Settings::START
+        };
+        let mut text = [0u8; FILE_SIZE];
+        let len = settings.text(&mut text);
+        assert!(len + 32 < FILE_SIZE, "{len}");
+        assert_eq!(Settings::parse(&text[..len]), settings);
+    }
+
+    #[test]
+    fn female_and_male_take_turns() {
+        let start = Settings::START;
+        let once = start.after(Tap::NextSex);
+        assert_eq!(once.body.male, Some(true));
+        assert_eq!(once.after(Tap::NextSex).body.male, Some(false));
+        assert_eq!(once.after(Tap::NextSex).after(Tap::NextSex).body.male, Some(true));
+    }
+
+    #[test]
+    fn a_number_is_set_on_one_wheel() {
+        let save = button_rect(1).center();
+        let mut picker = Picker::number("WEIGHT", 30, 250, 70, "KG");
+        assert_eq!(picker.tap(save.x, save.y), Outcome::Save(70));
+        // A tap below the middle row brings the next number up, one above the one before.
+        let wheel = picker.wheel_rect(0);
+        let (x, top) = (wheel.center().x, wheel.top_left.y);
+        assert_eq!(picker.tap(x, top + 150), Outcome::Stepped);
+        assert_eq!(picker.tap(save.x, save.y), Outcome::Save(71));
+        assert_eq!(picker.tap(x, top + 10), Outcome::Stepped);
+        assert_eq!(picker.tap(x, top + 10), Outcome::Stepped);
+        assert_eq!(picker.tap(save.x, save.y), Outcome::Save(69));
+        // Past the least comes the most, as the hours go round.
+        let mut picker = Picker::number("BORN IN", 1920, 2020, 1920, "");
+        assert_eq!(picker.tap(x, top + 10), Outcome::Stepped);
+        assert_eq!(picker.tap(save.x, save.y), Outcome::Save(2020));
+        // A value outside is brought inside.
+        assert_eq!(Picker::number("HEIGHT", 100, 230, 20, "CM").tap(save.x, save.y), Outcome::Save(100));
+    }
+}
+
+#[cfg(test)]
 mod activity {
     use crate::app::activity::{hour_rect, Day, View};
     use crate::app::theme::{C, SIZE};
@@ -1608,6 +1705,10 @@ mod menu {
                     Row::Brightness => Some(Hit::Setting(Tap::NextBrightness)),
                     Row::DisplayOff => Some(Hit::Setting(Tap::NextDisplayOff)),
                     Row::StepGoal => Some(Hit::Setting(Tap::NextStepGoal)),
+                    Row::Sex => Some(Hit::Setting(Tap::NextSex)),
+                    Row::Born => Some(Hit::Setting(Tap::PickBorn)),
+                    Row::Weight => Some(Hit::Setting(Tap::PickWeight)),
+                    Row::Height => Some(Hit::Setting(Tap::PickHeight)),
                     Row::HeartMonitor => Some(Hit::Setting(Tap::NextHeartMonitor)),
                     Row::Volume => Some(Hit::Setting(Tap::NextVolume)),
                     Row::Quiet => Some(Hit::Setting(Tap::PickQuietTime)),

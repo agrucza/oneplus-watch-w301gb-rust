@@ -23,7 +23,7 @@ use crate::services::font::Paint;
 use crate::services::font_data::{NW_LABEL, NW_MONO};
 
 /// The most the file's text takes.
-pub const FILE_SIZE: usize = 256;
+pub const FILE_SIZE: usize = 384;
 /// The fixed brightness steps there are.
 pub const LEVELS: u8 = 4;
 /// The times to choose from after which the display goes dark, seconds.
@@ -57,6 +57,47 @@ pub struct Settings {
     pub event_sounds: bool,
     /// The apps opened last, for the launcher's shelf.
     pub recent: super::launcher::Recent,
+    /// The wearer's body, for the Apollo's reckoning of distance and
+    /// energy.
+    pub body: Body,
+}
+
+/// The wearer's body, as far as it was set. What is not set the Apollo
+/// takes its own value for: a woman of 30 years, 70 kg and 175 cm.
+///
+/// These are the wearer's own and stay out of the log: printed, a
+/// `Body` only says whether anything is set.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Body {
+    pub male: Option<bool>,
+    pub born: Option<u16>,
+    pub weight_kg: Option<u16>,
+    pub height_cm: Option<u16>,
+}
+
+/// What the wheels for the body offer: the least, the most, and where
+/// a wheel stands while nothing is set.
+pub const BORN: (u16, u16, u16) = (1920, 2020, 1990);
+pub const WEIGHT_KG: (u16, u16, u16) = (30, 250, 70);
+pub const HEIGHT_CM: (u16, u16, u16) = (100, 230, 175);
+
+impl Body {
+    pub const NOT_SET: Body = Body { male: None, born: None, weight_kg: None, height_cm: None };
+
+    pub fn is_set(&self) -> bool {
+        *self != Self::NOT_SET
+    }
+
+    /// The age in `year`, if the year of birth is set; 1 to 149.
+    pub fn age(&self, year: u16) -> Option<u8> {
+        self.born.map(|born| year.saturating_sub(born).clamp(1, 149) as u8)
+    }
+}
+
+impl core::fmt::Debug for Body {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(if self.is_set() { "Body(set)" } else { "Body(not set)" })
+    }
 }
 
 /// How many steps of loudness there are.
@@ -119,6 +160,14 @@ pub enum Tap {
     /// page `super::picker`). Changes nothing by itself.
     PickQuietTime,
     PickMoveTime,
+    /// The same for the year of birth, the weight and the height.
+    PickBorn,
+    PickWeight,
+    PickHeight,
+    /// The body as it was set there.
+    Body(Body),
+    /// The next of female and male.
+    NextSex,
     /// A time that was set there.
     QuietTime(Window),
     MoveTime(Window),
@@ -168,6 +217,7 @@ impl Settings {
         volume: 0,
         event_sounds: false,
         recent: [None; super::launcher::SHELF],
+        body: Body::NOT_SET,
     };
 
     /// Whether the quiet hours are on and minute `now` of the day lies
@@ -210,6 +260,11 @@ impl Settings {
                     }
                     settings.recent = recent;
                 }
+                ("body_sex", "male") => settings.body.male = Some(true),
+                ("body_sex", "female") => settings.body.male = Some(false),
+                ("body_born", year) => settings.body.born = year.parse().ok().filter(|year| (BORN.0..=BORN.1).contains(year)),
+                ("body_weight_kg", kg) => settings.body.weight_kg = kg.parse().ok().filter(|kg| (WEIGHT_KG.0..=WEIGHT_KG.1).contains(kg)),
+                ("body_height_cm", cm) => settings.body.height_cm = cm.parse().ok().filter(|cm| (HEIGHT_CM.0..=HEIGHT_CM.1).contains(cm)),
                 ("quiet", "on") => settings.quiet = true,
                 ("quiet", "off") => settings.quiet = false,
                 ("move_reminder", "on") => settings.move_reminder = true,
@@ -278,6 +333,14 @@ impl Settings {
             let _ = write!(into, "{}{}", if n > 0 { "," } else { "" }, app.name());
         }
         let _ = writeln!(into);
+        if let Some(male) = self.body.male {
+            let _ = writeln!(into, "body_sex={}", if male { "male" } else { "female" });
+        }
+        for (name, value) in [("body_born", self.body.born), ("body_weight_kg", self.body.weight_kg), ("body_height_cm", self.body.height_cm)] {
+            if let Some(value) = value {
+                let _ = writeln!(into, "{}={}", name, value);
+            }
+        }
         into.1
     }
 
@@ -289,7 +352,9 @@ impl Settings {
             Tap::RaiseToWake => Settings { raise_to_wake: !self.raise_to_wake, ..self },
             Tap::Quiet => Settings { quiet: !self.quiet, ..self },
             Tap::MoveReminder => Settings { move_reminder: !self.move_reminder, ..self },
-            Tap::PickQuietTime | Tap::PickMoveTime => self,
+            Tap::PickQuietTime | Tap::PickMoveTime | Tap::PickBorn | Tap::PickWeight | Tap::PickHeight => self,
+            Tap::Body(body) => Settings { body, ..self },
+            Tap::NextSex => Settings { body: Body { male: Some(self.body.male != Some(true)), ..self.body }, ..self },
             Tap::QuietTime(quiet_time) => Settings { quiet_time, ..self },
             Tap::MoveTime(move_time) => Settings { move_time, ..self },
             Tap::NextBrightness => {

@@ -2,7 +2,7 @@
 //! file (PPM), to look at a design without the watch.
 //!
 //!   cargo run --bin preview -- OUT.ppm [MILLISECONDS] [boxes]
-//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|activity|activity-none|activity-full|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status
+//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|menu-body|menu-body-set|picker-born|picker-weight|activity|activity-none|activity-full|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status
 //!
 //! MILLISECONDS moves the animation; a third argument outlines every
 //! element's rectangle. Text is blended in software here, on black; on the
@@ -168,6 +168,15 @@ fn main() {
                 launcher.touch(Some((227, 400 - up)), 2);
             }
             w301_host::app::launcher::draw(&mut frame, &whole, &launcher)
+        }
+        Some(name @ ("picker-born" | "picker-weight")) => {
+            let picker = if name == "picker-born" { w301_host::app::picker::Picker::number("BORN IN", 1920, 2020, 1990, "") } else { w301_host::app::picker::Picker::number("WEIGHT", 30, 250, 104, "KG") };
+            w301_host::app::picker::draw(&mut frame, &whole, &picker)
+        }
+        Some(name @ ("menu-body" | "menu-body-set")) => {
+            use w301_host::app::settings::{Body, Settings};
+            let body = if name == "menu-body" { Body::NOT_SET } else { Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) } };
+            w301_host::app::menu::draw(&mut frame, &whole, &Settings { body, ..Settings::START }, 8 * 52 - 20)
         }
         Some(name @ ("activity" | "activity-none" | "activity-full")) => {
             use w301_host::app::activity::{draw, Day, View};

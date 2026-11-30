@@ -172,6 +172,11 @@ pub struct Apollo {
     /// 0 none, 1 periodic, 2 continuous) and what the Apollo was last told.
     heart_monitor: u8,
     heart_monitor_told: Option<u8>,
+    /// The wearer's body as the Apollo is to have it (male, age, kg,
+    /// cm; 0 for what is not set), if anything is set, and as it was
+    /// last told.
+    body: Option<(bool, u8, u16, u16)>,
+    body_told: Option<(bool, u8, u16, u16)>,
     /// Whether the compass is wanted, and what the Apollo was last told.
     /// Its start state is off, so nothing is sent until it is wanted.
     compass: bool,
@@ -285,6 +290,8 @@ impl Apollo {
             move_reminder_told: None,
             heart_monitor: 0,
             heart_monitor_told: None,
+            body: None,
+            body_told: None,
             compass: false,
             compass_told: false,
             gps: false,
@@ -607,6 +614,16 @@ impl Apollo {
                 self.heart_monitor_told = Some(mode);
             }
         }
+        // The wearer's body, once anything of it is set and whenever it
+        // changes (the stock app: when the phone sets a profile). The
+        // values stay out of the log.
+        if let (true, Some((male, age, kg, cm))) = (SEND_SETTINGS && self.setup_acknowledged && self.body != self.body_told, self.body) {
+            let sent = self.send(messages::BODY, messages::body(male, age, kg, cm).as_bytes(), log).await;
+            let _ = writeln!(log.stamp(), "apollo: the wearer's body: {}", if sent { "given" } else { "NOT given" });
+            if sent {
+                self.body_told = self.body;
+            }
+        }
         if SEND_SETTINGS && self.setup_acknowledged && self.move_reminder_told != Some(self.move_reminder) {
             let window = self.move_reminder;
             // The Apollo does not acknowledge this one.
@@ -657,12 +674,16 @@ impl Apollo {
         let taken = self.send_block().await;
         let _ = writeln!(
             log.stamp(),
-            "apollo: kind {} {} (sequence {}):",
+            "apollo: kind {} {} (sequence {}){}",
             kind,
             if taken { "sent" } else { "NOT taken within 1 s" },
-            self.sequence
+            self.sequence,
+            if kind == messages::BODY { ", its bytes not written here" } else { ":" }
         );
-        log.hex(&body[..n]);
+        // The wearer's body stays out of the log.
+        if kind != messages::BODY {
+            log.hex(&body[..n]);
+        }
         taken
     }
 
@@ -721,6 +742,13 @@ impl Apollo {
     /// shown). The Apollo is told when this changes.
     pub fn set_gps(&mut self, on: bool) {
         self.gps = on;
+    }
+
+    /// The wearer's body, for distance and energy: male, age, weight in
+    /// kg, height in cm, with 0 for what is not set; `None` while
+    /// nothing is. The Apollo is told when this changes.
+    pub fn set_body(&mut self, body: Option<(bool, u8, u16, u16)>) {
+        self.body = body;
     }
 
     /// The Apollo's own heart-rate monitoring: 0 none, 1 periodic, 2

@@ -1,6 +1,7 @@
 //! A page to set one time on: wheels to turn with the finger, hours and
 //! minutes or hours, minutes and seconds, and "cancel" and "save" under
-//! them.
+//! them. The same page sets a plain number (a year, a weight) on one
+//! wheel.
 //!
 //! A wheel is taken hold of where the finger comes down and follows it
 //! from the first pixel. Let go, it runs out to a value and rests there:
@@ -20,6 +21,9 @@ use embedded_graphics::primitives::Rectangle;
 use super::theme::{self, BLACK, BONE, C, CYAN, SIGNAL, STEEL, STEEL_2};
 use crate::services::font::Paint;
 use crate::services::font_data::{NW_LABEL, NW_NUMBER};
+
+/// Half the width of the one wheel a plain number has: four digits.
+const NUMBER_HALF: i32 = 84;
 
 /// The distance from one value of a wheel to the next.
 pub const PITCH: i32 = 54;
@@ -54,6 +58,10 @@ pub struct Picker {
     wheels: usize,
     /// Hour, minute and second as they stand.
     value: [i32; 3],
+    /// A plain number is set, not a time: the least and the most it can
+    /// be, and what is written beside it. The one wheel then holds how
+    /// far the number is above the least.
+    number: Option<(i32, i32, &'static str)>,
     /// The wheel under the finger.
     hold: Option<Hold>,
     /// A wheel running out after it was let go.
@@ -88,7 +96,7 @@ pub enum Outcome {
     /// A wheel stepped: the wheels have to be drawn again.
     Stepped,
     Cancel,
-    /// "Save", with the time in seconds since midnight.
+    /// "Save", with the time in seconds since midnight, or the number.
     Save(u32),
 }
 
@@ -106,7 +114,30 @@ impl Picker {
     #[allow(dead_code)]
     pub fn with_seconds(title: &'static str, seconds: u32) -> Self {
         let value = [(seconds / 3600 % 24) as i32, (seconds / 60 % 60) as i32, (seconds % 60) as i32];
-        Self { title, wheels: 3, value, hold: None, run: None }
+        Self { title, wheels: 3, value, number: None, hold: None, run: None }
+    }
+
+    /// The page for setting a number from `least` to `most`, which now
+    /// is `now`, with `unit` written beside it.
+    pub fn number(title: &'static str, least: i32, most: i32, now: i32, unit: &'static str) -> Self {
+        let value = [now.clamp(least, most) - least, 0, 0];
+        Self { title, wheels: 1, value, number: Some((least, most, unit)), hold: None, run: None }
+    }
+
+    /// How many values wheel `n` has.
+    fn range(&self, n: usize) -> i32 {
+        match self.number {
+            Some((least, most, _)) => most - least + 1,
+            None => RANGE[n],
+        }
+    }
+
+    /// What "save" gives back: the time in seconds, or the number.
+    fn saved(&self) -> u32 {
+        match self.number {
+            Some((least, _, _)) => (least + self.value[0]) as u32,
+            None => self.seconds(),
+        }
     }
 
     /// The time the wheels rest on, in seconds.
@@ -116,6 +147,9 @@ impl Picker {
 
     /// The window wheel `n` shows through (0 hours, 1 minutes, 2 seconds).
     pub fn wheel_rect(&self, n: usize) -> Rectangle {
+        if self.number.is_some() {
+            return Rectangle::new(Point::new(C - NUMBER_HALF, TOP), Size::new(2 * NUMBER_HALF as u32, 3 * PITCH as u32));
+        }
         Rectangle::new(Point::new(WHEEL_X[self.wheels - 2][n] - HALF, TOP), Size::new(2 * HALF as u32, 3 * PITCH as u32))
     }
 
@@ -157,7 +191,7 @@ impl Picker {
                 let steps = if hold.furthest < TAP { 0 } else { nearest(moved + speed * FLICK_MS / 1000) };
                 self.hold = None;
                 // Moving the wheel down brings the smaller values to the middle.
-                self.value[wheel] = (self.value[wheel] - steps).rem_euclid(RANGE[wheel]);
+                self.value[wheel] = (self.value[wheel] - steps).rem_euclid(self.range(wheel));
                 let from = moved - steps * PITCH;
                 if from != 0 {
                     let lasts = (RUN_MS.0 + from.unsigned_abs() as u64 * RUN_MS_PER_PIXEL).min(RUN_MS.1);
@@ -197,7 +231,7 @@ impl Picker {
             return Outcome::Cancel;
         }
         if button_rect(1).contains(at) {
-            return Outcome::Save(self.seconds());
+            return Outcome::Save(self.saved());
         }
         let Some(n) = self.wheel_at(x, y) else {
             return Outcome::Nothing;
@@ -205,7 +239,7 @@ impl Picker {
         // The value above the middle comes down, the one below comes up.
         self.run = None;
         let step = if y < MIDDLE { -1 } else if y >= MIDDLE + PITCH { 1 } else { return Outcome::Nothing };
-        self.value[n] = (self.value[n] + step).rem_euclid(RANGE[n]);
+        self.value[n] = (self.value[n] + step).rem_euclid(self.range(n));
         Outcome::Stepped
     }
 
@@ -218,7 +252,7 @@ impl Picker {
             _ => 0,
         };
         let steps = nearest(below);
-        ((self.value[n] - steps).rem_euclid(RANGE[n]), below - steps * PITCH)
+        ((self.value[n] - steps).rem_euclid(self.range(n)), below - steps * PITCH)
     }
 }
 
@@ -246,13 +280,44 @@ fn two_digits<D: Paint>(target: &mut D, clip: &Rectangle, cx: i32, y: i32, value
     target.glyph(clip, cx, y, &NW_NUMBER, b'0' + (value % 10) as u8, color);
 }
 
+/// A number without leading zeros, its middle at `cx` and its top at `y`.
+fn digits<D: Paint>(target: &mut D, clip: &Rectangle, cx: i32, y: i32, value: i32, color: Rgb565) {
+    let mut text = [0u8; 4];
+    let mut len = 0;
+    let mut left = value.clamp(0, 9999);
+    loop {
+        text[3 - len] = b'0' + (left % 10) as u8;
+        len += 1;
+        left /= 10;
+        if left == 0 {
+            break;
+        }
+    }
+    let width = NW_NUMBER.width as i32;
+    for (k, &digit) in text[4 - len..].iter().enumerate() {
+        target.glyph(clip, cx - len as i32 * width / 2 + k as i32 * width, y, &NW_NUMBER, digit, color);
+    }
+}
+
 /// Draw the part of the page that lies in `clip`.
 pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, picker: &Picker) {
     theme::clear(target, clip);
     theme::title(target, clip, picker.title, CYAN);
     let inset = (PITCH - NW_NUMBER.height as i32) / 2;
-    let middles = &WHEEL_X[picker.wheels - 2];
-    for n in 0..picker.wheels {
+    if let Some((least, most, unit)) = picker.number {
+        let window = picker.wheel_rect(0).intersection(clip);
+        if !window.is_zero_sized() {
+            let (value, below) = picker.shown(0);
+            for k in -2..=2 {
+                let y = MIDDLE + k * PITCH + below;
+                let color = if (y - MIDDLE).abs() < PITCH / 2 { BONE } else { STEEL_2 };
+                digits(target, &window, C, y + inset, least + (value + k).rem_euclid(most - least + 1), color);
+            }
+        }
+        target.text(clip, C + NUMBER_HALF + 10, MIDDLE + (PITCH - NW_LABEL.height as i32) / 2, &NW_LABEL, unit, SIGNAL);
+    }
+    let middles = &WHEEL_X[picker.wheels.max(2) - 2];
+    for n in 0..if picker.number.is_some() { 0 } else { picker.wheels } {
         // Only what shows through the wheel's window.
         let window = picker.wheel_rect(n).intersection(clip);
         if !window.is_zero_sized() {

@@ -622,6 +622,37 @@ any size (`Art`), both blended by the blitter like text.
   page is open has not been seen. Still to come, decided with it: the wearer's
   body data for distance and energy, an alert when the goal is
   reached, and the past days.
+- The wearer's body (2026-11-30, decided by the user; read in both
+  firmwares, built and tested on the PC, not yet seen on the watch).
+  Four rows in the settings app: BODY (female or male by a tap), BORN,
+  WEIGHT and HEIGHT, the last three set on one wheel of the page that
+  sets a time (`picker::Picker::number`; year 1920 to 2020, 30 to 250
+  kg, 100 to 230 cm). Each is "not set" until it is set. Once anything
+  is set the Apollo gets kind 128 (`messages::body`): a byte that picks
+  the motion library's constants for a man (1) or a woman (0), the age
+  worked out from the year of birth and the clock as the stock app
+  does, the weight and the height. What is not set goes as zero, for
+  which the Apollo takes its own value: until now it reckoned distance
+  and energy for a woman of 30 years, 70 kg and 175 cm. That fits the
+  watch's summary of 2632 steps and 1881 m: 71.5 cm a step, against
+  0.413 x 175 = 72.3. The Apollo keeps the message in its flash. The
+  values are in the settings file (`body_sex=`, `body_born=`,
+  `body_weight_kg=`, `body_height_cm=`; the file's buffer grew from
+  256 to 384 bytes) and stay out of the log, which only says that the
+  body was given (the first image wrote the message's bytes with every
+  send, as for all messages; that is off for this kind). Measured the
+  same evening: all four rows set on the watch and kept; with the
+  Apollo's own log switched on for a start (modules 0x40800, with the
+  user's leave) it printed exactly the values sent, in its receiver
+  and in `CWM_AP_set_userInfo`, and before that, at its own start, the
+  values it had kept. Not shown: the effect on the distance. A step is
+  not simply 0.415 of the height: the library takes a factor for the
+  body-mass index and a deduction for the age (see `messages::body`),
+  and by a side agent's reading, not checked, 0.85 or 0.75 of it at a
+  slow pace. Two short walks indoors after the setting gave 72.2 cm
+  (133 steps) and 64.7 cm (34 steps); the wearer's values give 76.1 cm
+  and at the slow pace 64.7, the Apollo's own body 70.8 and 60.2. An
+  ordinary day's total is to show it.
 - Settings app (`app::menu`; built 2026-11-24, not yet tried on the
   watch): what the launcher's "settings" opens. Every setting as a row
   of a list, with what it is set to; a tap switches it or takes the

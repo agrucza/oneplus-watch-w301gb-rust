@@ -84,6 +84,8 @@ pub const DO_NOT_DISTURB: u32 = 122;
 pub const LOG_SETTING: u32 = 100;
 pub const SYSTEM: u32 = 102;
 pub const SEDENTARY: u32 = 125;
+/// The wearer's body (`body`).
+pub const BODY: u32 = 128;
 
 /// Builds a sub-message field by field. Fields with the value zero are
 /// left out, as the encoding has it.
@@ -133,6 +135,18 @@ impl Encoder {
             self.bytes[self.len] = if i == 9 { byte } else { byte | 0x80 };
             self.len += 1;
         }
+        self
+    }
+
+    /// Add a field with a number that has a fraction (field numbers up
+    /// to 15): four bytes, as the encoding has it for this field type.
+    pub fn float(mut self, field: u8, value: f32) -> Self {
+        if value == 0.0 || self.len + 5 > self.bytes.len() {
+            return self;
+        }
+        self.bytes[self.len] = field << 3 | 5;
+        self.bytes[self.len + 1..self.len + 5].copy_from_slice(&value.to_le_bytes());
+        self.len += 5;
         self
     }
 
@@ -514,6 +528,38 @@ pub fn heart_rate(on: bool) -> Encoder {
 pub fn heart_monitor(mode: u8, report_s: u16) -> Encoder {
     let on = mode != 0;
     Encoder::new().number(1, on as u32).number(3, 40).number(4, 100).number(7, if on { report_s as u32 } else { 1 }).number(8, mode as u32)
+}
+
+/// The wearer's body, for the Apollo's reckoning of distance and
+/// energy: kind 128.
+///
+/// Read in the stock app B.70 (sender 0x0806DA14, descriptor
+/// 0x081E2180; its one caller 0x08093B40 runs when the phone sets a
+/// profile and takes weight and height from whole numbers and the age
+/// from the year of birth and the clock) and in the Apollo's image 0704
+/// (0x102D0, 0x14AA8, `CWM_AP_set_userInfo` 0x209A4): field 1 is a
+/// byte, 0 or not, 2 the age in years, 3 the weight in kg and 4 the
+/// height in cm, both as numbers with a fraction. The Apollo takes 30
+/// for an age of 0 or of 150 and more, 70 for a weight not between 0
+/// and 1000 and 175 for a height not between 0 and 300, keeps the
+/// message in its flash (its stored item 0x19) and hands it to the
+/// motion library. There field 1 = 1 picks the constants of the usual
+/// formulas for a man (stride 0.415 of the height at 0xAA36C, resting
+/// energy from 88.362 at 0xA153A) and 0 those for a woman (0.413,
+/// 447.593). So a field left out here, being zero, gets the Apollo's
+/// own value: a woman of 30 years, 70 kg and 175 cm.
+///
+/// Measured with the Apollo's own log (modules 0x40800): it prints the
+/// four values as they were sent, in its receiver and in
+/// `CWM_AP_set_userInfo`, and at its start those it had kept.
+///
+/// A step's length is not the height times that constant alone (the
+/// library's routine at 0xAA1BC): the product is multiplied by 0.95 at
+/// a body-mass index of 25 to 30 or under 18, by 0.85 from 30 and by
+/// 0.75 from 40, and 1.5 mm are taken off for every year of age over
+/// 20 (2.5 mm from 66 years on).
+pub fn body(male: bool, age: u8, weight_kg: u16, height_cm: u16) -> Encoder {
+    Encoder::new().number(1, male as u32).number(2, age as u32).float(3, weight_kg as f32).float(4, height_cm as f32)
 }
 
 /// Switch the watch off: kind 102 with field 1 = 3.

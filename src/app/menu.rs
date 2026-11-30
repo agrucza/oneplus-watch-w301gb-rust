@@ -26,6 +26,12 @@ pub enum Row {
     Quiet,
     MoveAlert,
     StepGoal,
+    /// The wearer's body: female or male, the year of birth, the
+    /// weight and the height.
+    Sex,
+    Born,
+    Weight,
+    Height,
     HeartMonitor,
     Volume,
     EventSounds,
@@ -33,7 +39,7 @@ pub enum Row {
     Pair,
 }
 
-pub const ROWS: [Row; 11] = [Row::Quick, Row::Brightness, Row::DisplayOff, Row::Volume, Row::EventSounds, Row::RaiseToWake, Row::Quiet, Row::MoveAlert, Row::StepGoal, Row::HeartMonitor, Row::Pair];
+pub const ROWS: [Row; 15] = [Row::Quick, Row::Brightness, Row::DisplayOff, Row::Volume, Row::EventSounds, Row::RaiseToWake, Row::Quiet, Row::MoveAlert, Row::StepGoal, Row::Sex, Row::Born, Row::Weight, Row::Height, Row::HeartMonitor, Row::Pair];
 
 /// The left edge and the width of the rows, and the height of one.
 const LEFT: i32 = 66;
@@ -90,6 +96,10 @@ pub fn tap_at(x: i32, y: i32, moved: i32) -> Option<Hit> {
         (Row::Brightness, _) => Hit::Setting(Tap::NextBrightness),
         (Row::DisplayOff, _) => Hit::Setting(Tap::NextDisplayOff),
         (Row::StepGoal, _) => Hit::Setting(Tap::NextStepGoal),
+        (Row::Sex, _) => Hit::Setting(Tap::NextSex),
+        (Row::Born, _) => Hit::Setting(Tap::PickBorn),
+        (Row::Weight, _) => Hit::Setting(Tap::PickWeight),
+        (Row::Height, _) => Hit::Setting(Tap::PickHeight),
         (Row::HeartMonitor, _) => Hit::Setting(Tap::NextHeartMonitor),
         (Row::Volume, _) => Hit::Setting(Tap::NextVolume),
         (Row::RaiseToWake, true) => Hit::Setting(Tap::RaiseToWake),
@@ -178,6 +188,30 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, settings: &Settings, mov
             Row::StepGoal => {
                 let _ = write!(value, "{}", settings.step_goal);
                 ("STEP GOAL", None)
+            }
+            Row::Sex => {
+                let _ = write!(value, "{}", match settings.body.male {
+                    None => "NOT SET",
+                    Some(true) => "MALE",
+                    Some(false) => "FEMALE",
+                });
+                ("BODY", None)
+            }
+            Row::Born | Row::Weight | Row::Height => {
+                let (label, set, unit) = match row {
+                    Row::Born => ("BORN", settings.body.born, ""),
+                    Row::Weight => ("WEIGHT", settings.body.weight_kg, " KG"),
+                    _ => ("HEIGHT", settings.body.height_cm, " CM"),
+                };
+                match set {
+                    Some(set) => {
+                        let _ = write!(value, "{}{}", set, unit);
+                    }
+                    None => {
+                        let _ = write!(value, "NOT SET");
+                    }
+                }
+                (label, None)
             }
             Row::Volume => {
                 let _ = write!(value, "{}", ["QUIET", "LOW", "MEDIUM", "LOUD"][settings.volume as usize % 4]);

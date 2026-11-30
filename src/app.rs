@@ -849,6 +849,10 @@ enum PickFor {
     QuietTo(u16),
     MoveFrom,
     MoveTo(u16),
+    /// The wearer's year of birth, weight and height.
+    Born,
+    Weight,
+    Height,
 }
 
 /// The panel and what is currently shown on it.
@@ -1410,6 +1414,9 @@ impl Screen {
                         Some(menu::Hit::Pair) => self.go_to(Page::Pair, log),
                         Some(menu::Hit::Setting(settings::Tap::PickQuietTime)) => self.pick(PickFor::QuietFrom, log),
                         Some(menu::Hit::Setting(settings::Tap::PickMoveTime)) => self.pick(PickFor::MoveFrom, log),
+                        Some(menu::Hit::Setting(settings::Tap::PickBorn)) => self.pick(PickFor::Born, log),
+                        Some(menu::Hit::Setting(settings::Tap::PickWeight)) => self.pick(PickFor::Weight, log),
+                        Some(menu::Hit::Setting(settings::Tap::PickHeight)) => self.pick(PickFor::Height, log),
                         Some(menu::Hit::Setting(tap)) => self.set(tap, log),
                         None => {}
                     }
@@ -1431,6 +1438,17 @@ impl Screen {
                                 }
                                 PickFor::MoveTo(from) => {
                                     self.set(settings::Tap::MoveTime((from, minutes)), log);
+                                    self.go_to(self.picker_from, log);
+                                }
+                                PickFor::Born | PickFor::Weight | PickFor::Height => {
+                                    // For these the page gives the number itself.
+                                    let number = Some(seconds as u16);
+                                    let body = match what {
+                                        PickFor::Born => settings::Body { born: number, ..self.settings.body },
+                                        PickFor::Weight => settings::Body { weight_kg: number, ..self.settings.body },
+                                        _ => settings::Body { height_cm: number, ..self.settings.body },
+                                    };
+                                    self.set(settings::Tap::Body(body), log);
                                     self.go_to(self.picker_from, log);
                                 }
                             }
@@ -1473,11 +1491,31 @@ impl Screen {
     /// Open the page for setting a time, for `what`, with the wheels on
     /// the time that is set now.
     fn pick(&mut self, what: PickFor, log: &mut Log) {
+        // A number of the wearer's body: one wheel, on what is set or
+        // on a usual value.
+        let body = self.settings.body;
+        let number = match what {
+            PickFor::Born => Some(("BORN IN", settings::BORN, body.born, "")),
+            PickFor::Weight => Some(("WEIGHT", settings::WEIGHT_KG, body.weight_kg, "KG")),
+            PickFor::Height => Some(("HEIGHT", settings::HEIGHT_CM, body.height_cm, "CM")),
+            _ => None,
+        };
+        if let Some((title, (least, most, usual), set, unit)) = number {
+            self.picker = Some((picker::Picker::number(title, least as i32, most as i32, set.unwrap_or(usual) as i32, unit), what));
+            self.t.damage[Page::Picker.index()].add(face::whole());
+            if self.page != Page::Picker {
+                self.picker_from = self.page;
+                self.go_to(Page::Picker, log);
+            }
+            self.changed = true;
+            return;
+        }
         let (title, minutes) = match what {
             PickFor::QuietFrom => ("QUIET FROM", self.settings.quiet_time.0),
             PickFor::QuietTo(_) => ("QUIET UNTIL", self.settings.quiet_time.1),
             PickFor::MoveFrom => ("MOVE ALERT FROM", self.settings.move_time.0),
             PickFor::MoveTo(_) => ("MOVE ALERT UNTIL", self.settings.move_time.1),
+            PickFor::Born | PickFor::Weight | PickFor::Height => return,
         };
         self.picker = Some((picker::Picker::new(title, minutes), what));
         self.t.damage[Page::Picker.index()].add(face::whole());
@@ -3207,6 +3245,11 @@ async fn main_loop(
                 apollo.set_quiet(settings.quiet.then_some(settings.quiet_time));
                 apollo.set_move_reminder(settings.move_reminder.then_some(settings.move_time));
                 apollo.set_heart_monitor(settings.heart_monitor.mode());
+                // The age comes from the year of birth and the clock;
+                // without a clock it is left out.
+                let body = settings.body;
+                let age = clock::now().and_then(|t| body.age(t.year)).unwrap_or(0);
+                apollo.set_body(body.is_set().then_some((body.male == Some(true), age, body.weight_kg.unwrap_or(0), body.height_cm.unwrap_or(0))));
                 apollo.set_compass(shared::compass());
                 apollo.set_gps(shared::gps());
                 if apollo.take_move_reminder() {
