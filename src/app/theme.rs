@@ -101,9 +101,21 @@ pub fn tag<D: Paint>(target: &mut D, clip: &Rectangle, cx: i32, y: i32, text: &s
     target.text(clip, tag.top_left.x + TAG_LEAN / 2 + 8, y + 1, &NW_LABEL, text, BLACK);
 }
 
-/// A frame: a thin outline with the top left and the bottom right corner
-/// cut off by `cut` pixels.
+/// A frame: an outline two pixels thick with the top left and the
+/// bottom right corner cut off by `cut` pixels. The second pixel lies
+/// inside `rect`.
 pub fn frame<D: Paint>(target: &mut D, clip: &Rectangle, rect: &Rectangle, cut: i32, color: Rgb565) {
+    outline(target, clip, rect, cut, color);
+    let (width, height) = (rect.size.width as i32, rect.size.height as i32);
+    if width > 4 && height > 4 {
+        let inner = Rectangle::new(rect.top_left + Point::new(1, 1), Size::new((width - 2) as u32, (height - 2) as u32));
+        outline(target, clip, &inner, (cut - 1).max(0), color);
+    }
+}
+
+/// An outline one pixel thick with the top left and the bottom right
+/// corner cut off by `cut` pixels.
+fn outline<D: Paint>(target: &mut D, clip: &Rectangle, rect: &Rectangle, cut: i32, color: Rgb565) {
     let (x, y) = (rect.top_left.x, rect.top_left.y);
     let (right, bottom) = (x + rect.size.width as i32 - 1, y + rect.size.height as i32 - 1);
     let corners = [
