@@ -5,6 +5,11 @@
 //! to midnight, in which the hours with activity stand tall. All of it comes ready made in the
 //! Apollo's summary of the day (`messages::Day`), which arrives while
 //! the display is on and something has changed.
+//!
+//! Under that, headed LAST 7 DAYS, stand the six days before today and
+//! today at the right: a bar a day, as tall as its steps against the
+//! goal, with the weekday's letter under it and a line across at the
+//! height of the goal (`services::days` keeps the past days).
 
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
@@ -20,6 +25,9 @@ pub struct View {
     pub day: Option<Day>,
     /// The steps a day the wearer aims for.
     pub step_goal: u32,
+    /// The last seven days, today last: the weekday (1 = Monday) and
+    /// the steps; `None` for a day without a count.
+    pub past: [Option<(u8, u32)>; 7],
 }
 
 /// The day so far.
@@ -67,16 +75,22 @@ const GOAL_Y: i32 = 122;
 const BAR: (i32, i32, i32) = (154, 240, 6);
 /// The rows of values: the first one's top, from one to the next, and
 /// their left and right ends.
-const ROWS_Y: i32 = 176;
-const ROW: i32 = 30;
+const ROWS_Y: i32 = 168;
+const ROW: i32 = 26;
 const ROW_ENDS: (i32, i32) = (92, 362);
 /// The strip of hours: its top, the height of an hour with activity
 /// and of one without, an hour's width and the gap to the next.
-const HOURS_Y: i32 = 306;
-const HOUR: (i32, i32, i32, i32) = (24, 6, 8, 2);
-/// Under it: the hours of the day it runs over, and the count.
-const HOURS_MARKS_Y: i32 = 334;
-const HOURS_TEXT_Y: i32 = 362;
+const HOURS_Y: i32 = 278;
+const HOUR: (i32, i32, i32, i32) = (18, 5, 8, 2);
+/// Under it: the hours of the day it runs over.
+const HOURS_MARKS_Y: i32 = 296;
+/// The last seven days: the top of their heading, the top of the
+/// bars, the height of a full one, a bar's width, from one bar to the
+/// next, and the top of the letters.
+const PAST_HEAD_Y: i32 = 322;
+const PAST_Y: i32 = 350;
+const PAST: (i32, i32, i32) = (30, 16, 30);
+const PAST_LETTERS_Y: i32 = 382;
 
 /// The rectangle of hour `h` in the strip.
 pub fn hour_rect(h: usize, active: bool) -> Rectangle {
@@ -84,6 +98,16 @@ pub fn hour_rect(h: usize, active: bool) -> Rectangle {
     let left = C - (24 * (width + gap) - gap) / 2;
     let height = if active { tall } else { low };
     Rectangle::new(Point::new(left + h as i32 * (width + gap), HOURS_Y + tall - height), Size::new(width as u32, height as u32))
+}
+
+/// The rectangle of the bar of day `n` (0 the oldest of seven, 6 today)
+/// that came to `steps` with a goal of `goal`: a day without steps
+/// still shows a line.
+pub fn past_rect(n: usize, steps: u32, goal: u32) -> Rectangle {
+    let (full, width, pitch) = PAST;
+    let left = C - (7 * pitch - (pitch - width)) / 2 + n as i32 * pitch;
+    let height = ((steps.min(goal) as u64 * full as u64 / goal.max(1) as u64) as i32).max(2);
+    Rectangle::new(Point::new(left, PAST_Y + full - height), Size::new(width as u32, height as u32))
 }
 
 /// Draw the part of the page that lies in `clip`.
@@ -95,6 +119,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         theme::centred(target, clip, C - 30, &NW_LABEL, "NO DATA YET", BONE);
         theme::centred(target, clip, C + 8, &NW_MONO, "THE DAY'S COUNT COMES", CHROME);
         theme::centred(target, clip, C + 32, &NW_MONO, "WHILE THE DISPLAY IS ON", CHROME);
+        past(target, clip, view);
         return;
     };
 
@@ -131,8 +156,26 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     for (h, mark) in [(0, "0"), (6, "6"), (12, "12"), (18, "18")] {
         target.text(clip, hour_rect(h, true).top_left.x, HOURS_MARKS_Y, &NW_MONO, mark, STEEL_2);
     }
-    let mut line = Line::new();
-    let hours = (day.active_hours & 0x00FF_FFFF).count_ones();
-    let _ = write!(line, "ACTIVE IN {} HOUR{} TODAY", hours, if hours == 1 { "" } else { "S" });
-    theme::centred(target, clip, HOURS_TEXT_Y, &NW_MONO, line.as_str(), CHROME);
+    past(target, clip, view);
+}
+
+/// The last seven days, today at the right.
+fn past<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
+    theme::centred(target, clip, PAST_HEAD_Y, &NW_MONO, "LAST 7 DAYS", CHROME);
+    // A line across at the height of the goal.
+    let (first, last) = (past_rect(0, 1, 1), past_rect(6, 1, 1));
+    let across = Rectangle::new(first.top_left, Size::new((last.top_left.x + last.size.width as i32 - first.top_left.x) as u32, 1));
+    let _ = target.fill_solid(&across.intersection(clip), STEEL);
+    for (n, day) in view.past.iter().enumerate() {
+        let Some((weekday, steps)) = *day else {
+            // No count for this day: a mark where its bar would stand.
+            let place = past_rect(n, 0, 1);
+            let _ = target.fill_solid(&place.intersection(clip), STEEL);
+            continue;
+        };
+        let bar = past_rect(n, steps, view.step_goal);
+        let _ = target.fill_solid(&bar.intersection(clip), GREEN);
+        let letter = ["M", "T", "W", "T", "F", "S", "S"].get(weekday.wrapping_sub(1) as usize).copied().unwrap_or("?");
+        target.text(clip, bar.top_left.x + (bar.size.width as i32 - NW_MONO.width as i32) / 2, PAST_LETTERS_Y, &NW_MONO, letter, CHROME);
+    }
 }

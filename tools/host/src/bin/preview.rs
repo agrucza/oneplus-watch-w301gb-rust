@@ -185,7 +185,12 @@ fn main() {
                 "activity-full" => Some(Day { steps: 123_456, distance_m: 98_760, energy: 4_321, floors: 120, exercise_minutes: 599, active_hours: 0x00FF_FFFF }),
                 _ => None,
             };
-            draw(&mut frame, &whole, &View { day, step_goal: 10_000 })
+            let past = match name {
+                "activity" => [Some((2, 6_480)), None, Some((4, 7_655)), Some((5, 11_204)), Some((6, 4_022)), Some((7, 8_310)), Some((1, 6_412))],
+                "activity-full" => [Some((2, 90_000)); 7],
+                _ => [None, None, None, None, None, Some((6, 0)), Some((7, 10_000))],
+            };
+            draw(&mut frame, &whole, &View { day, step_goal: 10_000, past })
         }
         Some("picker") => w301_host::app::picker::draw(&mut frame, &whole, &w301_host::app::picker::Picker::new("QUIET FROM", 22 * 60)),
         Some("picker-seconds") => w301_host::app::picker::draw(&mut frame, &whole, &w301_host::app::picker::Picker::with_seconds("TIMER", 25 * 60 + 30)),

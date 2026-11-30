@@ -20,3 +20,5 @@ pub mod playlist;
 pub mod call;
 #[path = "../../../src/services/runtime.rs"]
 pub mod runtime;
+#[path = "../../../src/services/days.rs"]
+pub mod days;

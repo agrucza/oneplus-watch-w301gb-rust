@@ -169,6 +169,21 @@ pub fn take_power_off() -> bool {
     POWER_OFF.swap(false, Ordering::Relaxed)
 }
 
+/// The steps of the seven days before today, the latest last, each
+/// with its weekday (1 = Monday); `None` for a day without a count.
+pub type PastDays = [Option<(u8, u32)>; 7];
+static PAST_DAYS: Mutex<CriticalSectionRawMutex, Cell<PastDays>> = Mutex::new(Cell::new([None; 7]));
+
+/// The past days as the main task last put them.
+pub fn past_days() -> PastDays {
+    PAST_DAYS.lock(|cell| cell.get())
+}
+
+/// Put the past days there for the display task (the main task).
+pub fn set_past_days(days: PastDays) {
+    PAST_DAYS.lock(|cell| cell.set(days));
+}
+
 static SETTINGS: Mutex<CriticalSectionRawMutex, Cell<Settings>> = Mutex::new(Cell::new(Settings::START));
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 

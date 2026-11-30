@@ -595,6 +595,50 @@ fn settings_save(partition: storage::Partition, settings: &Settings, log: &mut L
     written.is_ok()
 }
 
+/// The file with the totals of the past days, beside the settings.
+const DAYS_FILE: &str = "RUST.DAY";
+/// Today's total is written at most this often while it changes.
+const DAYS_SAVE_EVERY: Duration = Duration::from_secs(30 * 60);
+
+/// Read the past days from their file; none if there is no file.
+#[inline(never)]
+fn days_load(partition: storage::Partition, log: &mut Log) -> crate::services::days::History {
+    let mut text = [0u8; crate::services::days::FILE_SIZE];
+    match storage::read_tail(partition, SETTINGS_DIR, DAYS_FILE, &mut text) {
+        Ok((_, n)) => {
+            let history = crate::services::days::History::parse(&text[..n]);
+            let _ = writeln!(log.stamp(), "days: read from the file ({} bytes)", n);
+            history
+        }
+        Err(step) => {
+            let _ = writeln!(log.stamp(), "days: no file to read (step {})", step);
+            crate::services::days::History::new()
+        }
+    }
+}
+
+/// Write the past days to their file. True if they are stored.
+#[inline(never)]
+fn days_save(partition: storage::Partition, history: &crate::services::days::History, log: &mut Log) -> bool {
+    let mut text = [0u8; crate::services::days::FILE_SIZE];
+    let n = history.text(&mut text);
+    let written = (|| {
+        storage::append(partition, SETTINGS_DIR, DAYS_FILE, &[]).map_err(|_| 1u8)?;
+        let mut writer = storage::FileWriter::rewrite(partition, &[SETTINGS_DIR], DAYS_FILE).map_err(|_| 2u8)?;
+        writer.write(&text[..n]).map_err(|()| 3u8)?;
+        writer.finish().map_err(|()| 4u8)
+    })();
+    match written {
+        Ok(()) => {
+            let _ = writeln!(log.stamp(), "days: stored ({} bytes)", n);
+        }
+        Err(step) => {
+            let _ = writeln!(log.stamp(), "days: could NOT be stored (step {})", step);
+        }
+    }
+    written.is_ok()
+}
+
 /// The log file is started afresh at a start that finds it larger than
 /// this; what was in it is kept as `log/rust.old` (one generation).
 const LOG_LIMIT: u32 = 256 * 1024;
@@ -1003,7 +1047,7 @@ impl Screen {
             device_asking: false,
             transfer: None,
             compass: None,
-            activity: activity::View { day: None, step_goal: 0 },
+            activity: activity::View { day: None, step_goal: 0, past: [None; 7] },
             compass_heading: 0.0,
             compass_at: Instant::now(),
             picker: None,
@@ -1729,6 +1773,12 @@ impl Screen {
                 active_hours: day.active_hours,
             }),
             step_goal: self.settings.step_goal,
+            // The six days before today, and today as far as it is known.
+            past: {
+                let before = shared::past_days();
+                let today = clock::now().map(|t| (t.weekday, readings.and_then(|r| r.steps).unwrap_or(0)));
+                [before[1], before[2], before[3], before[4], before[5], before[6], today]
+            },
         };
         if activity != self.activity {
             self.activity = activity;
@@ -2884,6 +2934,13 @@ async fn main_loop(
     let mut battery_warned: Option<crate::services::runtime::Warning> = None;
     // How fast the battery falls, for the time it will last.
     let mut run_time = crate::services::runtime::Estimate::new();
+    // The totals of the past days: read once, kept up from the Apollo's
+    // summaries, written when they changed.
+    let mut days = log.partition().map(|partition| days_load(partition, &mut log));
+    let mut days_changed = false;
+    let mut days_saved_at = Instant::now();
+    let mut days_noted: Option<crate::drivers::apollo::messages::Day> = None;
+    let mut days_fetching = false;
     // The charge faults the wearer has been told of, as the Apollo's
     // bits, and when the watch switches itself off for an empty battery.
     let mut faults_told = 0u8;
@@ -3238,8 +3295,47 @@ async fn main_loop(
                 if let Some(gesture) = apollo.take_gesture() {
                     shared::send(shared::Event::Wrist(gesture));
                 }
+                // The totals of the days: the Apollo's summary goes to
+                // today's, and shortly before midnight the Apollo is
+                // told the display is on, dark as it may be, so that it
+                // sends the day's last count.
+                let now = clock::now();
+                let fetch = now.is_some_and(|t| crate::services::days::fetch_due(t.hour as u16 * 60 + t.minute as u16, t.second));
+                if fetch != days_fetching {
+                    days_fetching = fetch;
+                    let _ = writeln!(log.stamp(), "days: {}", if fetch { "asking the Apollo for the day's last count" } else { "no longer asking" });
+                }
+                if let (Some(history), Some(t)) = (days.as_mut(), now) {
+                    use crate::services::days::{Date, Total};
+                    let today = Date { year: t.year, month: t.month, day: t.day, weekday: t.weekday };
+                    let minute = t.hour as u16 * 60 + t.minute as u16;
+                    // Only a summary that has just come: an old one may
+                    // be the day before's.
+                    let summary = apollo.readings.day;
+                    if summary != days_noted {
+                        days_noted = summary;
+                        if let Some(day) = summary {
+                            let total = Total { date: today, steps: day.steps, distance_m: day.distance_m, energy: day.calories, floors: day.floors, exercise_minutes: day.exercise_minutes };
+                            days_changed |= history.note(total, minute);
+                        }
+                    }
+                    let mut past = [None; 7];
+                    for (slot, day) in past.iter_mut().zip(history.before(today)) {
+                        *slot = day.map(|day| (day.date.weekday, day.steps));
+                    }
+                    shared::set_past_days(past);
+                    // Written while it changes, at most every half hour,
+                    // and at once in the day's last minute.
+                    if days_changed && (days_saved_at.elapsed() >= DAYS_SAVE_EVERY || minute == 24 * 60 - 1) {
+                        if let Some(partition) = log.partition() {
+                            days_save(partition, history, &mut log);
+                        }
+                        days_changed = false;
+                        days_saved_at = Instant::now();
+                    }
+                }
                 // The Apollo is told whenever this changes.
-                apollo.set_screen(shared::visible());
+                apollo.set_screen(shared::visible() || days_fetching);
                 let settings = shared::settings();
                 apollo.set_raise_to_wake(settings.raise_to_wake);
                 apollo.set_quiet(settings.quiet.then_some(settings.quiet_time));

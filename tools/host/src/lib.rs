@@ -1395,6 +1395,110 @@ mod body {
 }
 
 #[cfg(test)]
+mod days {
+    use crate::app::activity::past_rect;
+    use crate::app::theme::{C, SIZE};
+    use crate::services::days::{fetch_due, Date, History, Total, FILE_SIZE, KEPT};
+
+    fn date(day: u8) -> Date {
+        // November 2026: the 1st is a Sunday.
+        Date { year: 2026, month: 11, day, weekday: (day + 5) % 7 + 1 }
+    }
+
+    fn total(day: u8, steps: u32) -> Total {
+        Total { date: date(day), steps, distance_m: steps * 7 / 10, energy: (steps / 30) as u16, floors: 3, exercise_minutes: 12 }
+    }
+
+    const NOON: u16 = 12 * 60;
+
+    #[test]
+    fn a_day_keeps_its_highest_count() {
+        let mut history = History::new();
+        assert!(history.note(total(30, 100), NOON));
+        assert!(history.note(total(30, 2_000), NOON));
+        // The same again changes nothing.
+        assert!(!history.note(total(30, 2_000), NOON));
+        // A lower count (the Apollo already at the next day, or started afresh) is not taken.
+        assert!(!history.note(total(30, 4), 24 * 60 - 1));
+        // Nothing in a day's first two minutes: it may be the day before's.
+        let mut next = History::new();
+        assert!(!next.note(total(30, 9_000), 0));
+        assert!(!next.note(total(30, 9_000), 1));
+        assert!(next.note(total(30, 12), 2));
+    }
+
+    #[test]
+    fn seven_days_before_today_the_latest_last() {
+        let mut history = History::new();
+        for day in 10..=30 {
+            assert!(history.note(total(day, day as u32 * 100), NOON));
+        }
+        let past = history.before(date(30));
+        let days: Vec<_> = past.iter().map(|day| day.map(|day| (day.date.day, day.steps))).collect();
+        assert_eq!(days, (23..=29).map(|day| Some((day, day as u32 * 100))).collect::<Vec<_>>());
+        // With fewer days kept they stand at the right.
+        let mut few = History::new();
+        few.note(total(28, 5), NOON);
+        few.note(total(29, 6), NOON);
+        few.note(total(30, 7), NOON);
+        let past = few.before(date(30));
+        assert!(past[..5].iter().all(Option::is_none));
+        assert_eq!((past[5].unwrap().date.day, past[6].unwrap().date.day), (28, 29));
+        // A day that comes late finds its place; one older than all kept is left out.
+        let mut history = History::new();
+        for day in [20, 22, 23, 24, 25, 26, 27, 28] {
+            history.note(total(day, 1), NOON);
+        }
+        assert!(!history.note(total(19, 1), NOON));
+        assert!(history.note(total(21, 1), NOON));
+        assert_eq!(history.before(date(29)).map(|day| day.unwrap().date.day), [22, 23, 24, 25, 26, 27, 28]);
+        assert_eq!(history.before(date(22)).iter().flatten().map(|day| day.date.day).collect::<Vec<_>>(), [21]);
+    }
+
+    #[test]
+    fn the_file_gives_the_days_back() {
+        let mut history = History::new();
+        for day in 22..=30 {
+            history.note(Total { date: date(day), steps: 99_999, distance_m: 99_999, energy: 9_999, floors: 999, exercise_minutes: 999 }, NOON);
+        }
+        let mut text = [0u8; FILE_SIZE];
+        let len = history.text(&mut text);
+        assert!(len + 32 < FILE_SIZE, "{len}");
+        assert_eq!(text[..len].iter().filter(|&&b| b == b'\n').count(), KEPT);
+        assert_eq!(History::parse(&text[..len]), history);
+        // Lines that cannot be read are left out.
+        assert_eq!(History::parse(b"nothing\n2026-13-01 1 5 5 5 5 5\n2026-11-30 1 12 8 1 0 0\n2026-11-29 7 x\n").before(date(31)).iter().flatten().count(), 1);
+    }
+
+    #[test]
+    fn the_last_count_is_asked_for_shortly_before_midnight() {
+        assert!(!fetch_due(23 * 60 + 57, 59));
+        assert!(fetch_due(23 * 60 + 58, 0));
+        assert!(fetch_due(23 * 60 + 59, 39));
+        assert!(!fetch_due(23 * 60 + 59, 40));
+        assert!(!fetch_due(0, 0));
+    }
+
+    #[test]
+    fn the_bars_stand_side_by_side_on_the_glass() {
+        let mut right = 0;
+        for n in 0..7 {
+            for steps in [0, 5_000, 10_000, 50_000] {
+                let r = past_rect(n, steps, 10_000);
+                assert!(r.top_left.x > right);
+                assert!(r.size.height >= 2 && r.size.height <= past_rect(n, 10_000, 10_000).size.height);
+                let (x1, y1) = (r.top_left.x + r.size.width as i32 - 1, r.top_left.y + r.size.height as i32 - 1);
+                for (x, y) in [(r.top_left.x, r.top_left.y), (x1, y1 + 28)] {
+                    assert!((x - C).pow(2) + (y - C).pow(2) <= (SIZE / 2).pow(2), "{r:?}");
+                }
+            }
+            right = past_rect(n, 0, 1).top_left.x + past_rect(n, 0, 1).size.width as i32 - 1;
+        }
+        assert_eq!(past_rect(0, 0, 1).top_left.x, SIZE - 1 - right);
+    }
+}
+
+#[cfg(test)]
 mod goal {
     use crate::drivers::apollo::messages;
 
@@ -1475,7 +1579,9 @@ mod activity {
         for day in [None, Some(Day { steps: 0, distance_m: 0, energy: 0, floors: 0, exercise_minutes: 0, active_hours: 0 }), Some(Day { steps: u32::MAX, distance_m: u32::MAX, energy: u16::MAX, floors: u16::MAX, exercise_minutes: u16::MAX, active_hours: u32::MAX })] {
             for step_goal in [0, 6_000, 15_000] {
                 let mut frame = Glass;
-                crate::app::activity::draw(&mut frame, &whole, &View { day, step_goal });
+                for past in [[None; 7], [Some((7, u32::MAX)); 7], [Some((0, 0)); 7]] {
+                    crate::app::activity::draw(&mut frame, &whole, &View { day, step_goal, past });
+                }
             }
         }
     }
