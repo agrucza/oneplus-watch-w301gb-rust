@@ -708,6 +708,9 @@ const STOP_AFTER: Duration = Duration::from_secs(2);
 const STOP_WAIT: Duration = Duration::from_secs(5);
 const BUSY_WAIT: Duration = Duration::from_millis(20);
 const QUIET_WAIT: Duration = Duration::from_millis(200);
+/// How often the watch vibrates for a call that comes in: two pulses
+/// of 0.4 s each time.
+const RING_EVERY: Duration = Duration::from_secs(2);
 
 /// The display goes dark after this long without a finger or a button.
 /// A value of our own; it becomes a setting once there are settings.
@@ -2753,6 +2756,10 @@ async fn main_loop(
     // A phone call's sound on the watch: whether bringing it up was
     // tried since the phone handed it over, and the volume step set.
     let mut voice_tried = false;
+    // A call that comes in is being rung for, and when the watch last
+    // vibrated for it.
+    let mut ringing = false;
+    let mut ring_vibrated: Option<Instant> = None;
     let mut voice_level: Option<u8> = None;
     // Whether the charger was on at the last look, and whether the low
     // battery has been told since it got low.
@@ -2854,6 +2861,49 @@ async fn main_loop(
         }
         if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), log.partition()) {
             settings_save(partition, &settings, &mut log);
+        }
+        // A call that comes in: the watch rings and vibrates until it
+        // is answered or gone, except in the quiet hours (the user's
+        // decisions). The ring is the watch's own sound for a call,
+        // started again whenever it has played out, and like every
+        // sound for something that happens it obeys the setting for
+        // those and goes to headphones if they are connected; music
+        // that plays is stopped for it. Stopping the ring is what ends
+        // it: the sound is cut and the motor told to stop.
+        {
+            let settings = shared::settings();
+            let quiet_hours = clock::now().is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
+            let ring = server.calls.incoming() && !quiet_hours;
+            if ring {
+                if !ringing {
+                    let _ = writeln!(log.stamp(), "call: ringing");
+                    if server.music.active() {
+                        crate::services::music::command(crate::services::music::Command::Stop);
+                    }
+                }
+                if ring_vibrated.is_none_or(|at| at.elapsed() >= RING_EVERY) {
+                    if let Some(apollo) = apollo.as_mut() {
+                        apollo.vibrate(400, 200, 2, &mut log).await;
+                    }
+                    ring_vibrated = Some(Instant::now());
+                }
+                if event_sound.is_none() {
+                    event_sound = Some(sounds::CALL);
+                }
+            } else if ringing {
+                let _ = writeln!(log.stamp(), "call: no longer ringing");
+                event_sound = None;
+                if to_headphones {
+                    server.tone.cut();
+                } else if sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing() && !audio.in_voice()) {
+                    audio::cut();
+                }
+                if let Some(apollo) = apollo.as_mut() {
+                    apollo.stop_vibration(&mut log).await;
+                }
+                ring_vibrated = None;
+            }
+            ringing = ring;
         }
         // Sound. A tap on the sounds page while one plays ends that one,
         // otherwise it starts the sound tapped. Something that happened
@@ -3106,6 +3156,7 @@ async fn main_loop(
             && !taps.waiting()
             && power_off_at.is_none()
             && !sounding
+            && !ringing
             // A sound that waits to be started is started by the next pass.
             && event_sound.is_none()
             && replay.is_none()

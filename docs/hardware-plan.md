@@ -1820,7 +1820,7 @@ sound to the watch by itself 2 to 4 s into every call (0x0304), so
 calls are silent until the wearer switches back on the phone; the
 codec's voice set-up is the next stage. Seen once and not handled:
 0x0317, 1.8 s into a call. Not seen: leaving the page with the upper
-button, a call that comes in.
+button. A call that comes in was seen with the third stage, below.
 
 **Phone calls, second stage: the call's sound on the watch
 (2026-11-30; the set-up measured by the log, the microphone not
@@ -1889,7 +1889,56 @@ measured. With the correction, measured: after two contacts by the PC
 with the phone connected (each close with handle 0 left alone), two
 calls in a row brought the sound up at 16 kHz, three times in all
 (287 to 294 ms each, amplifier status 0x1311), and HANG UP ended both
-calls within 0.9 s.
+calls within 0.9 s. The user heard the call from the watch's speaker
+and found the volume at step 7 fine.
+
+**Phone calls, third stage: ringing (2026-11-30; one call that came
+in measured).** The stock firmware rings for
+the first number message of a call that comes in, a second later,
+with `packetA/audio/calling.wav` (8.3 s) sent through the Bluetooth
+chip and vibration 0x17 of its table (section D of the notes outside
+the repository; the vibration's effect type is not one this firmware
+sends). Decided by the user: sound and vibration; both repeat until
+the call is answered or gone; in the quiet hours the page alone; with
+headphones connected the sound goes to them. Built in the main loop:
+while `services::calls` has a call coming in, the watch vibrates
+every 2 s (two pulses of 0.4 s, 0.2 s apart, the Apollo's kind 84 as
+for the other vibrations) and plays the call sound through the
+existing path for sounds of things that happen, again whenever it has
+played out; so it obeys the setting for those sounds and the volume
+setting, and goes to headphones when they are connected. Music that
+plays is stopped for it (not paused: a paused file keeps the chip's
+data requests, and the sound could not go to the headphones) and is
+not started again afterwards. When the ringing ends, the sound is cut
+and the motor told to stop; an answered call's sound is brought up
+once the ring's has been taken down. The call is answered at once,
+without the stock firmware's half second. The main loop does not go
+quiet while it rings.
+
+Measured on the watch, one call that came in: the phone's indicator
+"3,1" came first, 1 ms later 0x0323 (`02 00 00 00 00`, not handled;
+by its place and its rhythm the phone's ring) and 1 ms after that the
+number message 0x0329, 20 bytes, in which a number of 12 characters
+was found; 0x0323 and 0x0329 came again every 5 s while it rang and
+changed nothing. The ringing began in the same millisecond as the
+first number message: the amplifier was up with the call
+sound 160 ms later and the call page stood on a display that had
+been dark after 220 ms. The vibration command went out every 2.0 s,
+six times; the sound had played out after 8.6 s and began again 45 ms
+later. A tap on ACCEPT sent 0x0322 in the same millisecond, the phone
+answered with 0x0320 after 29 ms and the call was on 0.78 s after the
+tap (indicators "2,1", "4,0", "3,0", then 0x0311 twice), at which the
+ringing stopped. The phone handed the sound to the watch 83 ms later
+(0x0308, 0x0304); the ring's sound was cut and the call's sound was
+up 355 ms after 0x0304, 16 kHz, step 7, amplifier status 0x1311. The
+call lasted 14 s and was ended by the caller; the page the call had
+come up over was back. The user saw the page with the right number,
+heard the ring, felt the vibration, answered on the watch and heard
+the call from the watch's speaker; the caller was a machine, so how
+the watch's microphone is heard is still not known. Not seen: REJECT, a call given up by the caller
+while it rings (0x0310), a caller who gives no number (whether 0x0329
+comes at all then is not known, and the ringing hangs on it), the
+ringing in the quiet hours, with headphones connected and over music.
 
 **For later: a full volume (noted 2026-11-29, put off by the user).**
 The filesystem crate in use, embedded-sdmmc 0.10.0, can allocate

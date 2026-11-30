@@ -28,6 +28,7 @@ pub const REPLAY: usize = RECORD + 1;
 const ROWS: usize = SOUNDS.len() + 1;
 
 /// The sounds that tell of something, as numbers in `SOUNDS`.
+pub const CALL: usize = 1;
 pub const MESSAGE: usize = 2;
 pub const LOW_BATTERY: usize = 3;
 pub const CHARGING: usize = 4;

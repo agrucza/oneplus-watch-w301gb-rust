@@ -115,6 +115,11 @@ impl Calls {
         Self { call: Call::new(), tell: false }
     }
 
+    /// True while a call comes in and is neither answered nor gone.
+    pub fn incoming(&self) -> bool {
+        self.call.stage == Stage::Incoming
+    }
+
     /// The sound the phone sends to the watch, if it does: whether it
     /// is at 16 kHz, and the volume step.
     pub fn voice(&self) -> Option<(bool, u8)> {

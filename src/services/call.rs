@@ -7,9 +7,11 @@
 //! later 0x0311 (twice), and at its end the indicators "2,0", "4,0",
 //! "3,0" and 0x0312. If the phone hands the call's sound to the watch,
 //! 0x0308 and 0x0304 come, and 0x0305 when it takes the sound back.
-//! A call that comes in has not been seen yet: by the stock firmware's
-//! code the phone's number message (0x0329) is what starts the
-//! ringing, 0x0311 says it was answered and 0x0310 that it is gone.
+//! A call that comes in gives the indicator "3,1", 0x0323 and the
+//! phone's number message (0x0329), the last two again every 5 s; as
+//! in the stock firmware the number message is what starts the
+//! ringing. 0x0311 says the call was answered (measured) and, by the
+//! stock firmware's code, 0x0310 that it is gone (not seen).
 
 /// The hands-free connection to a phone is being opened: its handle
 /// (u16), the phone's address, a status.

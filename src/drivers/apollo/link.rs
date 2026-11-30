@@ -763,7 +763,6 @@ impl Apollo {
     }
 
     /// Stop a vibration that is still going.
-    #[allow(dead_code)] // not needed yet: the pulses in use end by themselves
     pub async fn stop_vibration(&mut self, log: &mut Log) -> bool {
         self.send(messages::MOTOR, messages::motor_stop().as_bytes(), log).await
     }
