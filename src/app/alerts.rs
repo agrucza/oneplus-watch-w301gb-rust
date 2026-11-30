@@ -18,6 +18,8 @@ use crate::services::font_data::{NW_LABEL, NW_MONO};
 pub enum Kind {
     /// The Apollo's sedentary reminder: sitting for long.
     Move,
+    /// The day's goal in steps is reached, says the Apollo.
+    GoalReached,
     /// The battery has got low.
     LowBattery,
     /// It has got lower still: the second warning.
@@ -103,6 +105,7 @@ impl Alerts {
 fn look(kind: Kind) -> (Rgb565, &'static str, &'static str) {
     match kind {
         Kind::Move => (GREEN, "TIME TO MOVE", "SITTING FOR A WHILE"),
+        Kind::GoalReached => (GREEN, "GOAL REACHED", "THE DAY'S STEPS ARE DONE"),
         Kind::LowBattery => (YELLOW, "LOW BATTERY", "CHARGE SOON"),
         Kind::CriticalBattery => (SIGNAL, "BATTERY CRITICAL", "CHARGE NOW"),
         Kind::Empty => (SIGNAL, "BATTERY EMPTY", "SWITCHING OFF"),

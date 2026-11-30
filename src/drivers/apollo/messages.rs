@@ -54,6 +54,10 @@ pub const VERSION: u32 = 6;
 pub const SENSOR_NAMES: u32 = 52;
 pub const MOVE_REMINDER: u32 = 40;
 pub const DAILY: u32 = 81;
+/// A goal of the day is reached (`goal_reached`).
+pub const GOAL_REACHED: u32 = 96;
+/// The goals of the day (`daily_goals`).
+pub const DAILY_GOALS: u32 = 137;
 /// The Apollo says that one of the optical sensor's lights went on or
 /// off: field 1 = 4 green on, 5 green off, 6 red on, 7 red off.
 pub const LIGHT: u32 = 58;
@@ -560,6 +564,43 @@ pub fn heart_monitor(mode: u8, report_s: u16) -> Encoder {
 /// 20 (2.5 mm from 66 years on).
 pub fn body(male: bool, age: u8, weight_kg: u16, height_cm: u16) -> Encoder {
     Encoder::new().number(1, male as u32).number(2, age as u32).float(3, weight_kg as f32).float(4, height_cm as f32)
+}
+
+/// The day's goal in steps, at which the Apollo sends `GOAL_REACHED`:
+/// kind 137.
+///
+/// Read in the Apollo's image 0704 (dispatcher 0x1014C,
+/// `lcAlgoDaily_set_daily_goal_set` 0x297D4) and the stock app B.70
+/// (sender 0x0806DBA6, descriptor 0x081E08F8): five numbers, the goals
+/// for 1 steps, 2 energy, 3 distance, 4 minutes of exercise, 5 active
+/// hours. A goal of 0 is off. The Apollo keeps them (its stored item
+/// 0x1D) and has none of its own. This watch's still held the stock
+/// app's: its own log said "step=8000, calorie=300, activity=12" at
+/// its start, before this message was ever sent from here. About once a second it compares the day's count with each
+/// goal (0x271D0 for the steps) and sends the reminder once, noting
+/// that it did; a new day and every kind 137 clear those notes, so a
+/// goal sent while the count is already past it brings the reminder at
+/// once. By a side agent's reading, not checked here: the comparing
+/// runs only once the setup status is 3 and does not look at the
+/// screen status, the quiet hours or whether the watch is worn; and
+/// the stock app sends the goals only when the phone sets them, with
+/// 300 kcal, 30 minutes and 12 hours beside the steps. Here only the
+/// steps have a goal.
+pub fn daily_goals(steps: u32) -> Encoder {
+    Encoder::new().number(1, steps)
+}
+
+/// Which goal a `GOAL_REACHED` message is about, and the count it
+/// carries: field 3 holds a byte (1 steps, 2 energy, 3 distance, 4
+/// minutes of exercise, 5 active hours) and a number with a fraction
+/// after it (the sender at 0x285AC in the Apollo's image, by a side
+/// agent's reading). Measured: with a goal of 2000 and 3148 steps
+/// counted, the message read as goal 1 at 3148.
+pub fn goal_reached(payload: &[u8]) -> Option<(u8, f32)> {
+    match Fields(payload).find(|&(tag, _)| tag == 3)?.1 {
+        Value::Bytes([goal, a, b, c, d, ..]) => Some((*goal, f32::from_le_bytes([*a, *b, *c, *d]))),
+        _ => None,
+    }
 }
 
 /// Switch the watch off: kind 102 with field 1 = 3.

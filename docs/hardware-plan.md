@@ -653,6 +653,23 @@ any size (`Art`), both blended by the blitter like text.
   (133 steps) and 64.7 cm (34 steps); the wearer's values give 76.1 cm
   and at the slow pace 64.7, the Apollo's own body 70.8 and 60.2. An
   ordinary day's total is to show it.
+- Goal reached (2026-11-30, decided by the user: the Apollo's own
+  reminder; read in both firmwares. On the watch the same evening,
+  with an image that told the Apollo a goal of 2000 steps while the
+  count stood at 3148: 13 ms after the goal was sent the Apollo's
+  message came, read as "goal 1 at 3148", and the alert, the
+  vibration and the sound followed, as the user saw. A goal reached by walking, and with
+  the display dark, has not been seen. Until then the Apollo had
+  still held the stock app's goals of 8000 steps, 300 kcal and 12
+  active hours, as its own log showed). The Apollo is told the day's goal in steps
+  (kind 137, `messages::daily_goals`) at every start and whenever the
+  setting changes; the other four goals it knows (energy, distance,
+  minutes of exercise, active hours) stay off. When it says the goal
+  is reached (kind 96) the watch raises the alert GOAL REACHED with
+  the vibration and the sound of the reminder to move, neither in the
+  quiet hours. The Apollo notes that it has said so only until its
+  next start and until the goal is next sent, so on a day when the
+  goal is reached every start of the firmware brings the alert again.
 - Settings app (`app::menu`; built 2026-11-24, not yet tried on the
   watch): what the launcher's "settings" opens. Every setting as a row
   of a list, with what it is set to; a tap switches it or takes the

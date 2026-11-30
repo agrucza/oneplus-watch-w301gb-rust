@@ -1395,6 +1395,31 @@ mod body {
 }
 
 #[cfg(test)]
+mod goal {
+    use crate::drivers::apollo::messages;
+
+    #[test]
+    fn the_goal_goes_out_as_the_stock_apps_first_field() {
+        // 10000 as a varint in field 1; the other goals, being off, are left out.
+        assert_eq!(messages::daily_goals(10_000).as_bytes(), &[0x08, 0x90, 0x4E]);
+        assert!(messages::daily_goals(0).as_bytes().is_empty());
+    }
+
+    #[test]
+    fn a_goal_message_says_which_goal_and_the_count() {
+        // Field 1 a time, field 2 the length 5, field 3 the goal and the count.
+        let mut message = vec![0x08, 0x80, 0x01, 0x10, 5, 0x1A, 5, 1];
+        message.extend(10_003.0f32.to_le_bytes());
+        assert_eq!(messages::goal_reached(&message), Some((1, 10_003.0)));
+        message[7] = 4;
+        assert_eq!(messages::goal_reached(&message).map(|(goal, _)| goal), Some(4));
+        // Too short, or without field 3: not read.
+        assert_eq!(messages::goal_reached(&[0x1A, 2, 1, 0]), None);
+        assert_eq!(messages::goal_reached(&[0x08, 1]), None);
+    }
+}
+
+#[cfg(test)]
 mod activity {
     use crate::app::activity::{hour_rect, Day, View};
     use crate::app::theme::{C, SIZE};

@@ -75,6 +75,9 @@ const SEND_RAISE_TO_WAKE: bool = true;
 const APOLLO_LOG_WINDOW: Option<(u64, u64)> = None;
 const APOLLO_LOG_LEVEL: u8 = 4;
 const APOLLO_LOG_MODULES: u32 = 0x0018_01CF;
+/// Diagnosis: tell the Apollo this goal in steps in place of the
+/// wearer's, to have it say "reached" without the steps being walked.
+const GOAL_FOR_TEST: Option<u32> = None;
 /// Do-not-disturb, sedentary and heart-monitoring settings after the
 /// setup status.
 const SEND_SETTINGS: bool = true;
@@ -190,6 +193,11 @@ pub struct Apollo {
     gps_logged_at: Instant,
     /// The Apollo reminded the wearer to move.
     move_reminder_pending: bool,
+    /// The day's goal in steps as the Apollo is to have it, and as it
+    /// was last told; and whether it said since that the goal is reached.
+    step_goal: u32,
+    step_goal_told: Option<u32>,
+    goal_reached_pending: bool,
     /// The step count last written to the log.
     steps_logged: Option<u32>,
     /// When a compass report was last written to the log.
@@ -299,6 +307,9 @@ impl Apollo {
             gps_time_due: false,
             gps_logged_at: Instant::now(),
             move_reminder_pending: false,
+            step_goal: 0,
+            step_goal_told: None,
+            goal_reached_pending: false,
             steps_logged: None,
             compass_logged_at: Instant::now(),
             screen_on: true,
@@ -614,6 +625,14 @@ impl Apollo {
                 self.heart_monitor_told = Some(mode);
             }
         }
+        // The day's goal in steps, at every start and whenever it
+        // changes: the Apollo then says when it is reached.
+        if SEND_SETTINGS && self.setup_acknowledged && self.step_goal != 0 && self.step_goal_told != Some(self.step_goal) {
+            let goal = self.step_goal;
+            if self.send(messages::DAILY_GOALS, messages::daily_goals(goal).as_bytes(), log).await {
+                self.step_goal_told = Some(goal);
+            }
+        }
         // The wearer's body, once anything of it is set and whenever it
         // changes (the stock app: when the phone sets a profile). The
         // values stay out of the log.
@@ -755,6 +774,18 @@ impl Apollo {
     /// continuous. The Apollo is told when this changes.
     pub fn set_heart_monitor(&mut self, mode: u8) {
         self.heart_monitor = mode;
+    }
+
+    /// The steps a day the wearer aims for. The Apollo is told when
+    /// this changes.
+    pub fn set_step_goal(&mut self, steps: u32) {
+        self.step_goal = GOAL_FOR_TEST.unwrap_or(steps);
+    }
+
+    /// Whether the Apollo said since the last call that the day's goal
+    /// in steps is reached.
+    pub fn take_goal_reached(&mut self) -> bool {
+        core::mem::take(&mut self.goal_reached_pending)
     }
 
     /// Whether the Apollo reminded the wearer to move since the last call.
@@ -1062,6 +1093,17 @@ impl Apollo {
                     _ => "a light report with an unknown value",
                 };
                 let _ = writeln!(log.stamp(), "apollo: {}", what);
+            }
+            if kind == Some(messages::GOAL_REACHED) {
+                match messages::goal_reached(payload) {
+                    Some((goal, count)) => {
+                        let _ = writeln!(log.stamp(), "apollo: a goal of the day is reached: goal {} (1 is the steps) at {}", goal, count as u32);
+                        self.goal_reached_pending |= goal == 1;
+                    }
+                    None => {
+                        let _ = writeln!(log.stamp(), "apollo: a goal message that cannot be read, {} bytes", payload.len());
+                    }
+                }
             }
             if kind == Some(messages::MOVE_REMINDER) {
                 self.move_reminder_pending = true;

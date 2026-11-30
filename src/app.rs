@@ -3245,6 +3245,7 @@ async fn main_loop(
                 apollo.set_quiet(settings.quiet.then_some(settings.quiet_time));
                 apollo.set_move_reminder(settings.move_reminder.then_some(settings.move_time));
                 apollo.set_heart_monitor(settings.heart_monitor.mode());
+                apollo.set_step_goal(settings.step_goal);
                 // The age comes from the year of birth and the clock;
                 // without a clock it is left out.
                 let body = settings.body;
@@ -3262,6 +3263,18 @@ async fn main_loop(
                         apollo.vibrate(200, 150, 2, &mut log).await;
                     }
                     let alert = alerts::Alert { kind: alerts::Kind::Move, at: now.map(|t| (t.hour, t.minute)) };
+                    shared::send(shared::Event::Alert(alert, !quiet));
+                    event_sound = Some(sounds::MESSAGE);
+                }
+                // The day's goal in steps is reached, says the Apollo:
+                // told as the reminder to move is.
+                if apollo.take_goal_reached() {
+                    let now = clock::now();
+                    let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
+                    if !quiet {
+                        apollo.vibrate(200, 150, 2, &mut log).await;
+                    }
+                    let alert = alerts::Alert { kind: alerts::Kind::GoalReached, at: now.map(|t| (t.hour, t.minute)) };
                     shared::send(shared::Event::Alert(alert, !quiet));
                     event_sound = Some(sounds::MESSAGE);
                 }
