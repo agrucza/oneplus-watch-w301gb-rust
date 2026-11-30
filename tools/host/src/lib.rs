@@ -392,7 +392,7 @@ mod pages {
     use crate::app::pages::{drag, long_press, tap, Page};
     use crate::services::gestures::Direction::{self, Down, Left, Right, Up};
 
-    const PAGES: [Page; 18] = [Page::Music, Page::Search, Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds];
+    const PAGES: [Page; 19] = [Page::Music, Page::Search, Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Call];
     const DIRECTIONS: [Direction; 4] = [Left, Right, Up, Down];
 
     /// Every page with every direction: the whole table.
@@ -2080,5 +2080,140 @@ mod devices_page {
         let (next, remove) = (next_rect().center(), remove_rect().center());
         assert_eq!(tap_at(next.x, next.y, &view(Audio::Off)), Some(Tap::Next));
         assert_eq!(tap_at(remove.x, remove.y, &view(Audio::Off)), Some(Tap::Ask));
+    }
+}
+
+/// `services::call`: a phone call as the Bluetooth chip reports it.
+#[cfg(test)]
+mod call {
+    use crate::services::call::*;
+
+    const HANDLE: [u8; 2] = [2, 0];
+    fn indicator(i: u8, v: u8) -> [u8; 8] {
+        [2, 0, 0, 0, b'0' + i, b',', b'0' + v, 0]
+    }
+
+    /// As the watch logged it: the phone connects, a call is dialled on
+    /// the phone and ended there.
+    #[test]
+    fn a_call_dialled_on_the_phone() {
+        let mut call = Call::new();
+        assert_eq!(call.event(EVT_OPEN, &[2, 0, 1, 2, 3, 4, 5, 6, 0]), Some(Seen::Connection(HANDLE)));
+        assert_eq!(call.event(0x0307, &[2, 0, 0]), None);
+        assert_eq!(call.event(EVT_WIDE_BAND, &[1]), Some(Seen::WideBand(1)));
+        assert_eq!(call.event(EVT_CONNECTED, &[2, 0, 0, 0, 0, 0]), Some(Seen::Connection(HANDLE)));
+        assert_eq!(call.event(EVT_INDICATOR, &indicator(1, 1)), Some(Seen::Indicator(1, 1)));
+        assert_eq!(call.stage, Stage::None);
+        assert_eq!(call.event(EVT_DIALLED, &[]), Some(Seen::Dialled));
+        assert_eq!(call.stage, Stage::None);
+        assert_eq!(call.event(EVT_ACTIVE, &[]), Some(Seen::Active));
+        assert_eq!(call.event(EVT_ACTIVE, &[]), Some(Seen::Active));
+        assert_eq!(call.stage, Stage::Active);
+        assert_eq!(call.number_len, 0);
+        for i in [2, 4, 3] {
+            assert_eq!(call.event(EVT_INDICATOR, &indicator(i, 0)), Some(Seen::Indicator(i, 0)));
+            assert_eq!(call.stage, Stage::Active);
+        }
+        assert_eq!(call.event(EVT_ENDED, &[]), Some(Seen::Ended));
+        assert_eq!(call.stage, Stage::None);
+        assert_eq!(call.handle, Some(HANDLE));
+    }
+
+    /// As the watch logged it: the phone hands the sound over and
+    /// takes it back.
+    #[test]
+    fn the_sound_comes_and_goes() {
+        let mut call = Call::new();
+        call.event(EVT_ACTIVE, &[]);
+        assert_eq!(call.event(EVT_SOUND_OPEN, &HANDLE), Some(Seen::SoundOpen));
+        assert!(call.sound_here);
+        assert_eq!(call.event(EVT_SOUND_CLOSE, &HANDLE), Some(Seen::SoundClosed));
+        assert!(!call.sound_here);
+        assert_eq!(call.stage, Stage::Active);
+    }
+
+    /// Not seen from a phone yet: by the stock firmware's code.
+    #[test]
+    fn a_call_that_comes_in() {
+        let mut call = Call::new();
+        call.event(EVT_CONNECTED, &HANDLE);
+        call.event(EVT_INDICATOR, &indicator(3, 1));
+        assert_eq!(call.stage, Stage::None);
+        let mut message = vec![2, 0, 0, 0];
+        message.extend_from_slice(b" \"+15550100123\",145");
+        assert_eq!(call.event(EVT_NUMBER, &message), Some(Seen::Number(12)));
+        assert_eq!(call.stage, Stage::Incoming);
+        assert_eq!(&call.number[..12], b"+15550100123");
+        // The phone repeats the number with every ring.
+        assert_eq!(call.event(EVT_NUMBER, &[2, 0, 0, 0, b'7']), Some(Seen::Number(1)));
+        assert_eq!(call.number_len, 12);
+        // Answered: the number stays.
+        call.event(EVT_ACTIVE, &[]);
+        assert_eq!((call.stage, call.number_len), (Stage::Active, 12));
+        call.event(EVT_ENDED, &[]);
+        assert_eq!((call.stage, call.number_len), (Stage::None, 0));
+        // Turned down or missed.
+        call.event(EVT_NUMBER, &message);
+        assert_eq!(call.event(EVT_NO_CALL, &[]), Some(Seen::NoCall));
+        assert_eq!((call.stage, call.number_len), (Stage::None, 0));
+    }
+
+    #[test]
+    fn the_number_wherever_it_stands() {
+        let text = |t: &[u8]| {
+            let (number, len) = number_in(t);
+            String::from_utf8(number[..len as usize].to_vec()).unwrap()
+        };
+        assert_eq!(text(b"\"0301234567\",129"), "0301234567");
+        assert_eq!(text(b": \"+15550100123\",145,,,\"A Name 42\""), "+15550100123");
+        assert_eq!(text(b"0301234567,129"), "0301234567");
+        assert_eq!(text(b"\"\",128"), "128");
+        assert_eq!(text(b""), "");
+        assert_eq!(text(b"123456789012345678901234567890"), "12345678901234567890");
+    }
+
+    #[test]
+    fn the_connection_going_takes_the_call_along() {
+        let mut call = Call::new();
+        call.event(EVT_CONNECTED, &HANDLE);
+        call.event(EVT_ACTIVE, &[]);
+        call.event(EVT_SOUND_OPEN, &HANDLE);
+        assert_eq!(call.event(EVT_CLOSE, &[0, 0]), Some(Seen::Closed));
+        assert_eq!(call, Call::new());
+        // One that could not be opened leaves no handle.
+        assert_eq!(call.event(EVT_OPEN, &[2, 0, 1, 2, 3, 4, 5, 6, 3]), Some(Seen::NotOpened(3)));
+        assert_eq!(call.handle, None);
+        assert_eq!(call.event(EVT_OPEN, &[2, 0]), Some(Seen::Short));
+    }
+}
+
+/// `app::call`: the call page.
+#[cfg(test)]
+mod call_page {
+    use crate::app::call::*;
+    use crate::app::confirm;
+
+    #[test]
+    fn the_time() {
+        let mut text = [0u8; 10];
+        assert_eq!(time(0, &mut text), "0:00");
+        assert_eq!(time(59, &mut text), "0:59");
+        assert_eq!(time(754, &mut text), "12:34");
+        assert_eq!(time(3600, &mut text), "1:00:00");
+        assert_eq!(time(36_000 + 62, &mut text), "10:01:02");
+        assert_eq!(time(u32::MAX, &mut text), "99:28:15");
+    }
+
+    #[test]
+    fn taps() {
+        let mut view = View { incoming: true, seconds: 0, number: [0; NUMBER_MAX], number_len: 0, sound_here: false };
+        let (no, yes, end) = (confirm::no_rect().center(), confirm::yes_rect().center(), hang_up_rect().center());
+        assert_eq!(tap_at(yes.x, yes.y, &view), Some(Tap::Accept));
+        assert_eq!(tap_at(no.x, no.y, &view), Some(Tap::Reject));
+        assert_eq!(tap_at(end.x, end.y, &view), None);
+        view.incoming = false;
+        assert_eq!(tap_at(end.x, end.y, &view), Some(Tap::HangUp));
+        assert_eq!(tap_at(yes.x, yes.y, &view), None);
+        assert_eq!(tap_at(227, 120, &view), None);
     }
 }

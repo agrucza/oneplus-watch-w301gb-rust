@@ -125,6 +125,14 @@ fn main() {
             let asking = (args.get(2).map(|s| s.as_str()) == Some("music-ask")).then_some(rows[1]);
             draw(&mut frame, &whole, &View { state: State::Playing, count, current: 1, percent: 37, first: 0, rows, asking, volume: 2, volumes: 4 });
         }
+        Some("call") | Some("call-incoming") | Some("call-sound") => {
+            use w301_host::app::call::{draw, View, NUMBER_MAX};
+            let mut number = [0u8; NUMBER_MAX];
+            number[..12].copy_from_slice(b"+15550100123");
+            let which = args.get(2).map(|s| s.as_str());
+            let incoming = which == Some("call-incoming");
+            draw(&mut frame, &whole, &View { incoming, seconds: 754, number, number_len: if incoming { 12 } else { 0 }, sound_here: which == Some("call-sound") });
+        }
         Some("pair") => w301_host::app::pair::draw(&mut frame, &whole, &w301_host::app::pair::View { state: w301_host::app::pair::State::Ready, suffix: *b"1A2B" }),
         Some("offer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Offered, 0, 0),
         Some("transfer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Receiving, 42, 0),

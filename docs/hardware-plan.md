@@ -1755,9 +1755,72 @@ Measured: each tap on `-` or `+` was followed within 0.06 s by the
 headphones reporting the volume asked for (39, 60, 79, 100, 79). At
 their next connection the headphones reported 81, not 50: they keep
 what they were last set to. The user found 100 too loud and chose
-40, 55, 70 and 85 for the four steps; those are built and not yet
-tried. Not tried either: a watch sound to the headphones at the new
+40, 55, 70 and 85 for the four steps; with those the user found the
+top step good. Not tried: a watch sound to the headphones at the new
 volume.
+
+**Phone calls, first stage: the call page (2026-11-30; the phone's
+messages and the page for a call dialled on the phone measured; a
+call that comes in built and not seen).**
+Read in the stock firmware (notes outside the repository; the
+hands-free handler is `0x08065798` in B.70, its commands go through
+`0x080BC902`): the chip's packets of group 0x03 are the hands-free
+connection to a phone. The call's sound never passes the STM32: the
+Bluetooth chip and the audio codec are wired to each other, and for a
+call the stock firmware loads a voice set-up into the codec and
+switches the amplifier on. The host never asks for the sound; the
+phone hands it over. Answering is command 0x0322, hanging up and
+turning a call down 0x0327, each with the connection's handle and a
+zero (both checked in the code: `0x080A96F6`, `0x080A973C`).
+
+Measured with a phone and this firmware, which until now only logged
+these packets: the phone opens the hands-free connection by itself
+when it connects (0x0301 with the handle, 0x0307, 0x0308 with 1,
+0x0303, then three indicators: 1 is 1, 6 is 0, 7 is 3). A call
+dialled on the phone, three times: 0x0318, a second later 0x0311
+twice, and at the end the indicators 2, 4 and 3 at 0 and then 0x0312.
+No indicator comes at the start. The sound stays on the phone unless
+the wearer picks the watch on the phone's call screen; then came
+0x0308 with 1, 0x0304 with the handle, 0x0320 and 0x0324 (a volume of
+7), and 0x0305 when the phone took the sound back 7.7 s later. No
+0x0306 came, which the stock firmware would answer. A call that comes
+in has not been captured (there was no second phone to call from): by
+the stock firmware's code the caller's number (0x0329) starts the
+ringing, 0x0311 says the call was answered and 0x0310 that it is
+gone.
+
+Decided by the user: the call page comes first, the sound after it; a
+call that runs on the phone is shown too, with a button to end it;
+and the incoming call is built from the code and marked as not
+measured until one arrives. Built: `services::call` follows the call
+from those packets (tested on the PC against the measured order),
+`services::calls` hands it to the display and sends the two
+commands, and the page `app::call` comes up by itself, lighting the
+display once: CALL IS ON with the running time and HANG UP, or
+INCOMING CALL with the number and REJECT and ACCEPT. The page can be
+left with the upper button like any other; when the call is over,
+the page it came up over is back. While the phone sends the sound to
+the watch the page says so, and that the watch cannot play it yet.
+The number is shown and never logged, and the phone's address in
+0x0301 no longer goes to the log either. Where the number stands in
+0x0329 is not known from a phone, so the first run of digits in its
+text is taken. Not handled: a second call that waits (0x0326 is only
+noted), dialling from the watch, the call's volume, and ringing or
+vibrating for a call that comes in, which is the user's to decide.
+
+Measured on the watch, five calls to a mailbox: the page came up
+within a millisecond of 0x0311 each time, over the watch face and
+over the music page, and lit a dark display; HANG UP sent 0x0327, the
+phone answered with 0x0320 and the call was over 0.8 s later; at the
+end of every call the page it had come up over was back. A phone
+that connects while a call is on says so at once (0x0311 right after
+0x0303), and the page came up for that too. Since the wearer had
+picked the watch on the phone's call screen once, the phone sent the
+sound to the watch by itself 2 to 4 s into every call (0x0304), so
+calls are silent until the wearer switches back on the phone; the
+codec's voice set-up is the next stage. Seen once and not handled:
+0x0317, 1.8 s into a call. Not seen: leaving the page with the upper
+button, a call that comes in.
 
 **For later: a full volume (noted 2026-11-29, put off by the user).**
 The filesystem crate in use, embedded-sdmmc 0.10.0, can allocate

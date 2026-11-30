@@ -16,3 +16,5 @@ pub mod pair_table;
 pub mod inquiry;
 #[path = "../../../src/services/playlist.rs"]
 pub mod playlist;
+#[path = "../../../src/services/call.rs"]
+pub mod call;

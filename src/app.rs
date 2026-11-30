@@ -1,6 +1,7 @@
 //! The application: bring the hardware up in a safe order, then run.
 
 mod alerts;
+mod call;
 mod compass;
 mod confirm;
 mod controls;
@@ -887,6 +888,10 @@ struct Screen {
     search_changes: u8,
     device: usize,
     device_asking: bool,
+    /// The phone call the call page shows, and the page it came up
+    /// over, to go back to.
+    call: Option<call::View>,
+    call_back: Page,
     /// The Bluetooth transfer the transfer page shows.
     transfer: Option<(crate::services::progress::Transfer, u8)>,
     /// The compass's report as the compass page shows it, and when it
@@ -969,6 +974,8 @@ impl Screen {
             music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS], asking: None, volume: 0, volumes: settings::VOLUMES },
             music_changes: 0,
             music_asking: None,
+            call: None,
+            call_back: Page::Face,
             device: 0,
             device_asking: false,
             transfer: None,
@@ -1289,6 +1296,18 @@ impl Screen {
                     } else if transfer::cancel_at(x, y) {
                         let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
                         progress::cancel();
+                    }
+                } else if self.page == Page::Call {
+                    match self.call.and_then(|view| call::tap_at(x, y, &view)) {
+                        Some(call::Tap::Accept) => {
+                            let _ = writeln!(log.stamp(), "call: answered by a tap");
+                            crate::services::calls::answer();
+                        }
+                        Some(call::Tap::Reject) | Some(call::Tap::HangUp) => {
+                            let _ = writeln!(log.stamp(), "call: ended by a tap");
+                            crate::services::calls::hang_up();
+                        }
+                        None => {}
                     }
                 } else if self.page == Page::Pair {
                     if pair::devices_at(x, y) {
@@ -1857,6 +1876,21 @@ impl Screen {
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));
         }
+        if self.page == Page::Call {
+            let changes = self.t.damage[page].take(back);
+            if changes.is_empty() {
+                return None;
+            }
+            // A call that is gone leaves the page in the same pass.
+            let view = self.call.unwrap_or(call::View { incoming: false, seconds: 0, number: [0; call::NUMBER_MAX], number_len: 0, sound_here: false });
+            let mut canvas = self.panel.canvas(frame);
+            for area in changes.rects(face::whole()) {
+                canvas.clip_to(&area);
+                call::draw(&mut canvas, &area, &view);
+            }
+            self.t.front[page] = back;
+            return Some((started, changes.area(face::whole())));
+        }
         if self.page == Page::Transfer {
             let changes = self.t.damage[page].take(back);
             if changes.is_empty() {
@@ -2387,6 +2421,48 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             }
             Some(choice) => power_do(choice, &mut log),
             None => {}
+        }
+        // A phone call brings its page up once, with the display lit;
+        // the page can be left like any other, and when the call is
+        // over the page it came up over is back.
+        {
+            use crate::services::call::Stage;
+            let now = crate::services::calls::now().map(|now| call::View { incoming: now.stage == Stage::Incoming, seconds: now.seconds, number: now.number, number_len: now.number_len, sound_here: now.sound_here });
+            // The running time only matters while it is looked at.
+            let shown = screen.page == Page::Call && screen.visible;
+            let same = match (now, screen.call) {
+                (Some(new), Some(old)) => old == call::View { seconds: if shown { new.seconds } else { old.seconds }, ..new },
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                let began = screen.call.is_none();
+                let answered = matches!((now, screen.call), (Some(new), Some(old)) if old.incoming && !new.incoming);
+                screen.call = now;
+                screen.t.damage[Page::Call.index()].add(face::whole());
+                screen.changed = true;
+                if now.is_none() {
+                    if screen.page == Page::Call {
+                        screen.go_to(screen.call_back, &mut log);
+                        screen.active_at = Instant::now();
+                    }
+                } else if began {
+                    if !matches!(screen.page, Page::Call | Page::Transfer | Page::Picker) {
+                        screen.call_back = screen.page;
+                    } else if screen.page != Page::Call {
+                        screen.call_back = Page::Face;
+                    }
+                    let _turn = crate::services::turn::take().await;
+                    let _ = writeln!(log.stamp(), "display: a phone call is shown");
+                    if !screen.open(Page::Call, &mut log).await {
+                        let _ = writeln!(log.stamp(), "display: the panel did not take the command");
+                    }
+                    screen.drawn_for = None;
+                    screen.active_at = Instant::now();
+                } else if answered {
+                    screen.active_at = Instant::now();
+                }
+            }
         }
         // A transfer over Bluetooth is shown as long as it lasts, with
         // the display lit, whatever was on it; afterwards the face.
@@ -3053,6 +3129,7 @@ async fn main_loop(
         let activity = server.step(&mut link, if quiet { QUIET_WAIT } else { BUSY_WAIT }, &mut log).await;
         server.pairing.poll(&mut link, &mut log).await;
         server.search.poll(&mut link, &mut log).await;
+        server.calls.poll(&mut link, &mut log).await;
         server.tone.poll(&mut log);
         if let Some(files) = log.partition() {
             let step = shared::settings().volume.min(3) as usize;

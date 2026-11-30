@@ -178,6 +178,7 @@ pub struct Server {
     /// Pairing a new device: it gets the chip's packets that are its own.
     pub pairing: crate::services::pairing::Pairing,
     pub search: crate::services::search::Search,
+    pub calls: crate::services::calls::Calls,
     pub tone: crate::services::tone::Tone,
     pub music: crate::services::music::Music,
 }
@@ -204,6 +205,7 @@ impl Server {
             connected: false,
             pairing: crate::services::pairing::Pairing::new(),
             search: crate::services::search::Search::new(),
+            calls: crate::services::calls::Calls::new(),
             tone: crate::services::tone::Tone::new(),
             music_in: None,
             music: crate::services::music::Music::new(),
@@ -453,7 +455,7 @@ impl Server {
                 }
                 EVT_SPP_TX_COMPLETE => {} // one per answer we send; not worth a log line
                 _ => {
-                    if !self.pairing.event(opcode, packet.payload, log) && !self.search.event(opcode, packet.payload, log) {
+                    if !self.pairing.event(opcode, packet.payload, log) && !self.search.event(opcode, packet.payload, log) && !self.calls.event(opcode, packet.payload, log) {
                         cypress::log_packet(log, &packet);
                     }
                 }

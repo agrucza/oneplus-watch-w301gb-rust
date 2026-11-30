@@ -44,3 +44,5 @@ pub mod devices;
 pub mod search;
 #[path = "../../../src/app/music.rs"]
 pub mod music;
+#[path = "../../../src/app/call.rs"]
+pub mod call;
