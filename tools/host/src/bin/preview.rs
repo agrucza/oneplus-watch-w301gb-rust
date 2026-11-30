@@ -178,6 +178,15 @@ fn main() {
             alerts.add(Alert { kind: Kind::LowBattery, at: Some((17, 5)) });
             w301_host::app::alerts::draw(&mut frame, &whole, &alerts)
         }
+        Some("alerts-battery") => {
+            use w301_host::app::alerts::{Alert, Alerts, Fault, Kind};
+            let mut alerts = Alerts::new();
+            alerts.add(Alert { kind: Kind::ChargeFault(Fault::Charger), at: Some((9, 14)) });
+            alerts.add(Alert { kind: Kind::ChargeFault(Fault::BatteryCold), at: Some((9, 14)) });
+            alerts.add(Alert { kind: Kind::CriticalBattery, at: Some((16, 40)) });
+            alerts.add(Alert { kind: Kind::Empty, at: Some((17, 5)) });
+            w301_host::app::alerts::draw(&mut frame, &whole, &alerts)
+        }
         Some("faces") => panels::draw(&mut frame, &whole, Page::Faces),
         Some("cards") => panels::draw(&mut frame, &whole, Page::Cards),
         Some("status") => {
@@ -186,6 +195,8 @@ fn main() {
                 time: state.time,
                 uptime_s: 4_327,
                 battery: Some((62, 3_912.0, false)),
+                minutes_left: Some(4 * 24 * 60 + 7 * 60),
+                charge_fault: false,
                 temperatures: Some([26.8, 27.1, 30.2]),
                 barometer: Some((101_320.0, 118.0)),
                 heart_bpm: None,

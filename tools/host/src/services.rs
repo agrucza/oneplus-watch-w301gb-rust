@@ -18,3 +18,5 @@ pub mod inquiry;
 pub mod playlist;
 #[path = "../../../src/services/call.rs"]
 pub mod call;
+#[path = "../../../src/services/runtime.rs"]
+pub mod runtime;

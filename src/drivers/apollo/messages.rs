@@ -529,7 +529,18 @@ pub fn heart_monitor(mode: u8, report_s: u16) -> Encoder {
 /// STM32 off is the STM32's own step (`hal::power::shutdown`). On the
 /// charger the STM32 was restarted within 10 s of the message.
 pub fn power_off() -> Encoder {
-    Encoder::new().number(1, 3)
+    Encoder::new().number(1, POWER_OFF_BY_WEARER)
+}
+
+/// The system states of kind 102 that switch the watch off: 3 as the
+/// wearer asked for it, 4 because the battery is empty (the stock app
+/// at 0x0805C7CE, when the percent is 0 with no charger on).
+pub const POWER_OFF_BY_WEARER: u32 = 3;
+pub const POWER_OFF_EMPTY: u32 = 4;
+
+/// Switch the watch off because the battery is empty.
+pub fn power_off_empty() -> Encoder {
+    Encoder::new().number(1, POWER_OFF_EMPTY)
 }
 
 /// Motor command "stop" (stock: 0x08091D18): field 1 = 0, field 5 = 6.
@@ -605,6 +616,10 @@ impl<'a> Iterator for Fields<'a> {
 pub struct Readings {
     /// Percent, millivolts, USB power present.
     pub battery: Option<(u32, f32, bool)>,
+    /// What the Apollo finds wrong with charging, one bit a cause
+    /// (field 7 of the battery message; the bits are named in
+    /// `app::alerts::Fault`). 0 while nothing is.
+    pub charge_fault: u8,
     /// Three temperature sensors, degrees Celsius.
     pub temperatures: Option<[f32; 3]>,
     /// Pascal, metres.
@@ -715,6 +730,7 @@ impl Readings {
                 {
                     let usb = field(2).and_then(|v| v.as_u32()).unwrap_or(0) != 0;
                     self.battery = Some((percent, mv, usb));
+                    self.charge_fault = field(7).and_then(|v| v.as_u32()).unwrap_or(0) as u8;
                 }
             }
             TEMPERATURES => {

@@ -1261,9 +1261,10 @@ settings app): four steps of 6 dB, from the stock speaker test's value
 **Sounds for what happens (2026-11-26; built, not yet tried on the
 watch).** A switch "event sounds" in the settings app (line
 `event_sounds=`, off unless switched on): the charger put on plays
-`connect_charging.wav`, the battery at 15 % or less plays
-`low_battery.wav` (once, and again only after it was charged or back at
-20 %; it is also an alert in the list, with the vibration), the
+`connect_charging.wav`, the battery's two warnings play
+`low_battery.wav` (at 10 % or less and at 5 % or less, each once, and
+again only after it was charged or back at 15 %; each is also an alert
+in the list, with the vibration), the
 reminder to move plays `sms.wav` with its vibration. None of them in
 the quiet hours, and none while another sound plays.
 
@@ -1939,6 +1940,69 @@ the watch's microphone is heard is still not known. Not seen: REJECT, a call giv
 while it rings (0x0310), a caller who gives no number (whether 0x0329
 comes at all then is not known, and the ringing hangs on it), the
 ringing in the quiet hours, with headphones connected and over music.
+
+**How long the battery will last (2026-11-30; one figure measured on
+the watch).** The fuel gauge has a run time of its
+own, but it hangs on the Apollo, and the Apollo's battery message
+carries no more than voltage, percent, the charger flag and a
+charge-fault value: the stock app's handler logs exactly these four
+(`0x0806D05E`, text at `0x081E3298`), and a captured message holds the
+time, the percent and the millivolts and nothing else. Decided by the
+user: the watch works the time out itself from how fast the percent
+fell since the charger came off, and shows it on the status page.
+Built (`services::runtime`): the gauge counts whole percent, so the
+fall is taken from the first step down that was seen to the last, and
+there is no figure before the second step; the time since the last
+step counts for one step at most. The figure stands behind the voltage
+in the BAT row ("4D 7H", "14H", "<1H"; with the charger on, "USB" as
+before) and every step is a line in the log. The charger, a percent
+that rises without one, and a start of the firmware begin it afresh;
+the figure runs to the gauge's 0 %. Measured: worn from 18 %, the step
+to 16 % was seen 9 min after a start and the one to 15 % 74 min later;
+the log said "1 % fell in 74 min, so about 18 h 33 min are left" and
+the wearer read 18 H on the status page. That figure rests on a single
+percent; how well such figures hold has not been compared with the
+time the battery then lasted. Seen as well: the low-battery warning
+came at 15 %, and again 7 s after the next start of the firmware (an
+image was sent), since a start does not know that it was given.
+
+**An empty battery and charge faults (2026-11-30; read in both
+firmwares, built, not seen on the watch).** Read (notes outside the
+repository; the stock app's part and samples of the Apollo's checked
+in the disassembly): the battery message's field 7 is a charge-fault
+value the Apollo builds (its routine at 0x77820): 0x01 the side on the
+skin at 42 C or more twice in a row, 0x02 the battery at 50 to 55 C on
+the charger, 0x04 at 0 C or less, 0x08 at 55 C or more, 0x10 the skin
+side at 60 C or more, 0x20 a fault the charger chip reports for its
+input (register 9; the meaning from the chip's sheet), 0x40 the
+battery at 4.5 V or more on the charger. The stock app acts on 0x20
+and 0x40 only (`0x0805CC00`, `0x0805CFC4`), with a reminder, a
+vibration and a sound. The stock app warns of a low battery at 10 %
+and again under 6 % (`0x0805CE34`) and switches the watch off at the
+first reading of 0 % with a voltage and no charger (`0x0805CC3A`): a
+notice, then kind 102 with the value 4 where the wearer's switch-off
+sends 3. The Apollo reports 0 % only under 3.65 V (it raises 0 to 1
+above that, 0x4E634). In the Apollo both values end in the same
+switch-off routine (0x54164), with two differences: after 4 the pin
+that wakes it after 3 (pin 7; by that, the button) is not armed, so
+only the charger brings the watch back (pin 9), and then it starts
+only once the battery is above 0 % and at 3.74 V or more; without a
+charger it switches off again. Decided by the user: the watch switches
+off at 0 % as the stock app does, with a notice and a vibration first;
+every one of the seven faults is an alert that names its cause, with
+the alerts' vibration, once until it clears, silent in the quiet
+hours, and a mark on the status page while it lasts. Built: the
+notice is an alert BATTERY EMPTY / SWITCHING OFF that comes up at
+once with one vibration of 0.4 s (in the quiet hours too); 5 s later
+the Apollo gets the value 4 and the STM32 follows as after the
+wearer's switch-off; the charger put on within those 5 s calls it
+off. The faults are alerts CHARGE FAULT with the cause; the BAT row
+of the status page says FAULT in red in place of the run time or USB.
+Decided by the user after the first run: the low-battery warning
+moves from 15 % to the stock app's two, LOW BATTERY at 10 % or less
+and BATTERY CRITICAL at 5 % or less, each once until the charger was
+on or the percent is back at 15 (built and tested on the PC, not seen
+on the watch).
 
 **For later: a full volume (noted 2026-11-29, put off by the user).**
 The filesystem crate in use, embedded-sdmmc 0.10.0, can allocate

@@ -30,6 +30,11 @@ pub struct Status<'a> {
     pub uptime_s: u64,
     /// Percent, millivolts, USB power present.
     pub battery: Option<(u32, f32, bool)>,
+    /// The minutes the battery will last, where there is a figure
+    /// (`services::runtime`).
+    pub minutes_left: Option<u32>,
+    /// The Apollo finds something wrong with charging.
+    pub charge_fault: bool,
     /// Three temperature sensors, degrees Celsius.
     pub temperatures: Option<[f32; 3]>,
     /// Pascal, metres.
@@ -183,13 +188,23 @@ pub fn compose(s: &Status<'_>) -> [Line; LINES] {
     let mut battery = Writer::new();
     match s.battery {
         Some((percent, mv, usb)) => {
-            let _ = write!(battery, "{}%  {:.2} V{}", percent, mv / 1000.0, if usb { "  USB" } else { "" });
+            let _ = write!(battery, "{}%  {:.2} V", percent, mv / 1000.0);
+            // With the charger on there is no run time to tell.
+            let _ = match (usb, s.minutes_left) {
+                _ if s.charge_fault => write!(battery, "  FAULT"),
+                (true, _) => write!(battery, "  USB"),
+                (false, Some(minutes)) if minutes >= 24 * 60 => write!(battery, "  {}D {}H", minutes / (24 * 60), minutes / 60 % 24),
+                (false, Some(minutes)) if minutes >= 60 => write!(battery, "  {}H", minutes / 60),
+                (false, Some(_)) => write!(battery, "  <1H"),
+                (false, None) => Ok(()),
+            };
         }
         None => {
             let _ = write!(battery, "--");
         }
     }
     let battery_color = match s.battery {
+        Some(_) if s.charge_fault => SIGNAL,
         Some((percent, _, _)) if percent < 20 => SIGNAL,
         Some(_) => GREEN,
         None => CHROME,

@@ -2083,6 +2083,104 @@ mod devices_page {
     }
 }
 
+/// `app::alerts`: the Apollo's charge-fault bits.
+#[cfg(test)]
+mod charge_fault {
+    use crate::app::alerts::Fault;
+
+    #[test]
+    fn each_bit_is_its_cause_and_the_top_bit_none() {
+        assert_eq!(Fault::of(0).count(), 0);
+        assert_eq!(Fault::of(0x80).count(), 0);
+        assert!(Fault::of(0x20).eq([Fault::Charger]));
+        assert!(Fault::of(0x48).eq([Fault::BatteryHot, Fault::Voltage]));
+        assert_eq!(Fault::of(0x7F).count(), 7);
+    }
+}
+
+/// `services::runtime`: how long the battery will last.
+#[cfg(test)]
+mod runtime {
+    use crate::services::runtime::{Estimate, Seen};
+
+    const HOUR: u32 = 3600;
+
+    #[test]
+    fn two_battery_warnings_each_once() {
+        use crate::services::runtime::{warning, Warning};
+        let mut told = None;
+        assert_eq!(warning(11, false, &mut told), None);
+        assert_eq!(warning(10, false, &mut told), Some(Warning::Low));
+        assert_eq!(warning(10, false, &mut told), None);
+        // A gauge that wavers does not warn again.
+        assert_eq!(warning(11, false, &mut told), None);
+        assert_eq!(warning(9, false, &mut told), None);
+        assert_eq!(warning(5, false, &mut told), Some(Warning::Critical));
+        assert_eq!(warning(3, false, &mut told), None);
+        assert_eq!(warning(8, false, &mut told), None);
+        // The charger makes both possible again.
+        assert_eq!(warning(8, true, &mut told), None);
+        assert_eq!(warning(8, false, &mut told), Some(Warning::Low));
+        // Found critical: that warning alone.
+        let mut told = None;
+        assert_eq!(warning(4, false, &mut told), Some(Warning::Critical));
+        assert_eq!(warning(15, false, &mut told), None);
+        assert_eq!(warning(10, false, &mut told), Some(Warning::Low));
+    }
+
+    #[test]
+    fn no_figure_before_the_second_step_down() {
+        let mut e = Estimate::new();
+        assert_eq!(e.update(0, 80, false), Seen::Same);
+        assert_eq!(e.update(600, 80, false), Seen::Same);
+        // The first step may come at any moment after the first reading.
+        assert_eq!(e.update(700, 79, false), Seen::Step);
+        assert_eq!(e.minutes_left(700), None);
+        assert_eq!(e.update(700 + 2 * HOUR, 78, false), Seen::Step);
+        // 1 % in 2 h: 78 % last 156 h.
+        assert_eq!(e.fall(), Some((1, 2 * HOUR)));
+        assert_eq!(e.minutes_left(700 + 2 * HOUR), Some(156 * 60));
+    }
+
+    #[test]
+    fn the_time_since_the_last_step_counts_for_one_step_at_most() {
+        let mut e = Estimate::new();
+        e.update(0, 50, false);
+        e.update(100, 49, false);
+        e.update(100 + HOUR, 48, false);
+        assert_eq!(e.minutes_left(100 + HOUR), Some(48 * 60));
+        assert_eq!(e.minutes_left(100 + HOUR + 1800), Some(48 * 60 - 30));
+        // A step that is late takes off no more than one step's time.
+        assert_eq!(e.minutes_left(100 + 20 * HOUR), Some(47 * 60));
+    }
+
+    #[test]
+    fn the_charger_and_a_rising_percent_begin_it_afresh() {
+        let mut e = Estimate::new();
+        e.update(0, 50, false);
+        e.update(100, 49, false);
+        e.update(100 + HOUR, 48, false);
+        assert_eq!(e.update(200 + HOUR, 48, true), Seen::Afresh);
+        assert_eq!(e.minutes_left(200 + HOUR), None);
+        assert_eq!(e.update(300 + HOUR, 49, true), Seen::Same);
+        // Off the charger: the first reading is no step.
+        assert_eq!(e.update(2 * HOUR, 60, false), Seen::Same);
+        assert_eq!(e.update(3 * HOUR, 59, false), Seen::Step);
+        assert_eq!(e.update(4 * HOUR, 60, false), Seen::Afresh);
+        assert_eq!(e.fall(), None);
+    }
+
+    #[test]
+    fn steps_of_more_than_one_percent_count_in_full() {
+        let mut e = Estimate::new();
+        e.update(0, 40, false);
+        e.update(0, 39, false);
+        e.update(HOUR, 35, false);
+        assert_eq!(e.fall(), Some((4, HOUR)));
+        assert_eq!(e.minutes_left(HOUR), Some(35 * 60 / 4));
+    }
+}
+
 /// `services::call`: a phone call as the Bluetooth chip reports it.
 #[cfg(test)]
 mod call {

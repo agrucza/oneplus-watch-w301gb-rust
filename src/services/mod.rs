@@ -3,6 +3,7 @@
 pub mod bluetooth;
 pub mod brightness;
 pub mod call;
+pub mod runtime;
 pub mod calls;
 pub mod canvas;
 pub mod clock;

@@ -549,9 +549,6 @@ const GPS_RUNS: Duration = Duration::from_secs(15 * 60);
 /// or a button.
 const COMPASS_LIT: Duration = Duration::from_secs(300);
 
-/// The battery counts as low at this many percent.
-const LOW_BATTERY: u32 = 15;
-
 /// The settings file, beside the log.
 const SETTINGS_DIR: &str = "LOG";
 const SETTINGS_FILE: &str = "RUST.CFG";
@@ -2043,6 +2040,8 @@ impl Screen {
             }),
             uptime_s,
             battery: readings.and_then(|r| r.battery),
+            minutes_left: crate::services::runtime::minutes_left(),
+            charge_fault: readings.is_some_and(|r| r.charge_fault != 0),
             temperatures: readings.and_then(|r| r.temperatures),
             barometer: readings.and_then(|r| r.barometer),
             heart_bpm: readings.and_then(|r| r.heart_bpm),
@@ -2273,6 +2272,9 @@ impl Screen {
 /// off: time for the Apollo's acknowledgement (31 ms when measured) and
 /// for the log file.
 const POWER_OFF_MS: u64 = 500;
+/// How long the notice of an empty battery stands before the watch
+/// switches itself off.
+const EMPTY_OFF_AFTER: Duration = Duration::from_secs(5);
 
 const LIGHT_INTERVAL: Duration = Duration::from_millis(250);
 /// The sensor reads 0 until its first measurement is finished (measured:
@@ -2775,7 +2777,14 @@ async fn main_loop(
     // Whether the charger was on at the last look, and whether the low
     // battery has been told since it got low.
     let mut was_charging: Option<bool> = None;
-    let mut low_battery_told = false;
+    let mut battery_warned: Option<crate::services::runtime::Warning> = None;
+    // How fast the battery falls, for the time it will last.
+    let mut run_time = crate::services::runtime::Estimate::new();
+    // The charge faults the wearer has been told of, as the Apollo's
+    // bits, and when the watch switches itself off for an empty battery.
+    let mut faults_told = 0u8;
+    let mut empty_off_at: Option<Instant> = None;
+    let mut empty_told = false;
     let bindings = Bindings::new();
     let (mut hold, mut taps) = (Hold::new(), Taps::new());
     // When the STM32 switches itself off, after the Apollo was asked to.
@@ -3073,16 +3082,24 @@ async fn main_loop(
             let _ = log.flush();
         }
         let sounding = sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
-        if shared::take_power_off() {
+        let empty_off = empty_off_at.is_some_and(|at| Instant::now() >= at);
+        if empty_off {
+            empty_off_at = None;
+        }
+        if shared::take_power_off() || empty_off {
             let sent = match apollo.as_mut() {
                 Some(apollo) => {
                     let _ = log.flush();
-                    apollo.power_off(&mut log).await
+                    if empty_off {
+                        apollo.power_off_empty(&mut log).await
+                    } else {
+                        apollo.power_off(&mut log).await
+                    }
                 }
                 None => false,
             };
             if sent {
-                let _ = writeln!(log.stamp(), "power: the Apollo was asked to switch the watch off");
+                let _ = writeln!(log.stamp(), "power: the Apollo was asked to switch the watch off{}", if empty_off { ", the battery being empty" } else { "" });
                 // The Apollo acknowledges and then goes to sleep; the
                 // STM32 follows a moment later (below).
                 power_off_at = Some(now_ms + POWER_OFF_MS);
@@ -3090,7 +3107,9 @@ async fn main_loop(
                 // Without the Apollo asleep nothing would start the watch
                 // again: stay on.
                 let _ = writeln!(log.stamp(), "power: the Apollo did not take the message; staying on");
-                shared::send(shared::Event::Act(Action::PowerMenu));
+                if !empty_off {
+                    shared::send(shared::Event::Act(Action::PowerMenu));
+                }
             }
             let _ = log.flush();
         }
@@ -3140,7 +3159,7 @@ async fn main_loop(
                 // The charger put on, and the battery getting low: once
                 // each time, with a sound; the low battery also as an
                 // alert, with the same regard for the quiet hours.
-                if let Some((percent, _, charging)) = apollo.readings.battery {
+                if let Some((percent, mv, charging)) = apollo.readings.battery {
                     if was_charging == Some(false) && charging {
                         event_sound = Some(sounds::CHARGING);
                     }
@@ -3150,16 +3169,64 @@ async fn main_loop(
                         shared::send(shared::Event::Wake(if charging { "the charger put on" } else { "the charger taken off" }));
                     }
                     was_charging = Some(charging);
-                    if charging || percent >= LOW_BATTERY + 5 {
-                        low_battery_told = false;
-                    } else if percent <= LOW_BATTERY && !low_battery_told {
-                        low_battery_told = true;
+                    // How long it will last, by its fall so far.
+                    let seconds = Instant::now().as_secs() as u32;
+                    let seen = run_time.update(seconds, percent, charging);
+                    let left = run_time.minutes_left(seconds);
+                    crate::services::runtime::publish(left);
+                    if seen != crate::services::runtime::Seen::Same {
+                        let line = log.stamp();
+                        let _ = match (seen, run_time.fall(), left) {
+                            (crate::services::runtime::Seen::Afresh, _, _) => writeln!(line, "battery: {} %{}; the run time is worked out afresh", percent, if charging { ", charger on" } else { ", risen" }),
+                            (_, Some((fallen, took)), Some(left)) => writeln!(line, "battery: {} %; {} % fell in {} min, so about {} h {} min are left", percent, fallen, took / 60, left / 60, left % 60),
+                            _ => writeln!(line, "battery: {} %, the first step down seen; a run time comes with the next", percent),
+                        };
+                    }
+                    // What the Apollo finds wrong with charging: each
+                    // cause is told once, and again if it comes back.
+                    let fault = apollo.readings.charge_fault;
+                    if fault != faults_told {
+                        let _ = writeln!(log.stamp(), "charge fault: the Apollo's value is {:#04x}, it was {:#04x}", fault, faults_told);
+                        let now = clock::now();
+                        let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
+                        let mut any = false;
+                        for cause in alerts::Fault::of(fault & !faults_told) {
+                            any = true;
+                            let alert = alerts::Alert { kind: alerts::Kind::ChargeFault(cause), at: now.map(|t| (t.hour, t.minute)) };
+                            shared::send(shared::Event::Alert(alert, !quiet));
+                        }
+                        if any && !quiet {
+                            apollo.vibrate(200, 150, 2, &mut log).await;
+                        }
+                        faults_told = fault;
+                    }
+                    // Empty, as the stock app takes it (0x0805CC3A): 0 %
+                    // with a voltage and no charger. The wearer is told,
+                    // and the watch switches itself off a moment later;
+                    // the charger put on in that moment calls it off.
+                    if percent == 0 && mv > 0.0 && !charging {
+                        if !empty_told {
+                            empty_told = true;
+                            let _ = writeln!(log.stamp(), "battery: empty (0 %, {:.0} mV, no charger); switching off in {} s", mv, EMPTY_OFF_AFTER.as_secs());
+                            apollo.vibrate(400, 0, 1, &mut log).await;
+                            let alert = alerts::Alert { kind: alerts::Kind::Empty, at: clock::now().map(|t| (t.hour, t.minute)) };
+                            shared::send(shared::Event::Alert(alert, true));
+                            empty_off_at = Some(Instant::now() + EMPTY_OFF_AFTER);
+                        }
+                    } else if empty_told {
+                        empty_told = false;
+                        empty_off_at = None;
+                        let _ = writeln!(log.stamp(), "battery: no longer empty ({} %{}); not switching off", percent, if charging { ", charger on" } else { "" });
+                    }
+                    if let Some(warning) = crate::services::runtime::warning(percent, charging, &mut battery_warned) {
+                        let critical = warning == crate::services::runtime::Warning::Critical;
+                        let _ = writeln!(log.stamp(), "battery: {} %, the {} warning is given", percent, if critical { "critical" } else { "low" });
                         let now = clock::now();
                         let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
                         if !quiet {
                             apollo.vibrate(200, 150, 2, &mut log).await;
                         }
-                        let alert = alerts::Alert { kind: alerts::Kind::LowBattery, at: now.map(|t| (t.hour, t.minute)) };
+                        let alert = alerts::Alert { kind: if critical { alerts::Kind::CriticalBattery } else { alerts::Kind::LowBattery }, at: now.map(|t| (t.hour, t.minute)) };
                         shared::send(shared::Event::Alert(alert, !quiet));
                         event_sound = Some(sounds::LOW_BATTERY);
                     }
@@ -3177,6 +3244,7 @@ async fn main_loop(
             && buttons.settled()
             && !taps.waiting()
             && power_off_at.is_none()
+            && empty_off_at.is_none()
             && !sounding
             && !ringing
             // A sound that waits to be started is started by the next pass.

@@ -9,7 +9,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::theme::{self, BONE, CHROME, GREEN, SIZE, YELLOW};
+use super::theme::{self, BONE, CHROME, GREEN, SIGNAL, SIZE, YELLOW};
 use crate::services::font::Paint;
 use crate::services::font_data::{NW_LABEL, NW_MONO};
 
@@ -20,6 +20,51 @@ pub enum Kind {
     Move,
     /// The battery has got low.
     LowBattery,
+    /// It has got lower still: the second warning.
+    CriticalBattery,
+    /// The battery is empty and the watch switches itself off.
+    Empty,
+    /// The Apollo finds something wrong with charging.
+    ChargeFault(Fault),
+}
+
+/// What the Apollo can find wrong with charging: the bits of its
+/// charge-fault value, as its firmware sets them (its routine at
+/// 0x77820). The stock app acts on `Charger` and `Voltage` only.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    /// The side on the skin at 42 C or more, twice in a row.
+    SkinWarm,
+    /// The battery at 50 to 55 C on the charger.
+    BatteryWarm,
+    /// The battery at 0 C or less on the charger.
+    BatteryCold,
+    /// The battery at 55 C or more on the charger.
+    BatteryHot,
+    /// The side on the skin at 60 C or more.
+    SkinHot,
+    /// The charger chip reports a fault of its input.
+    Charger,
+    /// The battery at 4.5 V or more on the charger.
+    Voltage,
+}
+
+impl Fault {
+    /// Each fault with its bit.
+    pub const ALL: [(u8, Fault); 7] = [
+        (0x01, Fault::SkinWarm),
+        (0x02, Fault::BatteryWarm),
+        (0x04, Fault::BatteryCold),
+        (0x08, Fault::BatteryHot),
+        (0x10, Fault::SkinHot),
+        (0x20, Fault::Charger),
+        (0x40, Fault::Voltage),
+    ];
+
+    /// The faults whose bits are set in `mask`.
+    pub fn of(mask: u8) -> impl Iterator<Item = Fault> {
+        Self::ALL.into_iter().filter(move |(bit, _)| mask & bit != 0).map(|(_, fault)| fault)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,6 +104,21 @@ fn look(kind: Kind) -> (Rgb565, &'static str, &'static str) {
     match kind {
         Kind::Move => (GREEN, "TIME TO MOVE", "SITTING FOR A WHILE"),
         Kind::LowBattery => (YELLOW, "LOW BATTERY", "CHARGE SOON"),
+        Kind::CriticalBattery => (SIGNAL, "BATTERY CRITICAL", "CHARGE NOW"),
+        Kind::Empty => (SIGNAL, "BATTERY EMPTY", "SWITCHING OFF"),
+        Kind::ChargeFault(fault) => (
+            SIGNAL,
+            "CHARGE FAULT",
+            match fault {
+                Fault::SkinWarm => "SKIN SIDE OVER 42 C",
+                Fault::BatteryWarm => "BATTERY OVER 50 C",
+                Fault::BatteryCold => "BATTERY AT FREEZING",
+                Fault::BatteryHot => "BATTERY OVER 55 C",
+                Fault::SkinHot => "SKIN SIDE OVER 60 C",
+                Fault::Charger => "CHARGER INPUT FAULT",
+                Fault::Voltage => "VOLTAGE OVER 4.5 V",
+            },
+        ),
     }
 }
 

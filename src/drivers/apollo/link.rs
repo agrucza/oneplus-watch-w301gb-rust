@@ -762,6 +762,12 @@ impl Apollo {
         self.send(messages::SYSTEM, messages::power_off().as_bytes(), log).await
     }
 
+    /// The same because the battery is empty
+    /// (`messages::power_off_empty`).
+    pub async fn power_off_empty(&mut self, log: &mut Log) -> bool {
+        self.send(messages::SYSTEM, messages::power_off_empty().as_bytes(), log).await
+    }
+
     /// Stop a vibration that is still going.
     pub async fn stop_vibration(&mut self, log: &mut Log) -> bool {
         self.send(messages::MOTOR, messages::motor_stop().as_bytes(), log).await
