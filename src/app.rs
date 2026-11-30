@@ -703,6 +703,17 @@ const STOP_WHILE_DARK: bool = true;
 /// of running at full power in the dark, about a third of the day's
 /// drain. The stock app waits 6 or 24 ms (0x08096946 in B.70).
 const STOP_AFTER: Duration = Duration::from_secs(2);
+/// How long after a packet that asks nothing of the watch the link
+/// sleeps again, if the chip woke it and nothing else came: the stock
+/// app's longer time (0x08096946 in B.70). A connected phone sends such
+/// a packet every 3.5 s on average (`cypress::EVT_HID_DATA`), and with
+/// `STOP_AFTER` after each the watch was awake for about half of a
+/// dark hour.
+const NAP_AFTER: Duration = Duration::from_millis(24);
+/// How long a pass waits for the chip meanwhile.
+const NAP_WAIT: Duration = Duration::from_millis(30);
+/// How often at most the log says how these short wakes went.
+const NAP_REPORT: Duration = Duration::from_secs(60);
 /// How long the main loop waits between passes while the processor may
 /// stop; a button or the Apollo ends the wait at once.
 const STOP_WAIT: Duration = Duration::from_secs(5);
@@ -2780,6 +2791,17 @@ async fn main_loop(
     let mut link_sleeps = 0u32;
     let mut asleep_since = Instant::now();
     let mut chip_called_at: Option<Instant> = None;
+    // The chip woke the link and nothing has come since but packets
+    // that ask nothing: when the last of them came, when the link woke,
+    // and the line about the waking, which is only written if more
+    // comes of it (seconds asleep, waits).
+    let mut nap = false;
+    let mut nap_packet_at: Option<Instant> = None;
+    let mut woke_at = Instant::now();
+    let mut wake_unsaid: Option<(u64, u32)> = None;
+    // Those short wakes since the log last said so: how many, the time
+    // asleep before them and awake for them, in ms.
+    let (mut naps, mut naps_asleep, mut naps_awake, mut naps_since) = (0u32, 0u64, 0u64, Instant::now());
     crate::hal::wake::start();
     loop {
         // The Apollo's handshake cannot wait long, so look after it on every
@@ -3173,24 +3195,45 @@ async fn main_loop(
             quiet_since.get_or_insert(Instant::now());
         } else {
             quiet_since = None;
+            nap = false;
         }
-        if STOP_WHILE_DARK
+        let napped = nap && nap_packet_at.is_some_and(|at| at.elapsed() >= NAP_AFTER);
+        let sleep_now = STOP_WHILE_DARK
             && link.is_open()
             && !link.chip_wants_host()
-            && quiet_since.is_some_and(|since| since.elapsed() >= STOP_AFTER)
-        {
+            && quiet_since.is_some_and(|since| napped || since.elapsed() >= STOP_AFTER);
+        // A waking of which more came than packets that ask nothing is
+        // said in the log after all.
+        if !nap || (sleep_now && !napped) {
+            if let Some((asleep_ms, waits)) = wake_unsaid.take() {
+                let _ = writeln!(log.stamp(), "stop: Bluetooth link was woken {} ms ago after {} s asleep ({} waits in which the processor could stop): the chip called", woke_at.elapsed().as_millis(), asleep_ms / 1000, waits);
+            }
+        }
+        if sleep_now {
             link.close();
             let _ = crate::hal::wake::take_bluetooth_changed();
-            if link_sleeps < 5 {
-                crate::hal::stop::allow();
-                let _ = write!(log.stamp(), "stop: Bluetooth link asleep after {} s of quiet; with nothing to run the HAL would enter ", STOP_AFTER.as_secs());
-                crate::hal::stop::write_outlook(&mut log);
-                crate::hal::stop::forbid();
-                let _ = writeln!(log, "");
+            if napped {
+                // Back to sleep without a word and without saving the
+                // log; the sleeping loop below saves it now and then.
+                if let Some((asleep_ms, _)) = wake_unsaid.take() {
+                    naps += 1;
+                    naps_asleep += asleep_ms;
+                    naps_awake += woke_at.elapsed().as_millis();
+                }
+            } else {
+                if link_sleeps < 5 {
+                    crate::hal::stop::allow();
+                    let _ = write!(log.stamp(), "stop: Bluetooth link asleep after {} s of quiet; with nothing to run the HAL would enter ", STOP_AFTER.as_secs());
+                    crate::hal::stop::write_outlook(&mut log);
+                    crate::hal::stop::forbid();
+                    let _ = writeln!(log, "");
+                }
+                link_sleeps += 1;
+                let _ = log.flush();
+                last_save = Instant::now();
             }
-            link_sleeps += 1;
-            let _ = log.flush();
-            last_save = Instant::now();
+            nap = false;
+            nap_packet_at = None;
             stop_waits = 0;
             asleep_since = Instant::now();
         }
@@ -3199,14 +3242,37 @@ async fn main_loop(
             let chip_calls = link.chip_wants_host() || edge;
             if quiet_since.is_none() || chip_calls {
                 let opened = link.open();
-                let _ = writeln!(
-                    log.stamp(),
-                    "stop: Bluetooth link {} after {} s asleep ({} waits in which the processor could stop): {}",
-                    if opened { "awake" } else { "could NOT be woken" },
-                    asleep_since.elapsed().as_secs(),
-                    stop_waits,
-                    if chip_calls { "the chip called" } else { "the quiet ended" }
-                );
+                woke_at = Instant::now();
+                if naps > 0 && (naps_since.elapsed() >= NAP_REPORT || !(opened && chip_calls)) {
+                    let _ = writeln!(
+                        log.stamp(),
+                        "stop: in the last {} s the chip woke the link {} times for packets that ask nothing; asleep {} s before them, awake {} ms for them",
+                        naps_since.elapsed().as_secs(),
+                        naps,
+                        naps_asleep / 1000,
+                        naps_awake
+                    );
+                    (naps, naps_asleep, naps_awake) = (0, 0, 0);
+                }
+                if naps == 0 {
+                    naps_since = Instant::now();
+                }
+                if opened && chip_calls {
+                    // Said only if more comes of it than a packet that
+                    // asks nothing.
+                    nap = true;
+                    nap_packet_at = None;
+                    wake_unsaid = Some((asleep_since.elapsed().as_millis(), stop_waits));
+                } else {
+                    let _ = writeln!(
+                        log.stamp(),
+                        "stop: Bluetooth link {} after {} s asleep ({} waits in which the processor could stop): {}",
+                        if opened { "awake" } else { "could NOT be woken" },
+                        asleep_since.elapsed().as_secs(),
+                        stop_waits,
+                        if chip_calls { "the chip called" } else { "the quiet ended" }
+                    );
+                }
                 quiet_since = None;
                 chip_called_at = chip_calls.then(Instant::now);
             } else {
@@ -3229,7 +3295,12 @@ async fn main_loop(
             passes = 0;
             passes_since = Instant::now();
         }
-        let activity = server.step(&mut link, if quiet { QUIET_WAIT } else { BUSY_WAIT }, &mut log).await;
+        let activity = server.step(&mut link, if nap { NAP_WAIT } else if quiet { QUIET_WAIT } else { BUSY_WAIT }, &mut log).await;
+        match activity {
+            Activity::Nothing if nap => nap_packet_at = Some(Instant::now()),
+            Activity::Handled => nap = false,
+            _ => {}
+        }
         server.pairing.poll(&mut link, &mut log).await;
         server.search.poll(&mut link, &mut log).await;
         server.calls.poll(&mut link, &mut log).await;
@@ -3243,7 +3314,7 @@ async fn main_loop(
         // chip looked when it was lost once (2026-11-23, with the "ready"
         // line not yet driven by hand). Switched off and on, it works
         // again.
-        if activity == Activity::Handled {
+        if activity != Activity::Idle {
             chip_called_at = None;
         } else if chip_called_at.is_some_and(|at| at.elapsed() > Duration::from_secs(5)) {
             chip_called_at = None;

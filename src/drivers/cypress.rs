@@ -129,6 +129,12 @@ pub const EVT_BUTTON_PREVIOUS: u16 = 0x0707;
 pub const EVT_HEADPHONE_VOLUME: u16 = 0x070C;
 pub const CMD_HEADPHONE_VOLUME: u16 = 0x1113;
 pub const EVT_COMMAND_STATUS: u16 = 0x0001;
+/// Data on the connection the phone keeps to the watch as an input
+/// device (the stock app's camera remote, "BT_CAMERA", uses it to send
+/// key presses). Measured with a phone connected: 3 bytes, `02 01 00`,
+/// every 3.5 s on average. The stock app's handler for this group
+/// (0x08067C44 in B.70) takes only 0x0601 and 0x0604 and so ignores it.
+pub const EVT_HID_DATA: u16 = 0x0603;
 /// The chip has (re)started and is ready for commands.
 pub const EVT_DEVICE_STARTED: u16 = 0x0005;
 /// Answer to `CMD_READ_LOCAL_BDA`: 6 bytes, first byte of the address first.

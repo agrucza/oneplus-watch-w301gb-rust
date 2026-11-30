@@ -146,6 +146,9 @@ pub enum Activity {
     Idle,
     /// A packet from the Bluetooth chip was dealt with.
     Handled,
+    /// A packet arrived that asks nothing of the watch
+    /// (`cypress::EVT_HID_DATA`).
+    Nothing,
 }
 
 /// The update protocol's state between packets.
@@ -165,6 +168,10 @@ pub struct Server {
     /// Length of a complete, verified image.
     ready_image: Option<usize>,
     rx_errors_logged: u32,
+    /// The last packet that asked nothing, so that only a new kind of
+    /// it goes to the log, and how many came.
+    nothing_last: ([u8; 4], u8),
+    pub nothing_packets: u32,
     // Does the image file still hold the image we are running, and is the
     // bootloader booked to reinstall it after a reset?
     image_file_is_ours: bool,
@@ -197,6 +204,8 @@ impl Server {
             package: None,
             ready_image: None,
             rx_errors_logged: 0,
+            nothing_last: ([0; 4], 0xFF),
+            nothing_packets: 0,
             image_file_is_ours: true,
             staying: false,
             handshaken: false,
@@ -421,6 +430,19 @@ impl Server {
             return Activity::Handled;
         }
         let opcode = packet.opcode;
+        if opcode == cypress::EVT_HID_DATA {
+            let mut start = [0u8; 4];
+            let n = packet.payload.len().min(start.len());
+            start[..n].copy_from_slice(&packet.payload[..n]);
+            let this = (start, packet.payload.len().min(255) as u8);
+            if this != self.nothing_last {
+                self.nothing_last = this;
+                let _ = writeln!(log.stamp(), "cypress: packet 0x0603 (data for an input device, which asks nothing of the watch); further ones like it are only counted");
+                cypress::log_packet(log, &packet);
+            }
+            self.nothing_packets = self.nothing_packets.wrapping_add(1);
+            return Activity::Nothing;
+        }
         if opcode != EVT_SPP_RX_DATA || packet.payload.len() < 2 {
             match opcode {
                 EVT_SPP_CONNECTED => {
