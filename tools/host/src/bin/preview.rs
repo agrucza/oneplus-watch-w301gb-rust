@@ -2,7 +2,7 @@
 //! file (PPM), to look at a design without the watch.
 //!
 //!   cargo run --bin preview -- OUT.ppm [MILLISECONDS] [boxes]
-//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|launcher|launcher-chosen|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status
+//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status
 //!
 //! MILLISECONDS moves the animation; a third argument outlines every
 //! element's rectangle. Text is blended in software here, on black; on the
@@ -152,11 +152,21 @@ fn main() {
             let set = w301_host::app::settings::Settings { brightness: Some(2), quiet: true, ..w301_host::app::settings::Settings::START };
             w301_host::app::menu::draw(&mut frame, &whole, &set, w301_host::app::menu::longest())
         }
-        Some("launcher") => w301_host::app::launcher::draw(&mut frame, &whole, &w301_host::app::launcher::Launcher::new()),
-        Some("launcher-chosen") => {
-            let mut launcher = w301_host::app::launcher::Launcher::new();
-            let tile = launcher.tile_rect(2).unwrap().center();
-            launcher.tap(tile.x, tile.y);
+        Some(name @ ("launcher" | "launcher-shelf" | "launcher-moved" | "launcher-between" | "launcher-end")) => {
+            use w301_host::app::launcher::{Launcher, APPS, UNIT};
+            let shelf = if name == "launcher" { [None; 3] } else { [Some(APPS[3]), Some(APPS[2]), Some(APPS[7])] };
+            let mut launcher = Launcher::new(shelf);
+            let up = match name {
+                "launcher-moved" => 4 * UNIT,
+                "launcher-between" => 4 * UNIT + 30,
+                "launcher-end" => 20 * UNIT,
+                _ => 0,
+            };
+            if up > 0 {
+                launcher.touch(Some((227, 400)), 0);
+                launcher.touch(Some((227, 400 - 20)), 1);
+                launcher.touch(Some((227, 400 - up)), 2);
+            }
             w301_host::app::launcher::draw(&mut frame, &whole, &launcher)
         }
         Some("picker") => w301_host::app::picker::draw(&mut frame, &whole, &w301_host::app::picker::Picker::new("QUIET FROM", 22 * 60)),

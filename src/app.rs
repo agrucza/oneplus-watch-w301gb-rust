@@ -877,6 +877,10 @@ struct Screen {
     /// button then leads back to it.
     launcher: launcher::Launcher,
     from_launcher: bool,
+    /// The launcher's pictures since it was last told in the log: how
+    /// many, and the shortest and the longest time one took to draw, in
+    /// microseconds.
+    launcher_drawn: (u32, u32, u32),
     /// The sound the sounds page shows as playing.
     sound_shown: Option<usize>,
     /// What the GPS page shows, and since when the receiver is wanted.
@@ -973,8 +977,9 @@ impl Screen {
             last_button: "no button yet",
             last_touch: None,
             alerts: alerts::Alerts::new(),
-            launcher: launcher::Launcher::new(),
+            launcher: launcher::Launcher::new(shared::settings().recent),
             from_launcher: false,
+            launcher_drawn: (0, u32::MAX, 0),
             sound_shown: None,
             gps: gps::View { report: None, seconds: 0, stopped: false },
             gps_since: None,
@@ -995,7 +1000,7 @@ impl Screen {
             compass_at: Instant::now(),
             picker: None,
             picker_from: Page::Above,
-            scroll: menu::Scroll::new(),
+            scroll: menu::Scroll::new(menu::window(), menu::longest(), 0),
             page: Page::Face,
             on_screen: None,
             power_chosen: None,
@@ -1257,12 +1262,16 @@ impl Screen {
                         return;
                     }
                     match self.launcher.tap(x, y) {
-                        launcher::Outcome::Nothing => {}
-                        launcher::Outcome::Chosen => {
-                            self.t.damage[Page::Launcher.index()].add(face::whole());
-                            self.changed = true;
-                        }
-                        launcher::Outcome::Open(app) => {
+                        None => {}
+                        Some(app) => {
+                            let _ = writeln!(log.stamp(), "launcher: {:?} opened", app);
+                            if self.launcher.opened(app) {
+                                // The shelf changed: it is kept in the
+                                // settings file.
+                                self.settings.recent = self.launcher.recent();
+                                shared::change_settings(self.settings);
+                                self.t.damage[Page::Launcher.index()].add(face::whole());
+                            }
                             let page = match app {
                                 launcher::App::Settings => Page::Settings,
                                 launcher::App::Alerts => Page::Below,
@@ -1482,6 +1491,15 @@ impl Screen {
             self.t.damage[Page::Settings.index()].add(menu::moving_rect());
             self.changed = true;
         }
+        // The launcher's list follows the finger unless the finger is
+        // pulling the page away to the watch face.
+        if self.page == Page::Launcher {
+            let moved = if self.pull.is_some() { self.launcher.let_go() } else { self.launcher.touch(at, now_ms) };
+            if moved {
+                self.t.damage[Page::Launcher.index()].add(face::whole());
+                self.changed = true;
+            }
+        }
         if self.page != Page::Picker {
             return;
         }
@@ -1546,6 +1564,10 @@ impl Screen {
     /// Show `page` from the next picture on, without a move in between.
     fn go_to(&mut self, page: Page, log: &mut Log) {
         let _ = writeln!(log.stamp(), "display: {:?} -> {:?}", self.page, page);
+        let (pictures, least, most) = core::mem::replace(&mut self.launcher_drawn, (0, u32::MAX, 0));
+        if pictures > 0 {
+            let _ = writeln!(log.stamp(), "launcher: {} pictures of the list, each drawn in {} to {} us", pictures, least, most);
+        }
         // A row chosen on the power page does not outlast the page.
         if self.power_chosen.take().is_some() {
             self.t.damage[Page::Power.index()].add(face::whole());
@@ -1655,6 +1677,11 @@ impl Screen {
         // The settings list let go runs on by itself.
         if self.page == Page::Settings && self.scroll.tick(now.as_millis()) {
             self.t.damage[Page::Settings.index()].add(menu::moving_rect());
+            self.changed = true;
+        }
+        // So does the launcher's, and it comes to rest on a row.
+        if self.page == Page::Launcher && self.launcher.tick(now.as_millis()) {
+            self.t.damage[Page::Launcher.index()].add(face::whole());
             self.changed = true;
         }
         // A wheel let go runs out by itself.
@@ -1956,16 +1983,19 @@ impl Screen {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Launcher {
-            // Changes on a tap only.
             let changes = self.t.damage[page].take(back);
             if changes.is_empty() {
                 return None;
             }
             let mut canvas = self.panel.canvas(frame);
+            let began = Instant::now();
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
                 launcher::draw(&mut canvas, &area, &self.launcher);
             }
+            let took = began.elapsed().as_micros() as u32;
+            let (pictures, least, most) = self.launcher_drawn;
+            self.launcher_drawn = (pictures + 1, least.min(took), most.max(took));
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));
         }

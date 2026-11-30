@@ -234,8 +234,16 @@ const SPEED_MS: u64 = 90;
 const SLOWING: i64 = 4;
 const SLOWEST: i32 = 40;
 
-/// How far the list is moved up, and how the finger moves it.
+/// How far a list is moved up, and how the finger moves it. Used by
+/// this list and by the launcher's.
 pub struct Scroll {
+    /// Where a finger takes hold of the list.
+    window: Rectangle,
+    /// How far the list can be moved up at most.
+    longest: i32,
+    /// With a value other than 0, a list let go comes to rest on a
+    /// multiple of it.
+    rest: i32,
     /// Pixels the list is moved up, in thousandths (the running on needs
     /// the fraction).
     moved: i64,
@@ -254,8 +262,32 @@ struct Hold {
 }
 
 impl Scroll {
-    pub const fn new() -> Self {
-        Self { moved: 0, hold: None, run: None }
+    pub const fn new(window: Rectangle, longest: i32, rest: i32) -> Self {
+        Self { window, longest, rest, moved: 0, hold: None, run: None }
+    }
+
+    /// The list has got longer or shorter.
+    pub fn set_longest(&mut self, longest: i32) {
+        self.longest = longest;
+        self.moved = self.moved.clamp(0, longest as i64 * 1000);
+    }
+
+    /// Move the list by this much, held or not (rows came or went
+    /// above what is shown).
+    pub fn shift(&mut self, by: i32) {
+        self.moved = (self.moved + by as i64 * 1000).clamp(0, self.longest as i64 * 1000);
+        if let Some(hold) = self.hold.as_mut() {
+            hold.start_moved += by;
+        }
+    }
+
+    /// The finger turned out to be doing something else: the list goes
+    /// back to where it stood when the finger came down.
+    pub fn let_go(&mut self) -> bool {
+        match self.hold.take() {
+            Some(hold) => self.set(hold.start_moved),
+            None => false,
+        }
     }
 
     /// How far the list is moved up, in pixels.
@@ -265,7 +297,7 @@ impl Scroll {
 
     fn set(&mut self, moved: i32) -> bool {
         let before = self.moved();
-        self.moved = moved.clamp(0, longest()) as i64 * 1000;
+        self.moved = moved.clamp(0, self.longest) as i64 * 1000;
         self.moved() != before
     }
 
@@ -276,7 +308,7 @@ impl Scroll {
             (Some((x, y)), None) => {
                 // Catching a running list stops it.
                 self.run = None;
-                if window().contains(Point::new(x, y)) {
+                if self.window.contains(Point::new(x, y)) {
                     self.hold = Some(Hold { start_y: y, start_moved: self.moved(), furthest: 0, samples: [(now_ms, y); 4] });
                 }
                 false
@@ -313,17 +345,34 @@ impl Scroll {
     /// if it has moved and is to be drawn again.
     pub fn tick(&mut self, now_ms: u64) -> bool {
         let Some((speed, last)) = self.run else {
-            return false;
+            return self.come_to_rest();
         };
         let passed = now_ms.saturating_sub(last).min(100) as i64;
         if passed == 0 {
             return false;
         }
         let before = self.moved();
-        self.moved = (self.moved + speed as i64 * passed).clamp(0, longest() as i64 * 1000);
+        let longest = self.longest as i64 * 1000;
+        self.moved = (self.moved + speed as i64 * passed).clamp(0, longest);
         let slower = (speed as i64 * (1000 - SLOWING * passed).max(0) / 1000) as i32;
-        let at_an_end = self.moved == 0 || self.moved == longest() as i64 * 1000;
+        let at_an_end = self.moved == 0 || self.moved == longest;
         self.run = (slower.abs() >= SLOWEST && !at_an_end).then_some((slower, now_ms));
         self.moved() != before
+    }
+
+    /// A list that is neither held nor running goes the rest of the way
+    /// to the nearest place of rest, a quarter of what is left at a
+    /// time. True if it has moved.
+    fn come_to_rest(&mut self) -> bool {
+        if self.rest == 0 || self.hold.is_some() {
+            return false;
+        }
+        let moved = self.moved();
+        let off = (moved + self.rest / 2).rem_euclid(self.rest) - self.rest / 2;
+        if off == 0 {
+            return false;
+        }
+        let step = (off.abs() / 4).max(1) * off.signum();
+        self.set(moved - step)
     }
 }

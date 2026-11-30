@@ -55,6 +55,8 @@ pub struct Settings {
     /// Whether things that happen (the charger put on, the battery low,
     /// the reminder to move) are told by a sound.
     pub event_sounds: bool,
+    /// The apps opened last, for the launcher's shelf.
+    pub recent: super::launcher::Recent,
 }
 
 /// How many steps of loudness there are.
@@ -165,6 +167,7 @@ impl Settings {
         heart_monitor: HeartMonitor::Off,
         volume: 0,
         event_sounds: false,
+        recent: [None; super::launcher::SHELF],
     };
 
     /// Whether the quiet hours are on and minute `now` of the day lies
@@ -199,6 +202,14 @@ impl Settings {
                 ("raise_to_wake", "off") => settings.raise_to_wake = false,
                 ("event_sounds", "on") => settings.event_sounds = true,
                 ("event_sounds", "off") => settings.event_sounds = false,
+                ("last_used", names) => {
+                    // Names not known (any more) are left out.
+                    let mut recent = [None; super::launcher::SHELF];
+                    for (place, app) in recent.iter_mut().zip(names.split(',').filter_map(|name| super::launcher::App::named(name.trim()))) {
+                        *place = Some(app);
+                    }
+                    settings.recent = recent;
+                }
                 ("quiet", "on") => settings.quiet = true,
                 ("quiet", "off") => settings.quiet = false,
                 ("move_reminder", "on") => settings.move_reminder = true,
@@ -262,6 +273,11 @@ impl Settings {
         let _ = writeln!(into, "heart_monitor={}", self.heart_monitor.word());
         let _ = writeln!(into, "volume={}", self.volume + 1);
         let _ = writeln!(into, "event_sounds={}", on(self.event_sounds));
+        let _ = write!(into, "last_used=");
+        for (n, app) in self.recent.iter().flatten().enumerate() {
+            let _ = write!(into, "{}{}", if n > 0 { "," } else { "" }, app.name());
+        }
+        let _ = writeln!(into);
         into.1
     }
 

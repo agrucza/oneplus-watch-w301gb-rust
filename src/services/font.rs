@@ -99,6 +99,28 @@ pub trait Paint: DrawTarget<Color = Rgb565> {
         self.coverage(clip, x, y, art.width, art.height, art.coverage, color);
     }
 
+    /// Draw `text` smaller than the font is, with its top left corner
+    /// at (x, y), inside `clip` only: `scale` of 256 parts. The
+    /// characters are made smaller one by one as they are drawn.
+    fn text_scaled(&mut self, clip: &Rectangle, x: i32, y: i32, font: &Font, text: &str, color: Rgb565, scale: i32) {
+        let (width, height) = (font.width as usize, font.height as usize);
+        if scale >= 256 || width * height > SCALED_MAX {
+            return self.text(clip, x, y, font, text, color);
+        }
+        let mut small = [0u8; SCALED_MAX];
+        let (w, h) = scaled_size(width, height, scale);
+        // The place of the next character, in 256ths of a pixel.
+        let mut at = x * 256;
+        for character in text.bytes() {
+            let cell = Rectangle::new(Point::new(at / 256, y), Size::new(w as u32, h as u32));
+            if let (Some(coverage), false) = (font.glyph(character), character == b' ' || cell.intersection(clip).is_zero_sized()) {
+                scaled(coverage, width, height, scale, &mut small);
+                self.coverage(clip, at / 256, y, w as u16, h as u16, &small[..w * h], color);
+            }
+            at += font.advance(character) * scale;
+        }
+    }
+
     /// Draw `text` with its top left corner at (x, y), inside `clip` only.
     fn text(&mut self, clip: &Rectangle, x: i32, y: i32, font: &Font, text: &str, color: Rgb565) {
         let mut at = x;
@@ -110,6 +132,59 @@ pub trait Paint: DrawTarget<Color = Rgb565> {
             at += font.advance(character);
         }
     }
+}
+
+/// The most pixels a character to be drawn smaller may have: the cell
+/// of the title font.
+pub const SCALED_MAX: usize = 26 * 37;
+
+/// How large a bitmap of `width` x `height` comes out at `scale`
+/// (256 is its own size).
+pub fn scaled_size(width: usize, height: usize, scale: i32) -> (usize, usize) {
+    let part = |n: usize| ((n as i32 * scale + 255) / 256).max(1) as usize;
+    (part(width), part(height))
+}
+
+/// Make a coverage bitmap smaller: `scale` of 256 parts, at most 256
+/// and no less than about half, below which pixels of `from` begin to
+/// be passed over. Every pixel of the result is taken from the four
+/// pixels of `from` around its middle, each by how near it is. Returns
+/// the result's width and height; `into` has to hold them.
+///
+/// This runs for every character of every picture of a list that
+/// moves, so it keeps to 32-bit sums and one pass.
+pub fn scaled(from: &[u8], width: usize, height: usize, scale: i32, into: &mut [u8]) -> (usize, usize) {
+    let scale = scale.clamp(1, 256) as u32;
+    let (w, h) = scaled_size(width, height, scale as i32);
+    // In 256ths of a pixel of `from`: from one pixel of the result to
+    // the next, and where the middle of pixel `n` of the result lies,
+    // as the pixel of `from` before it and how far past that one.
+    let span = 65536 / scale;
+    let place = |n: usize, most: usize| {
+        let at = (n as u32 * span + span / 2).saturating_sub(128);
+        ((at / 256) as usize, at % 256, most)
+    };
+    // The same for every row: worked out once.
+    let mut columns = [(0usize, 0u32); 64];
+    let w = w.min(columns.len());
+    for (column, slot) in columns[..w].iter_mut().enumerate() {
+        let (x, part, _) = place(column, width);
+        *slot = (x.min(width - 1), if x + 1 < width { part } else { 0 });
+    }
+    for row in 0..h {
+        let (y, low, _) = place(row, height);
+        let y = y.min(height - 1);
+        let upper = &from[y * width..][..width];
+        let (lower, low) = if y + 1 < height { (&from[(y + 1) * width..][..width], low) } else { (upper, 0) };
+        let out = &mut into[row * w..][..w];
+        for (pixel, &(x, part)) in out.iter_mut().zip(&columns[..w]) {
+            let next = if part > 0 { x + 1 } else { x };
+            let top = upper[x] as u32 * (256 - part) + upper[next] as u32 * part;
+            let bottom = lower[x] as u32 * (256 - part) + lower[next] as u32 * part;
+            *pixel = ((top * (256 - low) + bottom * low + 32768) >> 16) as u8;
+        }
+    }
+    (w, h)
 }
 
 /// Put the part of a coverage bitmap that lies in `area` down by hand:

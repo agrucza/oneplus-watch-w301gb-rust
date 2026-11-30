@@ -568,6 +568,44 @@ any size (`Art`), both blended by the blitter like text.
   with a list that scrolls, and the design's vitals page. The launcher
   has a frame of its own; the picker now shares the frame of the two
   long-press pages.
+- Launcher as a list (2026-11-30; decided by the user; on the watch
+  the same day, four minutes in the log: all eight apps opened from the
+  list after 24 drags up and down, the shelf filled and pushed its
+  oldest out each time, an app opened twice kept its place, the
+  settings file was written at every change of the shelf, four swipes
+  between face and launcher with no starved frame. The log does not
+  time the list's own pictures, and the shelf read back after a
+  restart was not seen). The ring showed eight
+  apps and would have hidden the rest; the user chose a list, which
+  grows by a row for every app. The apps are rows in the order of the
+  alphabet. The row in the middle of the display is the largest (a
+  filled tile, the name in the title font, a band behind it); towards
+  the top and the bottom the rows get smaller and darker and move in
+  with the round edge, two of them in sight on each side. A row's tile, place
+  and name change size evenly as it moves: the name is the title font
+  made smaller as it is drawn (`font::scaled`; first built with three
+  fixed fonts, which the user found ugly on the watch; the scaled
+  names were first worked out with a mean over every pixel under each
+  new one, in 64-bit sums, and the user found the list less smooth
+  than before; now each pixel is taken from the four around its
+  middle, in one pass, and the log tells how long the list's pictures
+  take to draw. Measured with that version: the user found the
+  scrolling much better; 404 pictures of the list were each drawn in
+  9.6 to 14.6 ms, the whole page every time, which fits the panel's
+  16.7 ms a picture without much to spare. Where those milliseconds go
+  (clearing, tiles, names) is not measured). The shelf
+  was read back from the settings file after two restarts. The icons keep their size. The list follows the finger
+  with the settings list's scrolling (`menu::Scroll`, now shared), runs
+  on when let go, comes to rest with a row in the middle, stops at its
+  ends, and stands where it was left when the launcher is opened
+  again. A tap on any row in sight opens its app. A finger that pulls
+  the page away to the watch face puts the list back where it stood.
+  Above the first app stands a shelf with the apps opened last, up to
+  three, as tiles side by side; a tap on one opens it. An app on the
+  shelf keeps its place when opened again, only another app pushes the
+  oldest out, and it stays in its place in the alphabet as well. With
+  nothing opened yet there is no shelf. The shelf is kept in the
+  settings file (`last_used=`).
 - Settings app (`app::menu`; built 2026-11-24, not yet tried on the
   watch): what the launcher's "settings" opens. Every setting as a row
   of a list, with what it is set to; a tap switches it or takes the

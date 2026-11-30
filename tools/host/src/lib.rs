@@ -863,6 +863,10 @@ mod settings {
                         heart_monitor: HeartMonitor::ALL[switches as usize % 3],
                         volume: switches % 4,
                         event_sounds: switches & 8 != 0,
+                        recent: {
+                            use crate::app::launcher::APPS;
+                            [[None; 3], [Some(APPS[3]), None, None], [Some(APPS[7]), Some(APPS[0]), Some(APPS[5])]][switches as usize % 3]
+                        },
                     });
                 }
             }
@@ -1294,44 +1298,166 @@ mod apollo_messages {
 }
 
 #[cfg(test)]
-mod launcher {
-    use crate::app::launcher::{Launcher, Outcome, APPS};
-    use crate::app::theme::{C, SIZE};
+mod scaled_text {
+    use crate::services::font::{scaled, scaled_size, SCALED_MAX};
+    use crate::services::font_data::NW_TITLE;
 
     #[test]
-    fn a_tap_chooses_and_a_second_one_opens() {
-        let mut launcher = Launcher::new();
-        // The first app is chosen from the start: a tap on it opens it.
-        let first = launcher.tile_rect(0).unwrap().center();
-        assert_eq!(launcher.tap(first.x, first.y), Outcome::Open(APPS[0]));
-        for n in 1..APPS.len() {
-            let tile = launcher.tile_rect(n).unwrap().center();
-            assert_eq!(launcher.tap(tile.x, tile.y), Outcome::Chosen, "app {n}");
-            assert_eq!(launcher.tap(tile.x, tile.y), Outcome::Open(APPS[n]), "app {n}");
-            // The middle opens the chosen one too.
-            assert_eq!(launcher.tap(C, C), Outcome::Open(APPS[n]), "app {n}");
+    fn a_smaller_character_keeps_its_weight() {
+        let (width, height) = (NW_TITLE.width as usize, NW_TITLE.height as usize);
+        for character in b'A'..=b'Z' {
+            let glyph = NW_TITLE.glyph(character).unwrap();
+            let ink: u64 = glyph.iter().map(|&c| c as u64).sum();
+            let mut small = [0u8; SCALED_MAX];
+            // Its own size: the same bitmap.
+            assert_eq!(scaled(glyph, width, height, 256, &mut small), (width, height));
+            assert_eq!(&small[..width * height], glyph);
+            for scale in [250, 200, 176, 136, 120] {
+                let (w, h) = scaled(glyph, width, height, scale, &mut small);
+                assert_eq!((w, h), scaled_size(width, height, scale));
+                assert!(w <= width && h <= height);
+                // The ink shrinks with the area, give or take a quarter (thin
+                // strokes come out a little heavier).
+                let got: u64 = small[..w * h].iter().map(|&c| c as u64).sum();
+                let want = ink * scale as u64 * scale as u64 / 65536;
+                assert!(got <= want + want / 4 + 8 && got + want / 4 + (w * h) as u64 >= want, "{} at {scale}: {got} for {want}", character as char);
+            }
         }
-        // Between the tiles and the middle nothing happens.
-        assert_eq!(launcher.tap(C, C + 100), Outcome::Nothing);
+    }
+}
+
+#[cfg(test)]
+mod launcher {
+    use crate::app::launcher::{App, Launcher, APPS, UNIT};
+    use crate::app::theme::{C, SIZE};
+
+    /// Drag the list by `dy` (up is negative), slowly, let go and wait
+    /// until it has come to rest.
+    fn drag(launcher: &mut Launcher, dy: i32) {
+        launcher.touch(Some((C, C)), 0);
+        for i in 1..=10 {
+            launcher.touch(Some((C, C + dy * i / 10)), i as u64 * 100);
+        }
+        launcher.touch(None, 1001);
+        for i in 0..200 {
+            launcher.tick(1100 + i * 16);
+        }
+    }
+
+    fn mid_y(rect: embedded_graphics::primitives::Rectangle) -> i32 {
+        rect.top_left.y + rect.size.height as i32 / 2
+    }
+
+    fn middle(launcher: &Launcher) -> Option<App> {
+        launcher.tap(C + 60, C)
     }
 
     #[test]
-    fn the_tiles_stand_apart_and_on_the_glass() {
-        let launcher = Launcher::new();
-        let tiles: Vec<_> = (0..APPS.len()).map(|n| launcher.tile_rect(n).unwrap()).collect();
-        for (n, r) in tiles.iter().enumerate() {
-            let (x0, y0) = (r.top_left.x, r.top_left.y);
-            let (x1, y1) = (x0 + r.size.width as i32 - 1, y0 + r.size.height as i32 - 1);
-            for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
-                assert!((x - C).pow(2) + (y - C).pow(2) <= (SIZE / 2).pow(2), "tile {n}: {r:?}");
-            }
-            for other in &tiles[n + 1..] {
-                assert!(r.intersection(other).is_zero_sized(), "tiles overlap: {r:?} {other:?}");
+    fn the_apps_stand_by_name() {
+        let names: Vec<_> = APPS.iter().map(|app| app.name()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        for app in APPS {
+            assert_eq!(App::named(app.name()), Some(app));
+        }
+    }
+
+    #[test]
+    fn a_tap_on_a_row_opens_its_app() {
+        let launcher = Launcher::new([None; 3]);
+        // Nothing opened yet: no shelf, the first app is in the middle.
+        assert_eq!(middle(&launcher), Some(APPS[0]));
+        assert_eq!(launcher.shelf_rect(0), None);
+        // The rows in sight below it open theirs.
+        for app in [APPS[1], APPS[2]] {
+            let at = launcher.row_rect(app).unwrap().center();
+            assert_eq!(launcher.tap(at.x, at.y), Some(app));
+            assert_eq!(launcher.tap(at.x + 150, at.y), Some(app));
+        }
+        // Above the first row there is nothing.
+        assert_eq!(launcher.tap(C, C - 100), None);
+        assert_eq!(launcher.row_rect(APPS[5]), None);
+    }
+
+    #[test]
+    fn the_list_follows_the_finger_rests_on_a_row_and_stops_at_its_ends() {
+        let mut launcher = Launcher::new([None; 3]);
+        drag(&mut launcher, -2 * UNIT);
+        assert_eq!(middle(&launcher), Some(APPS[2]));
+        // Let go between two rows: it goes on to the nearer one.
+        drag(&mut launcher, -(UNIT + 20));
+        assert_eq!(middle(&launcher), Some(APPS[3]));
+        assert_eq!(mid_y(launcher.row_rect(APPS[3]).unwrap()), C);
+        drag(&mut launcher, 40);
+        assert_eq!(mid_y(launcher.row_rect(APPS[2]).unwrap()), C);
+        // The ends: the last app, and the first, in the middle.
+        for _ in 0..5 {
+            drag(&mut launcher, -200);
+        }
+        assert_eq!(middle(&launcher), Some(APPS[APPS.len() - 1]));
+        for _ in 0..5 {
+            drag(&mut launcher, 200);
+        }
+        assert_eq!(middle(&launcher), Some(APPS[0]));
+        // A finger that turns out to pull the page away: the list goes back.
+        launcher.touch(Some((C, C)), 0);
+        launcher.touch(Some((C + 40, C - 30)), 50);
+        assert!(launcher.let_go());
+        assert_eq!(middle(&launcher), Some(APPS[0]));
+    }
+
+    #[test]
+    fn the_shelf_holds_the_three_opened_last() {
+        let mut launcher = Launcher::new([None; 3]);
+        drag(&mut launcher, -3 * UNIT);
+        assert_eq!(middle(&launcher), Some(APPS[3]));
+        // The first app opened brings the shelf; the list stays put.
+        assert!(launcher.opened(APPS[3]));
+        assert_eq!(middle(&launcher), Some(APPS[3]));
+        assert_eq!(launcher.recent(), [Some(APPS[3]), None, None]);
+        // Opened again: nothing changes.
+        assert!(!launcher.opened(APPS[3]));
+        assert!(launcher.opened(APPS[0]));
+        assert!(launcher.opened(APPS[7]));
+        assert_eq!(launcher.recent(), [Some(APPS[7]), Some(APPS[0]), Some(APPS[3])]);
+        // One that stands there keeps its place; another pushes the oldest out.
+        assert!(!launcher.opened(APPS[0]));
+        assert_eq!(launcher.recent(), [Some(APPS[7]), Some(APPS[0]), Some(APPS[3])]);
+        assert!(launcher.opened(APPS[5]));
+        assert_eq!(launcher.recent(), [Some(APPS[5]), Some(APPS[7]), Some(APPS[0])]);
+        // The shelf is the row above the first app; its tiles open theirs.
+        for _ in 0..5 {
+            drag(&mut launcher, 200);
+        }
+        for (k, app) in [APPS[5], APPS[7], APPS[0]].into_iter().enumerate() {
+            let tile = launcher.shelf_rect(k).unwrap();
+            assert_eq!(mid_y(tile), C);
+            assert_eq!(launcher.tap(tile.center().x, C), Some(app));
+        }
+        // An app on the shelf still stands in the list.
+        let at = launcher.row_rect(APPS[0]).unwrap().center();
+        assert_eq!(launcher.tap(at.x, at.y), Some(APPS[0]));
+    }
+
+    #[test]
+    fn the_rows_keep_on_the_glass() {
+        let mut launcher = Launcher::new([Some(APPS[1]), Some(APPS[2]), Some(APPS[3])]);
+        for moved in 0..(APPS.len() as i32 * UNIT) {
+            launcher.touch(Some((C, C)), 0);
+            launcher.touch(Some((C, C - 20)), 1);
+            launcher.touch(Some((C, C - 20 - 1)), 2);
+            launcher.touch(None, 2000);
+            let _ = moved;
+            let rects = APPS.iter().filter_map(|&app| launcher.row_rect(app)).chain((0..3).filter_map(|k| launcher.shelf_rect(k)));
+            for r in rects {
+                let (x0, y0) = (r.top_left.x, r.top_left.y);
+                let (x1, y1) = (x0 + r.size.width as i32 - 1, y0 + r.size.height as i32 - 1);
+                for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                    assert!((x - C).pow(2) + (y - C).pow(2) <= (SIZE / 2).pow(2), "{r:?}");
+                }
             }
         }
-        // The first one stands at the top.
-        assert_eq!(tiles[0].center().x, C);
-        assert!(tiles[0].center().y < C);
     }
 }
 
@@ -1366,7 +1492,7 @@ mod menu {
 
     #[test]
     fn the_list_follows_the_finger_and_stops_at_its_ends() {
-        let mut scroll = Scroll::new();
+        let mut scroll = Scroll::new(window(), longest(), 0);
         // Slowly up by 40 pixels: the list is 40 further on.
         drag(&mut scroll, -40, 100);
         assert_eq!(scroll.moved(), 40);
@@ -1379,7 +1505,7 @@ mod menu {
 
     #[test]
     fn a_tap_does_not_nudge_the_list() {
-        let mut scroll = Scroll::new();
+        let mut scroll = Scroll::new(window(), longest(), 0);
         drag(&mut scroll, -40, 100);
         drag(&mut scroll, -8, 5);
         assert_eq!(scroll.moved(), 40);
@@ -1388,7 +1514,7 @@ mod menu {
 
     #[test]
     fn a_flick_runs_on_and_comes_to_rest() {
-        let mut scroll = Scroll::new();
+        let mut scroll = Scroll::new(window(), longest(), 0);
         // 30 pixels up in 50 ms.
         let lifted = drag(&mut scroll, -30, 5);
         let at_lift = scroll.moved();
