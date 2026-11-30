@@ -2132,6 +2132,25 @@ mod call {
         assert_eq!(call.stage, Stage::Active);
     }
 
+    /// As the watch logged it when the phone first handed a call over.
+    #[test]
+    fn the_sound_s_kind_and_volume() {
+        let mut call = Call::new();
+        assert_eq!((call.wide, call.level), (false, LEVEL_AT_START));
+        assert_eq!(call.event(EVT_WIDE_BAND, &[1]), Some(Seen::WideBand(1)));
+        assert!(call.wide);
+        assert_eq!(call.event(EVT_VOLUME, &[2, 0, 9, 0, 0]), Some(Seen::Volume(9)));
+        assert_eq!(call.level, 9);
+        assert_eq!(call.event(EVT_VOLUME, &[2, 0]), Some(Seen::Short));
+        assert_eq!(call.event(EVT_WIDE_BAND, &[0]), Some(Seen::WideBand(0)));
+        assert!(!call.wide);
+        // The volume step outlasts the call and the connection.
+        call.event(EVT_CONNECTED, &HANDLE);
+        call.event(EVT_ENDED, &[]);
+        assert_eq!(call.event(EVT_CLOSE, &HANDLE), Some(Seen::Closed));
+        assert_eq!((call.level, call.wide), (9, false));
+    }
+
     /// Not seen from a phone yet: by the stock firmware's code.
     #[test]
     fn a_call_that_comes_in() {
@@ -2178,8 +2197,14 @@ mod call {
         call.event(EVT_CONNECTED, &HANDLE);
         call.event(EVT_ACTIVE, &[]);
         call.event(EVT_SOUND_OPEN, &HANDLE);
-        assert_eq!(call.event(EVT_CLOSE, &[0, 0]), Some(Seen::Closed));
+        // As the watch logged it: a close with handle 0 comes when the
+        // PC's serial connection ends, and is not the phone's.
+        let before = call;
+        assert_eq!(call.event(EVT_CLOSE, &[0, 0]), Some(Seen::OtherClosed([0, 0])));
+        assert_eq!(call, before);
+        assert_eq!(call.event(EVT_CLOSE, &HANDLE), Some(Seen::Closed));
         assert_eq!(call, Call::new());
+        assert_eq!(call.event(EVT_CLOSE, &HANDLE), Some(Seen::OtherClosed(HANDLE)));
         // One that could not be opened leaves no handle.
         assert_eq!(call.event(EVT_OPEN, &[2, 0, 1, 2, 3, 4, 5, 6, 3]), Some(Seen::NotOpened(3)));
         assert_eq!(call.handle, None);
@@ -2206,7 +2231,7 @@ mod call_page {
 
     #[test]
     fn taps() {
-        let mut view = View { incoming: true, seconds: 0, number: [0; NUMBER_MAX], number_len: 0, sound_here: false };
+        let mut view = View { incoming: true, seconds: 0, number: [0; NUMBER_MAX], number_len: 0, sound: Sound::Phone };
         let (no, yes, end) = (confirm::no_rect().center(), confirm::yes_rect().center(), hang_up_rect().center());
         assert_eq!(tap_at(yes.x, yes.y, &view), Some(Tap::Accept));
         assert_eq!(tap_at(no.x, no.y, &view), Some(Tap::Reject));

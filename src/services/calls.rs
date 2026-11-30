@@ -5,8 +5,13 @@
 //! The phone opens the hands-free connection by itself when it
 //! connects (measured). Nothing is sent for a call but the wearer's
 //! answer (0x0322) or hang-up (0x0327), as in the stock firmware
-//! (0x080A96F6, 0x080A973C in B.70). The call's sound is not handled
-//! here yet: a phone that sends it to the watch is not heard.
+//! (0x080A96F6, 0x080A973C in B.70).
+//!
+//! The call's sound does not pass the processor. When the phone hands
+//! it to the watch, the main loop has the audio driver set codec and
+//! amplifier up for it (`voice`, `set_sound`); here the phone is told,
+//! as the stock firmware does at that moment (0x08065722, 0x08064F30):
+//! 0x032B, and the volume step (0x0320).
 //!
 //! Numbers stay out of the log.
 
@@ -31,6 +36,19 @@ pub struct Now {
     pub number: [u8; NUMBER_MAX],
     pub number_len: u8,
     pub sound_here: bool,
+    /// What became of that sound on the watch.
+    pub sound: Sound,
+}
+
+/// What the watch does with a call's sound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sound {
+    /// Codec and amplifier are not up (yet).
+    Off,
+    /// The call is heard on the watch.
+    On,
+    /// They could not be brought up.
+    Failed,
 }
 
 static STAGE: AtomicU8 = AtomicU8::new(0);
@@ -38,6 +56,7 @@ static SOUND_HERE: AtomicBool = AtomicBool::new(false);
 /// When the call came on, in seconds since the start.
 static SINCE: AtomicU32 = AtomicU32::new(0);
 static NUMBER: Mutex<CriticalSectionRawMutex, RefCell<([u8; NUMBER_MAX], u8)>> = Mutex::new(RefCell::new(([0; NUMBER_MAX], 0)));
+static SOUND: AtomicU8 = AtomicU8::new(0);
 /// What the wearer asked for on the call's page.
 static ANSWER: AtomicBool = AtomicBool::new(false);
 static HANG_UP: AtomicBool = AtomicBool::new(false);
@@ -53,7 +72,19 @@ pub fn now() -> Option<Now> {
     };
     let (number, number_len) = NUMBER.lock(|number| *number.borrow());
     let seconds = if stage == Stage::Active { (Instant::now().as_secs() as u32).saturating_sub(SINCE.load(Ordering::Relaxed)) } else { 0 };
-    Some(Now { stage, seconds, number, number_len, sound_here: SOUND_HERE.load(Ordering::Relaxed) })
+    let sound = match SOUND.load(Ordering::Relaxed) {
+        1 => Sound::On,
+        2 => Sound::Failed,
+        _ => Sound::Off,
+    };
+    Some(Now { stage, seconds, number, number_len, sound_here: SOUND_HERE.load(Ordering::Relaxed), sound })
+}
+
+/// Say what became of the call's sound on the watch (the main loop).
+pub fn set_sound(sound: Sound) {
+    if SOUND.swap(sound as u8, Ordering::Relaxed) != sound as u8 {
+        crate::hal::wake::nudge();
+    }
 }
 
 /// Answer the call that comes in (the display task).
@@ -75,11 +106,19 @@ pub fn chip_set_up() {
 
 pub struct Calls {
     call: Call,
+    /// The phone is still to be told that the sound has come here.
+    tell: bool,
 }
 
 impl Calls {
     pub const fn new() -> Self {
-        Self { call: Call::new() }
+        Self { call: Call::new(), tell: false }
+    }
+
+    /// The sound the phone sends to the watch, if it does: whether it
+    /// is at 16 kHz, and the volume step.
+    pub fn voice(&self) -> Option<(bool, u8)> {
+        self.call.sound_here.then_some((self.call.wide, self.call.level))
     }
 
     /// Hand what changed to the display task.
@@ -107,7 +146,9 @@ impl Calls {
             Seen::Connection(handle) => writeln!(line, "calls: the phone's hands-free connection, handle {:02x} {:02x} (packet {:#06x})", handle[0], handle[1], opcode),
             Seen::NotOpened(status) => writeln!(line, "calls: the hands-free connection was not opened, status {}", status),
             Seen::Closed => writeln!(line, "calls: the hands-free connection is closed"),
-            Seen::SoundOpen => writeln!(line, "calls: the phone sends the call's sound to the watch, which cannot play it yet"),
+            Seen::OtherClosed(handle) => writeln!(line, "calls: a close for handle {:02x} {:02x}, which is not the phone's connection; nothing changes", handle[0], handle[1]),
+            Seen::SoundOpen => writeln!(line, "calls: the phone sends the call's sound to the watch"),
+            Seen::Volume(level) => writeln!(line, "calls: the phone sets the call's volume step to {}", level),
             Seen::SoundClosed => writeln!(line, "calls: the phone no longer sends the call's sound to the watch"),
             Seen::WideBand(wide) => writeln!(line, "calls: sound would be {}", if wide == 1 { "wide-band (16 kHz)" } else { "narrow-band (8 kHz)" }),
             Seen::Dialled => writeln!(line, "calls: packet 0x0318 (seen when a call is dialled on the phone)"),
@@ -119,6 +160,9 @@ impl Calls {
             Seen::Indicator(indicator, value) => writeln!(line, "calls: the phone's indicator {} is {}", indicator, value),
             Seen::Short => writeln!(line, "calls: packet {:#06x} of {} bytes, too short", opcode, payload.len()),
         };
+        if self.call.sound_here && !before.sound_here {
+            self.tell = true;
+        }
         self.publish(&before);
         true
     }
@@ -128,7 +172,15 @@ impl Calls {
         if CHIP_FRESH.swap(false, Ordering::Relaxed) {
             let before = self.call;
             self.call = Call::new();
+            self.tell = false;
             self.publish(&before);
+        }
+        if self.tell && link.is_open() {
+            self.tell = false;
+            if let (Some(handle), true) = (self.call.handle, self.call.sound_here) {
+                let sent = link.send(call::CMD_SOUND_HERE, &[handle[0], handle[1], 1, 0]).await && link.send(call::CMD_VOLUME, &[handle[0], handle[1], self.call.level, 0]).await;
+                let _ = writeln!(log.stamp(), "calls: the phone is told that the sound is here, and volume step {}: {}", self.call.level, if sent { "sent" } else { "NOT sent" });
+            }
         }
         let answer = ANSWER.swap(false, Ordering::Relaxed);
         let hang_up = HANG_UP.swap(false, Ordering::Relaxed);

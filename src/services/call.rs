@@ -14,7 +14,10 @@
 /// The hands-free connection to a phone is being opened: its handle
 /// (u16), the phone's address, a status.
 pub const EVT_OPEN: u16 = 0x0301;
-/// It is closed.
+/// A hands-free connection is closed: its handle (u16). Measured: one
+/// with handle 0 comes whenever the PC's serial connection ends, while
+/// the phone's connection (handle 2) stays up; the stock firmware acts
+/// only on its own handle too (0x0806582A).
 pub const EVT_CLOSE: u16 = 0x0302;
 /// It is up: its handle (u16) first.
 pub const EVT_CONNECTED: u16 = 0x0303;
@@ -36,6 +39,9 @@ pub const EVT_DIALLED: u16 = 0x0318;
 pub const EVT_WAITING: u16 = 0x0326;
 /// The number of the caller. Not to be logged.
 pub const EVT_NUMBER: u16 = 0x0329;
+/// The phone sets the call's volume: handle (u16), the step (u16),
+/// 0 to 15.
+pub const EVT_VOLUME: u16 = 0x0324;
 /// One of the phone's indicators changed: handle (u16), a number (u16),
 /// then text "i,v" with one digit each.
 pub const EVT_INDICATOR: u16 = 0x032A;
@@ -44,6 +50,17 @@ pub const EVT_INDICATOR: u16 = 0x032A;
 pub const CMD_ANSWER: u16 = 0x0322;
 /// End the call, or turn down the one that comes in: the same.
 pub const CMD_HANG_UP: u16 = 0x0327;
+
+/// Tell the phone the call's volume step: handle (u16), step (u16).
+pub const CMD_VOLUME: u16 = 0x0320;
+/// Sent by the stock firmware when the call's sound comes to the
+/// watch: handle (u16), 1 (u16).
+pub const CMD_SOUND_HERE: u16 = 0x032B;
+
+/// The volume step a call's sound starts with on the watch until the
+/// phone names one: what the phone named when it first handed a call
+/// over (measured).
+pub const LEVEL_AT_START: u8 = 7;
 
 /// The longest number kept; the stock firmware dials none longer.
 pub const NUMBER_MAX: usize = 20;
@@ -67,9 +84,13 @@ pub enum Seen {
     /// The connection could not be opened: the status.
     NotOpened(u8),
     Closed,
+    /// A close for another handle than the phone's connection.
+    OtherClosed([u8; 2]),
     SoundOpen,
     SoundClosed,
     WideBand(u8),
+    /// The phone set the call's volume step.
+    Volume(u8),
     NoCall,
     Active,
     Ended,
@@ -93,6 +114,10 @@ pub struct Call {
     pub number_len: u8,
     /// The phone sends the call's sound to the watch.
     pub sound_here: bool,
+    /// That sound is at 16 kHz, not 8.
+    pub wide: bool,
+    /// The call's volume step, 0 to 15.
+    pub level: u8,
     /// The hands-free connection's handle, while there is one.
     pub handle: Option<[u8; 2]>,
 }
@@ -115,7 +140,7 @@ pub fn number_in(text: &[u8]) -> ([u8; NUMBER_MAX], u8) {
 
 impl Call {
     pub const fn new() -> Self {
-        Self { stage: Stage::None, number: [0; NUMBER_MAX], number_len: 0, sound_here: false, handle: None }
+        Self { stage: Stage::None, number: [0; NUMBER_MAX], number_len: 0, sound_here: false, wide: false, level: LEVEL_AT_START, handle: None }
     }
 
     fn no_call(&mut self) {
@@ -143,9 +168,15 @@ impl Call {
                 }
                 _ => Seen::Short,
             },
+            EVT_CLOSE if payload.get(..2) != self.handle.as_ref().map(|handle| &handle[..]) => match payload {
+                [low, high, ..] => Seen::OtherClosed([*low, *high]),
+                _ => Seen::Short,
+            },
             EVT_CLOSE => {
+                // The volume step outlasts the connection.
                 self.handle = None;
                 self.sound_here = false;
+                self.wide = false;
                 self.no_call();
                 Seen::Closed
             }
@@ -157,7 +188,18 @@ impl Call {
                 self.sound_here = false;
                 Seen::SoundClosed
             }
-            EVT_WIDE_BAND => Seen::WideBand(payload.first().copied().unwrap_or(0)),
+            EVT_WIDE_BAND => {
+                let wide = payload.first().copied().unwrap_or(0);
+                self.wide = wide == 1;
+                Seen::WideBand(wide)
+            }
+            EVT_VOLUME => match payload {
+                [_, _, level, ..] => {
+                    self.level = *level & 15;
+                    Seen::Volume(self.level)
+                }
+                _ => Seen::Short,
+            },
             EVT_DIALLED => Seen::Dialled,
             EVT_ACTIVE => {
                 self.stage = Stage::Active;

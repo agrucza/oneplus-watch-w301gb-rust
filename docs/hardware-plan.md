@@ -1822,6 +1822,75 @@ codec's voice set-up is the next stage. Seen once and not handled:
 0x0317, 1.8 s into a call. Not seen: leaving the page with the upper
 button, a call that comes in.
 
+**Phone calls, second stage: the call's sound on the watch
+(2026-11-30; the set-up measured by the log, the microphone not
+judged).** Read in the stock
+firmware and checked there: when the phone hands the sound over
+(0x0304) it brings the codec up in a voice mode (`0x080A9C22`,
+`0x080BDCB2`) from three files on the image volume: settings
+(`packetA/codec/adsp_for_voice_config_16k.bin`, or the one without
+`_16k` when 0x0308 did not say 1; the same format as the playback
+file), a program for the codec's signal processor
+(`adsp_for_voice_algo.bin`, 76 KB: a length, then blocks of address,
+byte count and bytes, each written in one transfer, `0x080BDAC8` and
+`0x080BD96E`), and that program's parameters
+(`adsp_for_voice_parm.bin`, settings format again). By those settings
+the codec's third port is the Bluetooth chip, which gives the clock;
+what comes in there goes to the first port and so to the amplifier,
+and the microphone goes through the signal processor, which takes the
+speaker's echo out, back to the third port. The amplifier is started
+as for playback, with the same register table and at 48 kHz (the
+codec's settings for its first port are the same in both files), but
+with a settings block of its own, 13 of 62 words different
+(`0x080D8E9E`). The call's volume is codec register 0x701, 0x40 plus 4
+a step for the phone's 16 steps (table `0x081EAEBC`); the phone names
+the step with 0x0324. At the hand-over the stock firmware sends the
+phone 0x032B with 1 and the volume step with 0x0320, and nothing else.
+
+Built the same way: `drivers::audio` has `voice` beside `start` (the
+settings and program files are now read in pieces of 512 bytes, so
+none of them needs a buffer of its size), the main loop brings it up
+when the phone hands the sound over and takes it down when the phone
+takes it back or the call is over, cutting a watch sound that plays,
+and `services::calls` sends the two commands. The amplifier's voice
+settings are a file on the log volume like its other two,
+`3:log/AW8896CV.BIN`, cut from the user's own copy of the stock app
+outside the repository. The volume step is the phone's last one, and
+7 until the phone has named one (it named 7 the first time). The page
+says SOUND COMES TO THE WATCH, SOUND ON THE WATCH, or that the watch
+could not play it. Not built: a volume control on the watch, muting
+the microphone.
+
+Measured on the watch, one call to a mailbox: the phone handed the
+sound over 10.6 s into the call; 285 ms later codec and amplifier
+were up (the program's 76,176 bytes in 37 blocks within 154 ms, the
+codec's clock status 0x0100, volume register 0x005C for step 7, the
+amplifier up with status 0x1311 as for playback); the phone answered
+the two commands with 0x0320. The phone's volume buttons named steps
+between 8 and 15, 16 times, and each was set within a millisecond.
+When the phone took the sound back, amplifier and codec were off 2 ms
+later. A watch sound played from the SOUNDS page afterwards as before
+(14 s, the port never dry). Stack 17,920 of 65,536 bytes. Not judged:
+how the other side hears the microphone (a mailbox does not say).
+
+A second call, after a log pull, failed, by a mistake in
+`services::call`: whenever the PC's serial connection ends the chip
+sends 0x0302 with handle 0, and that was taken for the phone's
+hands-free connection (handle 2) closing, which it is not; the stock
+firmware acts only on its own handle (`0x0806582A`), and so does the
+firmware now. What followed from it in that call: HANG UP sent
+nothing for want of a handle, and the note that the sound is at
+16 kHz was dropped (the chip says it at the connection and does not
+repeat it for every call), so the 8 kHz settings were loaded; with
+those the amplifier's PLL did not lock (status 0x0000), three times,
+and codec and amplifier were taken down again each time. That the
+wrong settings are why the PLL did not lock is inferred, not
+measured. With the correction, measured: after two contacts by the PC
+with the phone connected (each close with handle 0 left alone), two
+calls in a row brought the sound up at 16 kHz, three times in all
+(287 to 294 ms each, amplifier status 0x1311), and HANG UP ended both
+calls within 0.9 s.
+
 **For later: a full volume (noted 2026-11-29, put off by the user).**
 The filesystem crate in use, embedded-sdmmc 0.10.0, can allocate
 clusters past the end of a nearly full volume and so overwrite what

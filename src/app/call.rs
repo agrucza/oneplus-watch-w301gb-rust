@@ -23,8 +23,19 @@ pub struct View {
     /// The caller's number, where the phone gave one.
     pub number: [u8; NUMBER_MAX],
     pub number_len: u8,
-    /// The phone sends the call's sound to the watch.
-    pub sound_here: bool,
+    /// Where the call's sound is.
+    pub sound: Sound,
+}
+
+/// Where a call's sound is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sound {
+    Phone,
+    /// The phone sends it to the watch, which is not ready yet.
+    Coming,
+    Watch,
+    /// The phone sends it to the watch, which could not play it.
+    Failed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,9 +113,14 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     theme::centred(target, clip, 132, &NW_MONO, number, CHROME);
     let mut text = [0u8; 10];
     theme::centred(target, clip, 166, &NW_NUMBER, time(view.seconds, &mut text), GREEN);
-    if view.sound_here {
-        theme::centred(target, clip, 214, &NW_MONO, "SOUND IS SENT TO THE WATCH,", YELLOW);
-        theme::centred(target, clip, 238, &NW_MONO, "WHICH CANNOT PLAY IT YET", YELLOW);
+    match view.sound {
+        Sound::Phone => {}
+        Sound::Coming => theme::centred(target, clip, 226, &NW_MONO, "SOUND COMES TO THE WATCH", CHROME),
+        Sound::Watch => theme::centred(target, clip, 226, &NW_MONO, "SOUND ON THE WATCH", GREEN),
+        Sound::Failed => {
+            theme::centred(target, clip, 214, &NW_MONO, "SOUND IS SENT TO THE WATCH,", YELLOW);
+            theme::centred(target, clip, 238, &NW_MONO, "WHICH COULD NOT PLAY IT", YELLOW);
+        }
     }
     let button = hang_up_rect();
     theme::plate(target, clip, &button, 10, SIGNAL);

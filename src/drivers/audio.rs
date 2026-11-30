@@ -135,6 +135,9 @@ struct Live {
     _codec_reset: Output<'static>,
     /// The amplifier was started (not so for a recording).
     amplifier: bool,
+    /// It is up for a phone call: nothing is sent, and nothing ends it
+    /// but `stop`.
+    voice: bool,
 }
 
 /// What to play.
@@ -237,6 +240,23 @@ const CODEC_FILES: [(u32, &str); 2] = [(48_000, "packetA/codec/adsp_for_playback
 /// The amplifier's files on the log volume (see the top of this file).
 const PATCH_FILES: [&str; 2] = ["LOG/AW8896FD.BIN", "LOG/AW8896FE.BIN"];
 const SETTINGS_FILE: &str = "LOG/AW8896CF.BIN";
+/// The amplifier's settings for a phone call: the stock app has a block
+/// of its own for that (0x080D8E9E), 13 of its 62 words different.
+const VOICE_SETTINGS_FILE: &str = "LOG/AW8896CV.BIN";
+/// The codec's files for a phone call (0x080BDCB2): its settings for a
+/// call's sound at 8 kHz and at 16 kHz, the program for its signal
+/// processor (echo and noise), and that program's parameters.
+const VOICE_FILES: [&str; 2] = ["packetA/codec/adsp_for_voice_config.bin", "packetA/codec/adsp_for_voice_config_16k.bin"];
+const VOICE_PROGRAM: &str = "packetA/codec/adsp_for_voice_algo.bin";
+const VOICE_PARAMETERS: &str = "packetA/codec/adsp_for_voice_parm.bin";
+/// The steps of a call's volume, as the phone counts them.
+pub const VOICE_LEVELS: u8 = 16;
+
+/// The codec's mixer value for a call's volume step: the stock app's
+/// table (0x081EAEBC), 2 dB a step, the last one full.
+fn voice_volume(level: u8) -> u32 {
+    0x40 + 4 * level.min(VOICE_LEVELS - 1) as u32
+}
 /// The quietest volume worth having: the codec's mixer value the stock
 /// app's own speaker test uses, 22 dB below full (0x080BCB78). Two units
 /// are a dB, 0x80 is full.
@@ -416,7 +436,7 @@ impl Audio {
             return false;
         };
         let mut live = self.up(codec_awake, true).await;
-        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, codec_file, wav.rate, volume, true, None, log).await;
+        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, codec_file, wav.rate, volume, true, None, false, log).await;
         self.live = Some(live);
         if !ready {
             self.stop(codec_awake, bus, log);
@@ -444,7 +464,7 @@ impl Audio {
         }
         let _ = writeln!(log.stamp(), "sound: recording from the microphone");
         let mut live = self.up(codec_awake, false).await;
-        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, CODEC_FILES[0].1, RECORD_RATE, VOLUME_QUIET, false, Some(INPUT_RECORDING), log).await;
+        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, CODEC_FILES[0].1, RECORD_RATE, VOLUME_QUIET, false, Some(INPUT_RECORDING), false, log).await;
         self.live = Some(live);
         if !ready {
             self.stop(codec_awake, bus, log);
@@ -454,6 +474,44 @@ impl Audio {
         DONE.reset();
         JOB.signal(Job::Record);
         true
+    }
+
+    /// True while codec and amplifier are up for a phone call.
+    pub fn in_voice(&self) -> bool {
+        self.live.as_ref().is_some_and(|live| live.voice)
+    }
+
+    /// Bring codec and amplifier up for a phone call, as the stock app
+    /// does when the phone hands the call's sound over (0x080A9C22,
+    /// 0x080BDCB2). The sound itself does not come by here: the
+    /// Bluetooth chip and the codec pass it between them, and the
+    /// codec's signal processor takes the speaker's echo out of what
+    /// the microphone hears. `wide` is for sound at 16 kHz, `level` the
+    /// volume step. True if it is up: then `stop` has to follow when
+    /// the sound goes back to the phone.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn voice(&mut self, codec_awake: &mut Output<'static>, bus: &mut Bus, image: Partition, files: Partition, wide: bool, level: u8, log: &mut Log) -> bool {
+        if self.live.is_some() {
+            return false;
+        }
+        let _ = writeln!(log.stamp(), "sound: a phone call, {} kHz, volume step {}", if wide { 16 } else { 8 }, level);
+        let mut live = self.up(codec_awake, true).await;
+        live.voice = true;
+        // The amplifier's port runs at 48 kHz in a call too.
+        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, VOICE_FILES[wide as usize], 48_000, voice_volume(level), true, None, true, log).await;
+        self.live = Some(live);
+        if !ready {
+            self.stop(codec_awake, bus, log);
+        }
+        ready
+    }
+
+    /// Set a call's volume step while the call's sound is here.
+    pub fn voice_level(&mut self, level: u8, log: &mut Log) {
+        if let Some(live) = self.live.as_mut().filter(|live| live.voice) {
+            let taken = codec_write(&mut live.codec, &mut live.select, 0x0701, voice_volume(level));
+            let _ = writeln!(log.stamp(), "sound: the call's volume step {}: {}", level, if taken { "set" } else { "NOT set" });
+        }
     }
 
     /// Supplies, clock and buses on, in the stock app's order
@@ -489,7 +547,7 @@ impl Audio {
         amplifier_reset.set_low();
         Timer::after_millis(15).await;
         watchdog::feed();
-        Live { codec, select, _clock: clock, _amplifier_supply: amplifier_supply, _amplifier_reset: amplifier_reset, _codec_reset: codec_reset, amplifier }
+        Live { codec, select, _clock: clock, _amplifier_supply: amplifier_supply, _amplifier_reset: amplifier_reset, _codec_reset: codec_reset, amplifier, voice: false }
     }
 
     /// Take codec and amplifier down again (0x080A9A78): the amplifier
@@ -518,51 +576,137 @@ impl Audio {
     }
 }
 
+/// Write a file of codec settings: a length, then pairs of address and
+/// value (0x080BDA28). `input` is the microphone's gain where another
+/// than the file's is wanted. None if the file could not be read (said
+/// in the log), else whether the codec took every write.
+async fn codec_settings(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Partition, path: &str, input: Option<u32>, log: &mut Log) -> Option<bool> {
+    let Ok(mut reader) = storage::FileReader::open(image, path) else {
+        let _ = writeln!(log.stamp(), "sound: {} could not be read", path);
+        return None;
+    };
+    let length = reader.len() as usize;
+    let mut head = [0u8; 4];
+    let read = reader.read(&mut head) == Ok(4);
+    let said = u32::from_be_bytes(head) as usize;
+    if !read || length < 12 || said + 4 != length || said % 8 != 0 {
+        reader.close();
+        let _ = writeln!(log.stamp(), "sound: {} is {} bytes and says {}: not the file that was read", path, length, said);
+        return None;
+    }
+    let mut taken = true;
+    let mut buffer = [0u8; 512];
+    let mut left = said;
+    while left > 0 {
+        let piece = left.min(buffer.len());
+        if reader.read(&mut buffer[..piece]) != Ok(piece) {
+            reader.close();
+            let _ = writeln!(log.stamp(), "sound: {} could not be read to its end", path);
+            return None;
+        }
+        for record in buffer[..piece].chunks_exact(8) {
+            let address = u32::from_be_bytes([record[0], record[1], record[2], record[3]]);
+            let value = u32::from_be_bytes([record[4], record[5], record[6], record[7]]);
+            let value = input.filter(|_| address == INPUT_REGISTER).unwrap_or(value);
+            taken &= codec_write(codec, select, address, value);
+            if address == 0 {
+                // A write to register 0 resets the codec.
+                let mut waited = 0;
+                while codec_read(codec, select, 0x1880) & 0x0080 == 0 && waited < 50 {
+                    Timer::after_millis(1).await;
+                    waited += 1;
+                }
+            }
+        }
+        left -= piece;
+        watchdog::feed();
+    }
+    reader.close();
+    Some(taken)
+}
+
+/// Write a program for the codec's signal processor: a length, then
+/// blocks of an address, a byte count and that many bytes, each block
+/// written in one go from its address on (0x080BDAC8, 0x080BD96E).
+/// False if the file could not be read or the codec did not take it.
+fn codec_program(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Partition, path: &str, log: &mut Log) -> bool {
+    let Ok(mut reader) = storage::FileReader::open(image, path) else {
+        let _ = writeln!(log.stamp(), "sound: {} could not be read", path);
+        return false;
+    };
+    let length = reader.len() as usize;
+    let mut head = [0u8; 8];
+    let read = reader.read(&mut head[..4]) == Ok(4);
+    let said = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+    let mut whole = read && said + 4 == length;
+    let (mut left, mut blocks, mut taken) = (said, 0u32, true);
+    let mut buffer = [0u8; 512];
+    while whole && left >= 8 {
+        whole = reader.read(&mut head) == Ok(8);
+        let address = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
+        let mut count = u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        left -= 8;
+        if !whole || count > left {
+            whole = false;
+            break;
+        }
+        left -= count;
+        let a = (address & 0x7FFF_FFFF).to_be_bytes();
+        select.set_low();
+        taken &= codec.blocking_write(&[a[0], a[1], a[2], a[3], 0, 0]).is_ok();
+        while count > 0 {
+            let piece = count.min(buffer.len());
+            if reader.read(&mut buffer[..piece]) != Ok(piece) {
+                whole = false;
+                break;
+            }
+            taken &= codec.blocking_write(&buffer[..piece]).is_ok();
+            count -= piece;
+        }
+        select.set_high();
+        blocks += 1;
+        watchdog::feed();
+    }
+    reader.close();
+    let _ = writeln!(log.stamp(), "sound: {}: {} bytes in {} blocks, {}{}", path, said - left, blocks, if taken { "taken" } else { "NOT all taken" }, if whole { "" } else { "; the file is NOT whole" });
+    whole && taken
+}
+
 /// Codec set up for `rate` and, with `amplifier`, the amplifier started
-/// and unmuted. Leaves the
+/// and unmuted. With `voice` the codec is set up for a phone call: its
+/// signal processor's program and parameters follow the settings, and
+/// `volume` is the call's. Leaves the
 /// amplifier as it is if a step fails; the caller takes everything down.
 #[allow(clippy::too_many_arguments)]
-async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut Bus, image: Partition, files: Partition, codec_file: &str, rate: u32, volume: u32, amplifier: bool, input: Option<u32>, log: &mut Log) -> bool {
+async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut Bus, image: Partition, files: Partition, codec_file: &str, rate: u32, volume: u32, amplifier: bool, input: Option<u32>, voice: bool, log: &mut Log) -> bool {
     let id = codec_read(codec, select, 0);
     if id != 0x6370 {
         let _ = writeln!(log.stamp(), "sound: the codec's register 0 reads {:#06x}, not 0x6370", id);
         return false;
     }
     // The codec's settings.
-    let mut buffer = [0u8; 1024];
-    let Some(settings) = read_file(image, codec_file, &mut buffer) else {
-        let _ = writeln!(log.stamp(), "sound: {} could not be read", codec_file);
+    let Some(mut taken) = codec_settings(codec, select, image, codec_file, input, log).await else {
         return false;
     };
-    let said = u32::from_be_bytes([settings[0], settings[1], settings[2], settings[3]]) as usize;
-    if settings.len() < 12 || said + 4 != settings.len() || said % 8 != 0 {
-        let _ = writeln!(log.stamp(), "sound: {} is {} bytes and says {}: not the file that was read", codec_file, settings.len(), said);
-        return false;
-    }
-    let mut taken = true;
-    for (n, record) in settings[4..].chunks_exact(8).enumerate() {
-        let address = u32::from_be_bytes([record[0], record[1], record[2], record[3]]);
-        let value = u32::from_be_bytes([record[4], record[5], record[6], record[7]]);
-        // The microphone's gain, where another than the file's is wanted.
-        let value = input.filter(|_| address == INPUT_REGISTER).unwrap_or(value);
-        taken &= codec_write(codec, select, address, value);
-        if n == 0 {
-            // The first record resets the codec.
-            let mut waited = 0;
-            while codec_read(codec, select, 0x1880) & 0x0080 == 0 && waited < 50 {
-                Timer::after_millis(1).await;
-                waited += 1;
-            }
+    if voice {
+        if !codec_program(codec, select, image, VOICE_PROGRAM, log) {
+            return false;
         }
-    }
-    for register in [0x0701, 0x0703, 0x0709, 0x070B] {
-        taken &= codec_write(codec, select, register, volume);
+        let Some(parameters) = codec_settings(codec, select, image, VOICE_PARAMETERS, None, log).await else {
+            return false;
+        };
+        // The call's sound on its way to the amplifier.
+        taken &= parameters && codec_write(codec, select, 0x0701, volume);
+    } else {
+        for register in [0x0701, 0x0703, 0x0709, 0x070B] {
+            taken &= codec_write(codec, select, register, volume);
+        }
     }
     // The amplifier wants the bit clock for 5 ms before it is spoken to.
     Timer::after_millis(20).await;
     watchdog::feed();
     let status = codec_read(codec, select, 0x1881);
-    let _ = writeln!(log.stamp(), "sound: codec settings {} for {} Hz, clock status {:#06x}, volume {:#06x}", if taken { "taken" } else { "NOT all taken" }, rate, status, codec_read(codec, select, 0x0703));
+    let _ = writeln!(log.stamp(), "sound: codec settings {} for {} Hz, clock status {:#06x}, volume {:#06x}", if taken { "taken" } else { "NOT all taken" }, rate, status, codec_read(codec, select, if voice { 0x0701 } else { 0x0703 }));
     if !taken || !amplifier {
         return taken;
     }
@@ -600,8 +744,9 @@ async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut Bus,
     };
     let mut patch_buffer = [0u8; 512];
     let mut settings_buffer = [0u8; 128];
-    let (Some(patch), Some(settings)) = (read_file(files, patch_file, &mut patch_buffer), read_file(files, SETTINGS_FILE, &mut settings_buffer)) else {
-        let _ = writeln!(log.stamp(), "sound: {} or {} is not on the log volume (put them there with tools/ota.sh put)", patch_file, SETTINGS_FILE);
+    let settings_file = if voice { VOICE_SETTINGS_FILE } else { SETTINGS_FILE };
+    let (Some(patch), Some(settings)) = (read_file(files, patch_file, &mut patch_buffer), read_file(files, settings_file, &mut settings_buffer)) else {
+        let _ = writeln!(log.stamp(), "sound: {} or {} is not on the log volume (put them there with tools/ota.sh put)", patch_file, settings_file);
         return false;
     };
     if patch.len() % 2 != 0 || settings.len() != 124 {

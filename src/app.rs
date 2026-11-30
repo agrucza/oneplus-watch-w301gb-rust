@@ -1882,7 +1882,7 @@ impl Screen {
                 return None;
             }
             // A call that is gone leaves the page in the same pass.
-            let view = self.call.unwrap_or(call::View { incoming: false, seconds: 0, number: [0; call::NUMBER_MAX], number_len: 0, sound_here: false });
+            let view = self.call.unwrap_or(call::View { incoming: false, seconds: 0, number: [0; call::NUMBER_MAX], number_len: 0, sound: call::Sound::Phone });
             let mut canvas = self.panel.canvas(frame);
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
@@ -2427,7 +2427,16 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         // over the page it came up over is back.
         {
             use crate::services::call::Stage;
-            let now = crate::services::calls::now().map(|now| call::View { incoming: now.stage == Stage::Incoming, seconds: now.seconds, number: now.number, number_len: now.number_len, sound_here: now.sound_here });
+            use crate::services::calls::Sound;
+            let now = crate::services::calls::now().map(|now| {
+                let sound = match (now.sound_here, now.sound) {
+                    (false, _) => call::Sound::Phone,
+                    (true, Sound::Off) => call::Sound::Coming,
+                    (true, Sound::On) => call::Sound::Watch,
+                    (true, Sound::Failed) => call::Sound::Failed,
+                };
+                call::View { incoming: now.stage == Stage::Incoming, seconds: now.seconds, number: now.number, number_len: now.number_len, sound }
+            });
             // The running time only matters while it is looked at.
             let shown = screen.page == Page::Call && screen.visible;
             let same = match (now, screen.call) {
@@ -2741,6 +2750,10 @@ async fn main_loop(
     let mut replay: Option<usize> = None;
     // A sound is on its way to headphones (`services::tone`).
     let mut to_headphones = false;
+    // A phone call's sound on the watch: whether bringing it up was
+    // tried since the phone handed it over, and the volume step set.
+    let mut voice_tried = false;
+    let mut voice_level: Option<u8> = None;
     // Whether the charger was on at the last look, and whether the low
     // battery has been told since it got low.
     let mut was_charging: Option<bool> = None;
@@ -2913,6 +2926,45 @@ async fn main_loop(
                     }
                 }
                 let _ = log.flush();
+            }
+        }
+        // A phone call's sound: codec and amplifier are brought up when
+        // the phone hands it to the watch, and taken down when it takes
+        // it back or the call is over. A watch sound that is playing
+        // is cut first; none starts while the call's sound is here.
+        {
+            use crate::services::calls::{set_sound, Sound};
+            let wanted = server.calls.voice();
+            if wanted.is_none() {
+                voice_tried = false;
+                voice_level = None;
+            }
+            if let (Some((audio, awake)), Some(files)) = (sensors.audio.as_mut(), log.partition()) {
+                match wanted {
+                    Some((wide, level)) if !audio.in_voice() && !voice_tried => {
+                        if audio.playing() {
+                            audio::cut();
+                        } else {
+                            voice_tried = true;
+                            let up = audio.voice(awake, &mut sensors.bus, sensors.image, files, wide, level, &mut log).await;
+                            voice_level = up.then_some(level);
+                            set_sound(if up { Sound::On } else { Sound::Failed });
+                            let _ = log.flush();
+                        }
+                    }
+                    Some((_, level)) if audio.in_voice() && voice_level != Some(level) => {
+                        audio.voice_level(level, &mut log);
+                        voice_level = Some(level);
+                    }
+                    None if audio.in_voice() => {
+                        audio.stop(awake, &mut sensors.bus, &mut log);
+                        let _ = log.flush();
+                    }
+                    _ => {}
+                }
+            }
+            if wanted.is_none() {
+                set_sound(Sound::Off);
             }
         }
         if let Some(outcome) = audio::finished() {
