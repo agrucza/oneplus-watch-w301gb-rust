@@ -174,7 +174,12 @@ pub struct Apollo {
     /// The heart-rate monitoring the user has set (`messages::heart_monitor`:
     /// 0 none, 1 periodic, 2 continuous) and what the Apollo was last told.
     heart_monitor: u8,
-    heart_monitor_told: Option<u8>,
+    /// The limit of the warning for a high heart rate at rest, if the
+    /// user wants one.
+    heart_alert: Option<u8>,
+    heart_monitor_told: Option<(u8, Option<u8>)>,
+    /// The Apollo's warning has come: the lowest and the highest rate.
+    heart_warning_pending: Option<(u8, u8)>,
     /// The wearer's body as the Apollo is to have it (male, age, kg,
     /// cm; 0 for what is not set), if anything is set, and as it was
     /// last told.
@@ -297,7 +302,9 @@ impl Apollo {
             move_reminder: None,
             move_reminder_told: None,
             heart_monitor: 0,
+            heart_alert: None,
             heart_monitor_told: None,
+            heart_warning_pending: None,
             body: None,
             body_told: None,
             compass: false,
@@ -619,10 +626,10 @@ impl Apollo {
         }
         // Heart-rate monitoring, as the stock app sends it at start (there
         // always "none") and when the setting changes.
-        if SEND_SETTINGS && self.setup_acknowledged && self.heart_monitor_told != Some(self.heart_monitor) {
-            let mode = self.heart_monitor;
-            if self.send(messages::HEART_RATE_SET, messages::heart_monitor(mode, HEART_REPORT_S).as_bytes(), log).await {
-                self.heart_monitor_told = Some(mode);
+        if SEND_SETTINGS && self.setup_acknowledged && self.heart_monitor_told != Some((self.heart_monitor, self.heart_alert)) {
+            let (mode, alert) = (self.heart_monitor, self.heart_alert);
+            if self.send(messages::HEART_RATE_SET, messages::heart_monitor(mode, HEART_REPORT_S, alert).as_bytes(), log).await {
+                self.heart_monitor_told = Some((mode, alert));
             }
         }
         // The day's goal in steps, at every start and whenever it
@@ -771,9 +778,18 @@ impl Apollo {
     }
 
     /// The Apollo's own heart-rate monitoring: 0 none, 1 periodic, 2
-    /// continuous. The Apollo is told when this changes.
-    pub fn set_heart_monitor(&mut self, mode: u8) {
+    /// continuous; and the limit of its warning for a high heart rate
+    /// at rest, if one is wanted. The Apollo is told when either
+    /// changes.
+    pub fn set_heart_monitor(&mut self, mode: u8, alert: Option<u8>) {
         self.heart_monitor = mode;
+        self.heart_alert = alert;
+    }
+
+    /// The lowest and the highest rate of the Apollo's warning for a
+    /// high heart rate at rest, if one has come since the last call.
+    pub fn take_heart_warning(&mut self) -> Option<(u8, u8)> {
+        self.heart_warning_pending.take()
     }
 
     /// The steps a day the wearer aims for. The Apollo is told when
@@ -804,6 +820,9 @@ impl Apollo {
         if !on {
             self.readings.heart_bpm = None;
         }
+        // What an earlier report said of itself is not this
+        // measurement's.
+        self.readings.heart_status = None;
         self.heart_logged = 0;
         // The Apollo keeps the latest heart-rate message whole: this one
         // replaces what the monitoring set (whether and how often it
@@ -1102,6 +1121,17 @@ impl Apollo {
                     }
                     None => {
                         let _ = writeln!(log.stamp(), "apollo: a goal message that cannot be read, {} bytes", payload.len());
+                    }
+                }
+            }
+            if kind == Some(messages::HEART_WARNING) {
+                match messages::heart_warning(payload) {
+                    Some((lowest, highest)) => {
+                        let _ = writeln!(log.stamp(), "apollo: the heart rate is high at rest: {} to {} a minute", lowest, highest);
+                        self.heart_warning_pending = Some((lowest, highest));
+                    }
+                    None => {
+                        let _ = writeln!(log.stamp(), "apollo: a heart warning that cannot be read, {} bytes", payload.len());
                     }
                 }
             }

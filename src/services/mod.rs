@@ -13,6 +13,7 @@ pub mod factory;
 pub mod font;
 pub mod font_data;
 pub mod gestures;
+pub mod heart;
 pub mod log;
 pub mod pair_table;
 pub mod inquiry;

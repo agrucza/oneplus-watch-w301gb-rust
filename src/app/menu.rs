@@ -33,13 +33,15 @@ pub enum Row {
     Weight,
     Height,
     HeartMonitor,
+    /// The warning about a high heart rate at rest.
+    HeartAlert,
     Volume,
     EventSounds,
     /// Opens the page for pairing a new device.
     Pair,
 }
 
-pub const ROWS: [Row; 15] = [Row::Quick, Row::Brightness, Row::DisplayOff, Row::Volume, Row::EventSounds, Row::RaiseToWake, Row::Quiet, Row::MoveAlert, Row::StepGoal, Row::Sex, Row::Born, Row::Weight, Row::Height, Row::HeartMonitor, Row::Pair];
+pub const ROWS: [Row; 16] = [Row::Quick, Row::Brightness, Row::DisplayOff, Row::Volume, Row::EventSounds, Row::RaiseToWake, Row::Quiet, Row::MoveAlert, Row::StepGoal, Row::Sex, Row::Born, Row::Weight, Row::Height, Row::HeartMonitor, Row::HeartAlert, Row::Pair];
 
 /// The left edge and the width of the rows, and the height of one.
 const LEFT: i32 = 66;
@@ -101,6 +103,7 @@ pub fn tap_at(x: i32, y: i32, moved: i32) -> Option<Hit> {
         (Row::Weight, _) => Hit::Setting(Tap::PickWeight),
         (Row::Height, _) => Hit::Setting(Tap::PickHeight),
         (Row::HeartMonitor, _) => Hit::Setting(Tap::NextHeartMonitor),
+        (Row::HeartAlert, _) => Hit::Setting(Tap::NextHeartAlert),
         (Row::Volume, _) => Hit::Setting(Tap::NextVolume),
         (Row::RaiseToWake, true) => Hit::Setting(Tap::RaiseToWake),
         (Row::EventSounds, true) => Hit::Setting(Tap::EventSounds),
@@ -224,6 +227,17 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, settings: &Settings, mov
                     HeartMonitor::Always => "ALWAYS",
                 });
                 ("HEART RATE", None)
+            }
+            Row::HeartAlert => {
+                match settings.heart_alert {
+                    None => {
+                        let _ = write!(value, "OFF");
+                    }
+                    Some(limit) => {
+                        let _ = write!(value, "{} BPM", limit);
+                    }
+                }
+                ("HEART ALERT", None)
             }
         };
         target.text(&window, LEFT, y + (ROW - NW_LABEL.height as i32) / 2, &NW_LABEL, label, BONE);

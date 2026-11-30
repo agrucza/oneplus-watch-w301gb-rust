@@ -198,7 +198,7 @@ right goes back to the watch face (`0x8118852`, one reading).
 | Page change finishes at | a third of the width, or 14 pixels a sample | a third of the width, or 400 pixels a second (kept on purpose: measured 40 of 40 swipes; stock's number is stricter at any likely sample rate). Our speed is taken over the last 90 ms, not the last two samples |
 | Elastic end | 50 pixels | 50 pixels (measured on the watch 2026-11-23: 20 of 20 went back, clean): to the right on the face and to the left on the status page the page follows the finger that far, black behind it, and goes back on letting go. That it follows the finger one to one is our choice; how stock eases it was not read |
 | Long press | 60 ticks, opens a screen | 0.6 s (our own number); opens a page of its own on the face and on the status page, left again by a tap (measured on the watch 2026-11-23: 12 of 12 long presses opened their page, 12 of 12 taps led back, clean). Both pages are placeholders: there is one face to choose from and one page to arrange. That a tap leaves them, and that they appear without a move, are our choices |
-| Tap | per dial | dots on the status page |
+| Tap | per dial | what the page tapped makes of it |
 | Covering hand | display off | the bit is read and blanks the display (measured on the watch 2026-11-23: 9 of 9 covers blanked it, 14 taps and 11 swipes did not; a thumb pressed flat counts as a large object too); it comes back by button or wrist raise. While the display is dark, gestures are not acted on |
 | Touch restarts the switch-off timer | yes | done and measured: dark 15.0 s after the display came on, after a button, after the wrist gesture, and after the finger lifted (`DISPLAY_TIMEOUT`, a value of our own). A touch on the dark display does nothing |
 | Chip sleeps with the display | yes | done and measured: the stock power command (`05 00 01 08` to sleep, `05 00 00 08` to wake) whenever the display goes dark or lit. Three sleeps, each confirmed at the first try within 11 to 33 ms (answer `05 00 f0 01 08`); three wakes, each answered within 1 ms (`05 00 f0 00 88`); no touch reports while asleep; touches read again after every wake. Not done: giving up the interrupt pin while the chip sleeps, as stock does |
@@ -1124,8 +1124,45 @@ Measured: a long press of the lower button starts a measurement, the
 green light comes on, and one report a second arrives. No value for the
 first 21 s, then early values (106 to 122 with field 4 = 1), settling at 61
 to 69 with field 4 = 4 to 6; field 4 looks like the confidence of the
-value. Not done: SpO2, stress, automatic monitoring, the limits and
-warnings, the other fields of the report.
+value. Not done: SpO2, stress, the other fields of the report.
+
+**The warning for a high heart rate at rest (built, not yet tried on
+the watch).** A setting, HEART ALERT: off, or a limit of 100 to 150
+beats a minute in steps of 10; sent with the monitoring (kind 123,
+field 2 the switch, field 4 the limit). The Apollo's kind 55 raises
+the alert HIGH HEART RATE with a vibration and the message's sound,
+without both in the quiet hours. Read in the Apollo's image 0704
+(`lcAlgoHeartReteEarlyWarnning` 0x322A8, `lcAlgoNotifyHrReminder`
+0x32190; the details are at `messages::heart_monitor`):
+
+- It is a warning at rest: the count begins with a rate at or above
+  the limit while the arm is still, takes 30 rates in a row, and is
+  dropped by motion or by a gap of 4 s between two rates. The mean of
+  the 30 has to be at or above the limit.
+- It needs the monitoring, periodic or continuous; a measurement by
+  hand alone does not count. The periodic kind lights the sensor for
+  30 s at a time, so 30 rates will hardly come of it (how many rates a
+  second the algorithm puts out was not read).
+- Before the warning is sent the Apollo asks its capacitive sensor
+  once more whether the watch is on the body, and drops the warning on
+  any answer but one. That exchange was read in these two routines
+  only, not in the sensor's driver: whether it completes on the watch
+  is not known.
+- Kind 55 carries when the count began, and its lowest and highest
+  rate.
+
+**A measurement by hand ends by itself (built, not yet tried on the
+watch):** when the Apollo's report says "not worn" (field 25 = 3) and
+after two minutes at the latest (the user's decisions), with the two
+pulses of a stop by the button. The status page has a row HEART in
+place of the row for the last button or touch: with nothing running
+the monitoring's latest rate; while a measurement runs "measuring",
+its rate, "not worn" or "failed" (field 25 = 2); and for ten seconds
+after one ended by itself, why (drawn on the PC with the preview, not
+yet seen on the watch). Not known: whether a report
+with "not worn" comes at all when a measurement is started off the
+wrist (the Apollo's `lcAlgoHeartRateEnable` does nothing then); the
+two minutes end it if none does.
 
 **Vibration motor:** command kind 84. Works: type 2, pulses with length,
 pause and count. Not done: type 1 and type 3 (the Apollo's built-in effects
@@ -1246,7 +1283,8 @@ reading notes; nothing of this is built yet):
   it right. The SAI is slave, so it plays either way, possibly flat.
 - Volume is the codec's: four mixer registers (0x701, 0x703, 0x709,
   0x70B; for the STM32's port 0x703 and 0x70B), 0x80 = 0 dB, 0x40 =
-  -32 dB, the stock app's sixteen steps 2 dB apart. The file leaves
+  -32 dB, the stock app's sixteen steps 2 dB apart but for the last,
+  which is 4 dB above the one before (0x78, then 0x80). The file leaves
   them at 0 dB.
 - Amplifier start: its I2S format (register 5), 18 register writes
   from a table, a check that its PLL has locked to the codec's bit
@@ -1946,7 +1984,8 @@ as for playback, with the same register table and at 48 kHz (the
 codec's settings for its first port are the same in both files), but
 with a settings block of its own, 13 of 62 words different
 (`0x080D8E9E`). The call's volume is codec register 0x701, 0x40 plus 4
-a step for the phone's 16 steps (table `0x081EAEBC`); the phone names
+a step for the phone's 16 steps, but 0x80 for the last (table
+`0x081EAEBC`, all sixteen values read); the phone names
 the step with 0x0324. At the hand-over the stock firmware sends the
 phone 0x032B with 1 and the volume step with 0x0320, and nothing else.
 

@@ -113,9 +113,6 @@ pub struct Port {
 
 /// The codec's and the amplifier's side, without the port.
 struct Control {
-    amplifier_supply: Peri<'static, peripherals::PG6>,
-    amplifier_reset: Peri<'static, peripherals::PG10>,
-    codec_reset: Peri<'static, peripherals::PB6>,
     codec_select: Peri<'static, peripherals::PB12>,
     codec_spi: Peri<'static, peripherals::SPI2>,
     codec_clock: Peri<'static, peripherals::PB10>,
@@ -125,14 +122,21 @@ struct Control {
     master_clock: Peri<'static, peripherals::PA3>,
 }
 
+/// The amplifier's supply and the two resets. The driver holds these
+/// lines all the time: low between sounds, which is how the stock app
+/// leaves them (0x080A9A78), and not let go, since a pin that is given up
+/// floats.
+struct Lines {
+    amplifier_supply: Output<'static>,
+    amplifier_reset: Output<'static>,
+    codec_reset: Output<'static>,
+}
+
 /// What is switched on while a sound plays; given up, it all goes off.
 struct Live {
     codec: CodecBus<'static>,
     select: Output<'static>,
     _clock: SimplePwm<'static, peripherals::TIM2>,
-    _amplifier_supply: Output<'static>,
-    _amplifier_reset: Output<'static>,
-    _codec_reset: Output<'static>,
     /// The amplifier was started (not so for a recording).
     amplifier: bool,
     /// It is up for a phone call: nothing is sent, and nothing ends it
@@ -253,9 +257,13 @@ const VOICE_PARAMETERS: &str = "packetA/codec/adsp_for_voice_parm.bin";
 pub const VOICE_LEVELS: u8 = 16;
 
 /// The codec's mixer value for a call's volume step: the stock app's
-/// table (0x081EAEBC), 2 dB a step, the last one full.
+/// table (0x081EAEBC, its sixteen values read there). 2 dB a step from
+/// 32 dB below full, and the last step 4 dB, to full.
 fn voice_volume(level: u8) -> u32 {
-    0x40 + 4 * level.min(VOICE_LEVELS - 1) as u32
+    match level.min(VOICE_LEVELS - 1) {
+        15 => 0x80,
+        level => 0x40 + 4 * level as u32,
+    }
 }
 /// The quietest volume worth having: the codec's mixer value the stock
 /// app's own speaker test uses, 22 dB below full (0x080BCB78). Two units
@@ -366,16 +374,19 @@ fn read_file<'a>(volume: Partition, path: &str, into: &'a mut [u8]) -> Option<&'
 
 pub struct Audio {
     r: Control,
+    lines: Lines,
     live: Option<Live>,
 }
 
 impl Audio {
     /// The driver for the main task, and the port for the player task.
     pub fn new(r: Resources) -> (Self, Port) {
+        let lines = Lines {
+            amplifier_supply: Output::new(r.amplifier_supply, Level::Low, Speed::Low),
+            amplifier_reset: Output::new(r.amplifier_reset, Level::Low, Speed::Low),
+            codec_reset: Output::new(r.codec_reset, Level::Low, Speed::Low),
+        };
         let control = Control {
-            amplifier_supply: r.amplifier_supply,
-            amplifier_reset: r.amplifier_reset,
-            codec_reset: r.codec_reset,
             codec_select: r.codec_select,
             codec_spi: r.codec_spi,
             codec_clock: r.codec_clock,
@@ -384,7 +395,7 @@ impl Audio {
             master_clock_timer: r.master_clock_timer,
             master_clock: r.master_clock,
         };
-        (Self { r: control, live: None }, r.port)
+        (Self { r: control, lines, live: None }, r.port)
     }
 
     /// True from `start` to `stop`.
@@ -521,12 +532,12 @@ impl Audio {
         // Safety: the pins and peripherals are this driver's own, and
         // nothing made of them is alive (`live` is `None`).
         let r = &self.r;
-        let (pg6, pg10, pb6, pb12) = unsafe { (r.amplifier_supply.clone_unchecked(), r.amplifier_reset.clone_unchecked(), r.codec_reset.clone_unchecked(), r.codec_select.clone_unchecked()) };
+        let pb12 = unsafe { r.codec_select.clone_unchecked() };
         let (spi2, pb10, pc1, pc2) = unsafe { (r.codec_spi.clone_unchecked(), r.codec_clock.clone_unchecked(), r.codec_out.clone_unchecked(), r.codec_in.clone_unchecked()) };
         let (tim2, pa3) = unsafe { (r.master_clock_timer.clone_unchecked(), r.master_clock.clone_unchecked()) };
 
         // Up, in the stock app's order (0x080A9B88).
-        let mut amplifier_reset = Output::new(pg10, Level::Low, Speed::Low);
+        self.lines.amplifier_reset.set_low();
         let select = Output::new(pb12, Level::High, Speed::VeryHigh);
         let mut config = spi::Config::default();
         config.mode = spi::MODE_0;
@@ -540,14 +551,14 @@ impl Audio {
             channel.enable();
         }
         codec_awake.set_high();
-        let amplifier_supply = Output::new(pg6, Level::High, Speed::Low);
-        let codec_reset = Output::new(pb6, Level::High, Speed::Low);
-        amplifier_reset.set_high();
+        self.lines.amplifier_supply.set_high();
+        self.lines.codec_reset.set_high();
+        self.lines.amplifier_reset.set_high();
         Timer::after_millis(5).await;
-        amplifier_reset.set_low();
+        self.lines.amplifier_reset.set_low();
         Timer::after_millis(15).await;
         watchdog::feed();
-        Live { codec, select, _clock: clock, _amplifier_supply: amplifier_supply, _amplifier_reset: amplifier_reset, _codec_reset: codec_reset, amplifier, voice: false }
+        Live { codec, select, _clock: clock, amplifier, voice: false }
     }
 
     /// Take codec and amplifier down again (0x080A9A78): the amplifier
@@ -561,7 +572,10 @@ impl Audio {
         let muted = amplifier && amplifier_change(bus, 0x08, 0, 1);
         let down = amplifier && amplifier_change(bus, 0x04, 0, 1);
         codec_awake.set_low();
+        self.lines.amplifier_supply.set_low();
         drop(live);
+        self.lines.amplifier_reset.set_low();
+        self.lines.codec_reset.set_low();
         watchdog::feed();
         if !amplifier {
             let _ = writeln!(log.stamp(), "sound: codec and clock off");

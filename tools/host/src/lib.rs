@@ -861,6 +861,7 @@ mod settings {
                         move_time: (8 * 60 + 30, 18 * 60),
                         step_goal: 12_000,
                         heart_monitor: HeartMonitor::ALL[switches as usize % 3],
+                        heart_alert: crate::app::settings::HEART_ALERTS[switches as usize % 7],
                         volume: switches % 4,
                         event_sounds: switches & 8 != 0,
                         body: {
@@ -977,6 +978,8 @@ mod settings {
         assert_eq!(Settings { step_goal: 15_000, ..start }.after(Tap::NextStepGoal).step_goal, 6_000);
         let monitors: Vec<_> = (0..3).scan(start, |s, _| { *s = s.after(Tap::NextHeartMonitor); Some(s.heart_monitor) }).collect();
         assert_eq!(monitors, [HeartMonitor::Periodic, HeartMonitor::Always, HeartMonitor::Off]);
+        let alerts: Vec<_> = (0..7).scan(start, |s, _| { *s = s.after(Tap::NextHeartAlert); Some(s.heart_alert) }).collect();
+        assert_eq!(alerts, [Some(100), Some(110), Some(120), Some(130), Some(140), Some(150), None]);
         let volumes: Vec<_> = (0..4).scan(start, |s, _| { *s = s.after(Tap::NextVolume); Some(s.volume) }).collect();
         assert_eq!(volumes, [1, 2, 3, 0]);
         assert_eq!(start.after(Tap::QuietTime((60, 120))), Settings { quiet_time: (60, 120), ..start });
@@ -1023,6 +1026,90 @@ mod alerts {
                 assert!((x - C).pow(2) + (y - C).pow(2) <= (SIZE / 2).pow(2), "card {n}: {r:?}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod heart {
+    use crate::drivers::apollo_messages::{heart_warning, Readings, HEART};
+    use crate::services::heart::{stop_due, Stop, FAILED, LONGEST_S, NOT_WORN, VALID};
+
+    #[test]
+    fn a_measurement_ends_when_not_worn_and_after_two_minutes() {
+        assert_eq!(stop_due(0, None), None);
+        assert_eq!(stop_due(30, Some(0)), None);
+        assert_eq!(stop_due(30, Some(VALID)), None);
+        // A failed report is shown, it does not end the measurement.
+        assert_eq!(stop_due(30, Some(FAILED)), None);
+        assert_eq!(stop_due(1, Some(NOT_WORN)), Some(Stop::NotWorn));
+        assert_eq!(stop_due(LONGEST_S - 1, Some(VALID)), None);
+        assert_eq!(stop_due(LONGEST_S, Some(VALID)), Some(Stop::TimeUp));
+        assert_eq!(stop_due(LONGEST_S, None), Some(Stop::TimeUp));
+        assert_eq!(stop_due(LONGEST_S + 5, Some(NOT_WORN)), Some(Stop::NotWorn));
+    }
+
+    #[test]
+    fn a_report_says_what_it_is() {
+        let mut readings = Readings::default();
+        assert_eq!(readings.heart_status, None);
+        // Heart rate (field 8 = 3), 72 a minute, quality 5, valid.
+        readings.update(HEART, &[0x10, 72, 0x20, 5, 0x40, 3, 0xC8, 0x01, 1]);
+        assert_eq!((readings.heart_bpm, readings.heart_status), (Some(72), Some(1)));
+        // Not worn: no rate.
+        readings.update(HEART, &[0x40, 3, 0xC8, 0x01, 3]);
+        assert_eq!((readings.heart_bpm, readings.heart_status), (Some(0), Some(NOT_WORN)));
+        // A stress report leaves both alone.
+        readings.update(HEART, &[0x38, 40, 0x40, 1, 0xC8, 0x01, 1]);
+        assert_eq!((readings.heart_bpm, readings.heart_status), (Some(0), Some(NOT_WORN)));
+    }
+
+    /// The status page's HEART row (row 7), as text.
+    fn row(measuring: bool, status: Option<u32>, bpm: Option<u32>, stopped: Option<Stop>, last: Option<u32>) -> String {
+        use crate::app::status::{compose, text_of, Status};
+        let lines = compose(&Status {
+            time: None,
+            uptime_s: 0,
+            battery: None,
+            minutes_left: None,
+            charge_fault: false,
+            temperatures: None,
+            barometer: None,
+            heart_bpm: bpm,
+            heart_last: last,
+            lux: None,
+            bluetooth_connected: false,
+            worn: None,
+            measuring_heart: measuring,
+            heart_status: status,
+            heart_stopped: stopped,
+            brightness_step: None,
+            brightness: 0,
+        });
+        text_of(&lines[7]).trim_end().to_string()
+    }
+
+    #[test]
+    fn the_status_page_has_a_row_for_the_heart() {
+        // Nothing runs: the monitoring's latest rate, or nothing.
+        assert_eq!(row(false, None, None, None, None), "--");
+        assert_eq!(row(false, Some(VALID), Some(0), None, Some(64)), "64 BPM");
+        // A measurement by hand: what it says of itself, or its rate.
+        assert_eq!(row(true, None, None, None, Some(64)), "MEASURING");
+        assert_eq!(row(true, Some(0), Some(0), None, None), "MEASURING");
+        assert_eq!(row(true, Some(VALID), Some(72), None, Some(64)), "72 BPM");
+        assert_eq!(row(true, Some(NOT_WORN), Some(0), None, None), "NOT WORN");
+        assert_eq!(row(true, Some(FAILED), Some(0), None, None), "FAILED");
+        // One that ended by itself: why, for as long as the main task says so.
+        assert_eq!(row(false, None, None, Some(Stop::NotWorn), Some(64)), "OFF: NOT WORN");
+        assert_eq!(row(false, None, None, Some(Stop::TimeUp), None), "OFF AFTER 2 MIN");
+    }
+
+    #[test]
+    fn the_warning_gives_the_lowest_and_the_highest_rate() {
+        // Field 1 the time the count began, 2 the lowest, 3 the highest.
+        assert_eq!(heart_warning(&[0x08, 0x80, 0x01, 0x10, 104, 0x18, 131, 0x01]), Some((104, 131)));
+        assert_eq!(heart_warning(&[0x08, 5]), None);
+        assert_eq!(heart_warning(&[]), None);
     }
 }
 
@@ -1206,10 +1293,14 @@ mod apollo_messages {
     #[test]
     fn heart_monitoring_is_sent_as_read() {
         // None: what the stock app sends at its start.
-        assert_eq!(heart_monitor(0, 10).as_bytes(), [0x18, 40, 0x20, 100, 0x38, 1]);
+        assert_eq!(heart_monitor(0, 10, None).as_bytes(), [0x18, 40, 0x20, 100, 0x38, 1]);
         // Periodic, results every 10 s.
-        assert_eq!(heart_monitor(1, 10).as_bytes(), [0x08, 1, 0x18, 40, 0x20, 100, 0x38, 10, 0x40, 1]);
-        assert_eq!(heart_monitor(2, 10).as_bytes(), [0x08, 1, 0x18, 40, 0x20, 100, 0x38, 10, 0x40, 2]);
+        assert_eq!(heart_monitor(1, 10, None).as_bytes(), [0x08, 1, 0x18, 40, 0x20, 100, 0x38, 10, 0x40, 1]);
+        assert_eq!(heart_monitor(2, 10, None).as_bytes(), [0x08, 1, 0x18, 40, 0x20, 100, 0x38, 10, 0x40, 2]);
+        // With the warning for a high rate at rest: its switch in field
+        // 2, its limit in field 4.
+        assert_eq!(heart_monitor(2, 10, Some(130)).as_bytes(), [0x08, 1, 0x10, 1, 0x18, 40, 0x20, 130, 0x01, 0x38, 10, 0x40, 2]);
+        assert_eq!(heart_monitor(0, 10, Some(100)).as_bytes(), [0x10, 1, 0x18, 40, 0x20, 100, 0x38, 1]);
         // A measurement by hand, as it has been sent all along.
         assert_eq!(heart_rate(true).as_bytes(), [0x08, 1, 0x18, 40, 0x38, 1, 0x40, 3]);
         assert_eq!(heart_rate(false).as_bytes(), [0x18, 40, 0x38, 1, 0x40, 3]);
@@ -1841,6 +1932,7 @@ mod menu {
                     Row::Weight => Some(Hit::Setting(Tap::PickWeight)),
                     Row::Height => Some(Hit::Setting(Tap::PickHeight)),
                     Row::HeartMonitor => Some(Hit::Setting(Tap::NextHeartMonitor)),
+                    Row::HeartAlert => Some(Hit::Setting(Tap::NextHeartAlert)),
                     Row::Volume => Some(Hit::Setting(Tap::NextVolume)),
                     Row::Quiet => Some(Hit::Setting(Tap::PickQuietTime)),
                     Row::MoveAlert => Some(Hit::Setting(Tap::PickMoveTime)),

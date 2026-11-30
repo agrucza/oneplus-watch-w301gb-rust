@@ -90,27 +90,65 @@ fn pattern(index: usize) -> u16 {
     (x >> 13) as u16 ^ index as u16
 }
 
-/// Write and read back 64 words spread over the first megabyte. Run at
-/// every boot before anything is put into the memory.
+/// How many words the quick check tries.
+const CHECKED: usize = 64 + 24;
+
+/// Where the quick check's word `i` lies, counted in words: 64 spread
+/// over the first half megabyte, then one for every address line (the
+/// words 1, 2, 4 and so on up to the memory's upper half) and the last
+/// word of all. With word 0 among the first, a line that is stuck or
+/// joined to another makes two of these fall on one place, and what was
+/// written to the first is gone when it is read.
+const fn checked_word(i: usize) -> usize {
+    match i {
+        0..64 => i * 4099,
+        64..87 => 1 << (i - 64),
+        _ => SIZE / 2 - 1,
+    }
+}
+
+// No two of them on one place, and all inside the memory.
+const _: () = {
+    let mut i = 0;
+    while i < CHECKED {
+        assert!(checked_word(i) < SIZE / 2);
+        let mut j = i + 1;
+        while j < CHECKED {
+            assert!(checked_word(i) != checked_word(j));
+            j += 1;
+        }
+        i += 1;
+    }
+};
+
+/// Write and read back a few words all over the memory, where the frames
+/// lie included. Run at every boot before anything is put into the
+/// memory.
 pub fn quick_check(log: &mut Log) -> bool {
     let mem = BASE as *mut u16;
     let mut bad = 0;
+    let mut first_bad = None;
     unsafe {
-        for i in 0..64 {
-            write_volatile(mem.add(i * 4099), pattern(i));
+        for i in 0..CHECKED {
+            write_volatile(mem.add(checked_word(i)), pattern(i));
         }
-        for i in 0..64 {
-            bad += (read_volatile(mem.add(i * 4099)) != pattern(i)) as u32;
+        for i in 0..CHECKED {
+            let got = read_volatile(mem.add(checked_word(i)));
+            if got != pattern(i) {
+                bad += 1;
+                first_bad.get_or_insert((i, got));
+            }
         }
     }
-    if bad != 0 {
-        let got = unsafe { read_volatile(mem) };
+    if let Some((i, got)) = first_bad {
         let _ = writeln!(
             log.stamp(),
-            "psram: quick check failed, {} of 64 words wrong (first word reads {:#06x}, expected {:#06x})",
+            "psram: quick check failed, {} of {} words wrong; the first at {:#010x} reads {:#06x}, expected {:#06x}",
             bad,
+            CHECKED,
+            BASE + 2 * checked_word(i),
             got,
-            pattern(0)
+            pattern(i)
         );
     }
     bad == 0

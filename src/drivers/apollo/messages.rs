@@ -54,6 +54,8 @@ pub const VERSION: u32 = 6;
 pub const SENSOR_NAMES: u32 = 52;
 pub const MOVE_REMINDER: u32 = 40;
 pub const DAILY: u32 = 81;
+/// The heart rate is high at rest (`heart_warning`).
+pub const HEART_WARNING: u32 = 55;
 /// A goal of the day is reached (`goal_reached`).
 pub const GOAL_REACHED: u32 = 96;
 /// The goals of the day (`daily_goals`).
@@ -499,7 +501,8 @@ pub struct Compass {
 /// - 7: seconds between two reports.
 /// - 2 and 4: the warning for a high heart rate, switch and limit in
 ///   beats a minute (`lcAlgoHeartReteEarlyWarnning`, 0x322A8); the
-///   warning comes as kind 55 (start time, lowest, highest). Zero here.
+///   warning comes as kind 55 (start time, lowest, highest). Zero here;
+///   see `heart_monitor`.
 /// - 3, 5, 6: never read by the Apollo. The stock app sends 40 in 3.
 ///
 /// Results come back as kind `HEART`, field 8 = 3 for the heart rate:
@@ -529,9 +532,49 @@ pub fn heart_rate(on: bool) -> Encoder {
 /// and so gets no results while monitoring; asking for them is this
 /// firmware's own, read in the Apollo (0x311E4, 0x37120: reports go out
 /// while worn and field 1 is not 0) and not a path the stock app takes.
-pub fn heart_monitor(mode: u8, report_s: u16) -> Encoder {
+///
+/// `alert` is the Apollo's warning for a high heart rate at rest: the
+/// limit in beats a minute, or `None` for no warning (field 2 the
+/// switch, field 4 the limit, which the stock app leaves at 100). Read
+/// in the Apollo's image 0704 (`lcAlgoHeartReteEarlyWarnning`, 0x322A8,
+/// run for every heart rate of 40 to 220 the algorithm puts out):
+///
+/// - It needs field 2 and one of the modes 1 and 2; a measurement by
+///   hand alone does not count.
+/// - A count begins with a rate at or above the limit while the arm is
+///   still (its motion figures low, the rate's quality at least 3) and
+///   takes every rate after it; a gap of 4 s between two rates, or
+///   motion, ends it. After 30 rates, if their mean is at or above the
+///   limit, the warning is due. With one rate a second that is half a
+///   minute; mode 1 lights the sensor for 30 s at a time, so it is mode
+///   2 that can get there (the rate of the rates is not read).
+/// - The warning is sent by `lcAlgoNotifyHrReminder` (0x32190, run from
+///   a periodic routine) only while the wear state is "on the wrist",
+///   and only after the capacitive sensor, asked once more
+///   (`lcAlgoOffbodySwitchMode`), has answered with its value 2; any
+///   other answer drops the warning. That exchange was read as far as
+///   these two routines, not into the sensor's driver.
+/// - No further warning for 600 s, and for 1800 s, after two marks of
+///   time this routine reads; where they are set was not read.
+pub fn heart_monitor(mode: u8, report_s: u16, alert: Option<u8>) -> Encoder {
     let on = mode != 0;
-    Encoder::new().number(1, on as u32).number(3, 40).number(4, 100).number(7, if on { report_s as u32 } else { 1 }).number(8, mode as u32)
+    Encoder::new()
+        .number(1, on as u32)
+        .number(2, alert.is_some() as u32)
+        .number(3, 40)
+        .number(4, alert.unwrap_or(100) as u32)
+        .number(7, if on { report_s as u32 } else { 1 })
+        .number(8, mode as u32)
+}
+
+/// The Apollo's warning for a high heart rate at rest (kind
+/// `HEART_WARNING`): the lowest and the highest rate of the half minute
+/// it was counted over. Field 1 is when the count began, 2 the lowest,
+/// 3 the highest (the stock app's descriptor at 0x081E4214 and the
+/// Apollo's sender, 0x321C4).
+pub fn heart_warning(payload: &[u8]) -> Option<(u8, u8)> {
+    let number = |field| Fields(payload).find(|&(tag, _)| tag == field).and_then(|(_, value)| value.as_u32());
+    Some((number(2)? as u8, number(3)? as u8))
 }
 
 /// The wearer's body, for the Apollo's reckoning of distance and
@@ -723,6 +766,9 @@ pub struct Readings {
     /// `HEART`, field 2; the stock app logs that field as "hr" at
     /// 0x0806CB8A). 0 while the Apollo has no result yet.
     pub heart_bpm: Option<u32>,
+    /// What the latest heart report says of itself (field 25): 0
+    /// nothing yet, 1 valid, 2 failed, 3 not worn (`services::heart`).
+    pub heart_status: Option<u32>,
     /// The compass's latest report, while it is switched on.
     pub compass: Option<Compass>,
     /// The satellite receiver's latest report, while it is switched on.
@@ -884,7 +930,8 @@ impl Readings {
                 if n(8).is_none_or(|kind| kind == 3) {
                     let bpm = n(2).unwrap_or(0);
                     self.heart_bpm = Some(bpm);
-                    if n(25) == Some(1) && n(4).unwrap_or(0) >= 3 && (40..=220).contains(&bpm) {
+                    self.heart_status = n(25);
+                    if n(25) == Some(crate::services::heart::VALID) && n(4).unwrap_or(0) >= 3 && (40..=220).contains(&bpm) {
                         self.heart_last = Some(bpm);
                     }
                 }

@@ -28,6 +28,9 @@ pub const FILE_SIZE: usize = 384;
 pub const LEVELS: u8 = 4;
 /// The times to choose from after which the display goes dark, seconds.
 pub const TIMEOUTS: [u16; 4] = [10, 15, 30, 60];
+/// The limits to choose from for the warning about a high heart rate at
+/// rest, in beats a minute; `None` is no warning.
+pub const HEART_ALERTS: [Option<u8>; 7] = [None, Some(100), Some(110), Some(120), Some(130), Some(140), Some(150)];
 /// The daily step goals to choose from.
 pub const STEP_GOALS: [u32; 5] = [6_000, 8_000, 10_000, 12_000, 15_000];
 
@@ -50,6 +53,10 @@ pub struct Settings {
     pub step_goal: u32,
     /// Whether the Apollo measures the heart rate by itself.
     pub heart_monitor: HeartMonitor,
+    /// The Apollo warns when the heart rate at rest stays at or above
+    /// this many beats a minute; `None`: no warning. It can only do so
+    /// while it measures by itself (`heart_monitor`).
+    pub heart_alert: Option<u8>,
     /// How loud sounds are, 0 (quiet) up to `VOLUMES - 1`.
     pub volume: u8,
     /// Whether things that happen (the charger put on, the battery low,
@@ -177,6 +184,7 @@ pub enum Tap {
     NextDisplayOff,
     NextStepGoal,
     NextHeartMonitor,
+    NextHeartAlert,
     NextVolume,
     /// A volume step chosen outright, from 0 (the music page's buttons).
     Volume(u8),
@@ -214,6 +222,7 @@ impl Settings {
         move_time: (9 * 60, 21 * 60),
         step_goal: 10_000,
         heart_monitor: HeartMonitor::Off,
+        heart_alert: None,
         volume: 0,
         event_sounds: false,
         recent: [None; super::launcher::SHELF],
@@ -279,6 +288,12 @@ impl Settings {
                         settings.heart_monitor = monitor;
                     }
                 }
+                ("heart_alert", "off") => settings.heart_alert = None,
+                ("heart_alert", limit) => {
+                    if let Some(limit) = limit.parse::<u8>().ok().filter(|limit| HEART_ALERTS.contains(&Some(*limit))) {
+                        settings.heart_alert = Some(limit);
+                    }
+                }
                 ("volume", step) => {
                     if let Some(step) = step.parse::<u8>().ok().filter(|step| (1..=VOLUMES).contains(step)) {
                         settings.volume = step - 1;
@@ -326,6 +341,14 @@ impl Settings {
         let _ = writeln!(into, "move_time={:02}:{:02}-{:02}:{:02}", a, b, c, d);
         let _ = writeln!(into, "step_goal={}", self.step_goal);
         let _ = writeln!(into, "heart_monitor={}", self.heart_monitor.word());
+        match self.heart_alert {
+            None => {
+                let _ = writeln!(into, "heart_alert=off");
+            }
+            Some(limit) => {
+                let _ = writeln!(into, "heart_alert={}", limit);
+            }
+        }
         let _ = writeln!(into, "volume={}", self.volume + 1);
         let _ = writeln!(into, "event_sounds={}", on(self.event_sounds));
         let _ = write!(into, "last_used=");
@@ -368,6 +391,7 @@ impl Settings {
             Tap::NextDisplayOff => Settings { display_off_s: next(&TIMEOUTS, self.display_off_s), ..self },
             Tap::NextStepGoal => Settings { step_goal: next(&STEP_GOALS, self.step_goal), ..self },
             Tap::NextHeartMonitor => Settings { heart_monitor: next(&HeartMonitor::ALL, self.heart_monitor), ..self },
+            Tap::NextHeartAlert => Settings { heart_alert: next(&HEART_ALERTS, self.heart_alert), ..self },
             Tap::NextVolume => Settings { volume: (self.volume + 1) % VOLUMES, ..self },
             Tap::Volume(step) => Settings { volume: step.min(VOLUMES - 1), ..self },
             Tap::EventSounds => Settings { event_sounds: !self.event_sounds, ..self },

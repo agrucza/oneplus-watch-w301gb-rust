@@ -211,6 +211,13 @@ fn main() {
             alerts.add(Alert { kind: Kind::GoalReached, at: Some((17, 5)) });
             w301_host::app::alerts::draw(&mut frame, &whole, &alerts)
         }
+        Some("alerts-heart") => {
+            use w301_host::app::alerts::{Alert, Alerts, Kind};
+            let mut alerts = Alerts::new();
+            alerts.add(Alert { kind: Kind::Move, at: Some((15, 40)) });
+            alerts.add(Alert { kind: Kind::HighHeart, at: Some((17, 5)) });
+            w301_host::app::alerts::draw(&mut frame, &whole, &alerts)
+        }
         Some("alerts-battery") => {
             use w301_host::app::alerts::{Alert, Alerts, Fault, Kind};
             let mut alerts = Alerts::new();
@@ -233,14 +240,15 @@ fn main() {
                 temperatures: Some([26.8, 27.1, 30.2]),
                 barometer: Some((101_320.0, 118.0)),
                 heart_bpm: None,
+                heart_last: Some(64),
                 lux: Some(143),
                 bluetooth_connected: true,
                 worn: Some(false),
                 measuring_heart: false,
+                heart_status: None,
+                heart_stopped: None,
                 brightness_step: None,
                 brightness: 128,
-                last_button: "lower: short press",
-                last_touch: None,
             });
             status::background(&mut frame, &whole);
             for (row, line) in lines.iter().enumerate() {

@@ -9,8 +9,10 @@
 //! - `State`: what the main task knows that the display shows. The main
 //!   task puts a fresh copy here on every pass; the display task takes a
 //!   copy when it draws.
-//! - Events for the screen (clicks, wrist gestures, light readings), in a
-//!   short queue. A full queue drops the newest event.
+//! - Events for the screen (clicks, wrist gestures, alerts), in a short
+//!   queue. A full queue drops the newest event; that is counted, and the
+//!   main task says so in the log. Light readings, four a second, have a
+//!   queue of their own, so that they cannot crowd the others out.
 //! - Whether the picture is visible, for the main task to tell the Apollo.
 //! - A request to switch the watch off, which the main task passes to the
 //!   Apollo.
@@ -18,7 +20,7 @@
 //!   by the display task, written back to the file by the main task.
 
 use core::cell::Cell;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
@@ -38,6 +40,8 @@ pub struct State {
     pub bluetooth_connected: bool,
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,
+    /// The last one ended by itself a moment ago, and why.
+    pub heart_stopped: Option<crate::services::heart::Stop>,
     /// A reset comes back to this firmware (`Server::staying`).
     pub stays: bool,
 }
@@ -62,9 +66,14 @@ static STATE: Mutex<CriticalSectionRawMutex, Cell<State>> = Mutex::new(Cell::new
     lux: None,
     bluetooth_connected: false,
     measuring_heart: false,
+    heart_stopped: None,
     stays: false,
 }));
 static EVENTS: Channel<CriticalSectionRawMutex, Event, 8> = Channel::new();
+/// Light readings in lux, apart from the other events.
+static LIGHT: Channel<CriticalSectionRawMutex, u32, 4> = Channel::new();
+/// Events that found the queue full, since the last look.
+static LOST: AtomicU32 = AtomicU32::new(0);
 static VISIBLE: AtomicBool = AtomicBool::new(true);
 static POWER_OFF: AtomicBool = AtomicBool::new(false);
 static COMPASS: AtomicBool = AtomicBool::new(false);
@@ -83,19 +92,36 @@ pub fn state() -> State {
     STATE.lock(|cell| cell.get())
 }
 
-/// Hand an event to the display task.
+/// Hand an event to the display task. A light reading that finds its
+/// queue full is let go, a newer one follows; any other event that is
+/// not taken is counted (`take_lost`).
 pub fn send(event: Event) {
-    let _ = EVENTS.try_send(event);
+    match event {
+        Event::Light(lux) => {
+            let _ = LIGHT.try_send(lux);
+        }
+        event => {
+            if EVENTS.try_send(event).is_err() {
+                LOST.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+}
+
+/// How many events were not taken since the last call.
+pub fn take_lost() -> u32 {
+    LOST.swap(0, Ordering::Relaxed)
 }
 
 /// Wait until there is an event for the screen, `limit` at most.
 pub async fn wait_event(limit: embassy_time::Duration) {
-    let _ = embassy_time::with_timeout(limit, EVENTS.ready_to_receive()).await;
+    let any = embassy_futures::select::select(EVENTS.ready_to_receive(), LIGHT.ready_to_receive());
+    let _ = embassy_time::with_timeout(limit, any).await;
 }
 
 /// The next event for the screen, if there is one.
 pub fn next_event() -> Option<Event> {
-    EVENTS.try_receive().ok()
+    EVENTS.try_receive().ok().or_else(|| LIGHT.try_receive().ok().map(Event::Light))
 }
 
 pub fn set_visible(visible: bool) {

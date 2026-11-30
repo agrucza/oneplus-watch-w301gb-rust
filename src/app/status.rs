@@ -14,8 +14,7 @@
 use core::fmt::{self, Write};
 
 use embedded_graphics::pixelcolor::Rgb565;
-use embedded_graphics::prelude::*;
-use embedded_graphics::primitives::{Circle, PrimitiveStyle, Rectangle};
+use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::theme::{self, BONE, C, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
@@ -25,7 +24,7 @@ use crate::services::font_data::{NW_LABEL, NW_MONO};
 pub use super::theme::whole;
 
 /// What the page shows.
-pub struct Status<'a> {
+pub struct Status {
     pub time: Option<Time>,
     pub uptime_s: u64,
     /// Percent, millivolts, USB power present.
@@ -39,8 +38,12 @@ pub struct Status<'a> {
     pub temperatures: Option<[f32; 3]>,
     /// Pascal, metres.
     pub barometer: Option<(f32, f32)>,
-    /// Beats per minute; 0 while there is no result yet.
+    /// Beats per minute from a measurement that runs; 0 while there is
+    /// no result yet.
     pub heart_bpm: Option<u32>,
+    /// The latest rate the Apollo's own monitoring called valid; `None`
+    /// with the monitoring off.
+    pub heart_last: Option<u32>,
     /// Ambient light in lux.
     pub lux: Option<u32>,
     pub bluetooth_connected: bool,
@@ -49,14 +52,16 @@ pub struct Status<'a> {
     pub worn: Option<bool>,
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,
+    /// What the Apollo's latest heart report says of itself
+    /// (`services::heart`).
+    pub heart_status: Option<u32>,
+    /// The last measurement ended by itself a moment ago, and why.
+    pub heart_stopped: Option<crate::services::heart::Stop>,
     /// Fixed brightness step, 1-based, and the number of steps; `None`
     /// while the brightness follows the light.
     pub brightness_step: Option<(usize, usize)>,
     /// What the panel is set to, 0 to 255.
     pub brightness: u8,
-    pub last_button: &'a str,
-    /// Where the glass was last touched, if that is newer than the button.
-    pub last_touch: Option<(u16, u16)>,
 }
 
 /// The value of a row, in capitals, padded with spaces to the row's width.
@@ -71,6 +76,12 @@ impl Line {
     fn as_str(&self) -> &str {
         core::str::from_utf8(&self.text[..self.width]).unwrap_or("")
     }
+}
+
+/// A row's value as text, for tests.
+#[allow(dead_code)]
+pub fn text_of(line: &Line) -> &str {
+    line.as_str()
 }
 
 /// Collects the text of a row as it is written, in capitals.
@@ -114,7 +125,7 @@ const LAYOUT: [(&str, usize); LINES] = [
     ("LIGHT", 20),
     ("WRIST", 20),
     ("LINK", 20),
-    ("INPUT", 20),
+    ("HEART", 20),
     ("UP", 20),
     ("PANEL", 20),
 ];
@@ -138,11 +149,6 @@ pub fn line_rect(row: usize) -> Rectangle {
     NW_MONO.rect(x, top(row), width)
 }
 
-/// The rectangle the dot for a touch at (x, y) covers.
-pub fn dot_rect(x: u16, y: u16) -> Rectangle {
-    Rectangle::with_center(Point::new(x as i32, y as i32), Size::new(15, 15))
-}
-
 /// Paint inside `area` what the page shows whatever the values are:
 /// black, the title, the labels and the dividers between the rows.
 pub fn background<D: Paint>(target: &mut D, area: &Rectangle) {
@@ -157,13 +163,6 @@ pub fn background<D: Paint>(target: &mut D, area: &Rectangle) {
     }
 }
 
-/// Mark the place of a touch with a dot.
-pub fn dot<D: DrawTarget<Color = Rgb565>>(target: &mut D, x: u16, y: u16) {
-    let _ = Circle::with_center(Point::new(x as i32, y as i32), 13)
-        .into_styled(PrimitiveStyle::with_fill(YELLOW))
-        .draw(target);
-}
-
 /// Draw the value of `row`, inside `clip` only, over a background that
 /// is already painted.
 pub fn draw_line<D: Paint>(target: &mut D, clip: &Rectangle, row: usize, line: &Line) {
@@ -172,7 +171,7 @@ pub fn draw_line<D: Paint>(target: &mut D, clip: &Rectangle, row: usize, line: &
 }
 
 /// Work out the text of every row.
-pub fn compose(s: &Status<'_>) -> [Line; LINES] {
+pub fn compose(s: &Status) -> [Line; LINES] {
     const DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
     let mut time = Writer::new();
     match s.time {
@@ -250,22 +249,27 @@ pub fn compose(s: &Status<'_>) -> [Line; LINES] {
     let mut link = Writer::new();
     let _ = write!(link, "{}", if s.bluetooth_connected { "connected" } else { "idle" });
 
-    let mut event = Writer::new();
-    match s.last_touch {
-        _ if s.measuring_heart => match s.heart_bpm {
-            Some(bpm) if bpm != 0 => {
-                let _ = write!(event, "heart {} bpm", bpm);
-            }
-            _ => {
-                let _ = write!(event, "heart: measuring");
-            }
-        },
-        Some((x, y)) => {
-            let _ = write!(event, "touch {}, {}", x, y);
-        }
-        None => {
-            let _ = write!(event, "{}", s.last_button);
-        }
+    // The heart rate: a measurement by hand while one runs (what it
+    // says of itself, or its rate), why the last one ended by itself
+    // for a moment after, and otherwise the monitoring's latest rate.
+    let mut heart = Writer::new();
+    let heart_color = if s.measuring_heart || s.heart_stopped.is_some() { YELLOW } else { BONE };
+    {
+        use crate::services::heart::{Stop, FAILED, NOT_WORN};
+        let _ = match (s.measuring_heart, s.heart_stopped) {
+            (true, _) => match (s.heart_status, s.heart_bpm) {
+                (Some(NOT_WORN), _) => write!(heart, "not worn"),
+                (Some(FAILED), _) => write!(heart, "failed"),
+                (_, Some(bpm)) if bpm != 0 => write!(heart, "{} bpm", bpm),
+                _ => write!(heart, "measuring"),
+            },
+            (false, Some(Stop::NotWorn)) => write!(heart, "off: not worn"),
+            (false, Some(Stop::TimeUp)) => write!(heart, "off after 2 min"),
+            (false, None) => match s.heart_last {
+                Some(bpm) => write!(heart, "{} bpm", bpm),
+                None => write!(heart, "--"),
+            },
+        };
     }
 
     let mut up = Writer::new();
@@ -290,7 +294,7 @@ pub fn compose(s: &Status<'_>) -> [Line; LINES] {
         light.line(4, BONE),
         wear.line(5, BONE),
         link.line(6, if s.bluetooth_connected { GREEN } else { CHROME }),
-        event.line(7, YELLOW),
+        heart.line(7, heart_color),
         up.line(8, BONE),
         brightness.line(9, CHROME),
     ]

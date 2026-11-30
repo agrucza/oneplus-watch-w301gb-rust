@@ -237,6 +237,12 @@ impl Music {
         self.playing.is_some() || self.pending.is_some()
     }
 
+    /// True while the chip asks for music every fraction of a second: a
+    /// title plays or is about to, and is not paused.
+    pub fn streaming(&self) -> bool {
+        self.pending.is_some() || self.playing.as_ref().is_some_and(|p| !p.paused)
+    }
+
     fn close(&mut self) {
         if let Some(playing) = self.playing.take() {
             playing.file.close();

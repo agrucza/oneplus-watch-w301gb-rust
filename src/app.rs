@@ -853,10 +853,6 @@ struct Tracking {
     /// For every page: which of its frames holds its latest picture
     /// (0 or 1; always 0 for a page with one frame).
     front: [usize; Page::COUNT],
-    /// Where the status page was tapped, the latest 64 places; drawn as
-    /// dots.
-    dots: [(u16, u16); 64],
-    dot_count: usize,
 }
 
 impl Tracking {
@@ -879,8 +875,6 @@ impl Tracking {
             lines: None,
             damage: [const { Damage::new() }; Page::COUNT],
             front: [0; Page::COUNT],
-            dots: [(0, 0); 64],
-            dot_count: 0,
         }
     }
 }
@@ -917,9 +911,6 @@ struct Screen {
     /// When a finger or a button was last used.
     active_at: Instant,
     wear: WearView,
-    last_button: &'static str,
-    /// Where the glass was last touched, if that is newer than the button.
-    last_touch: Option<(u16, u16)>,
     /// What the alerts page lists.
     alerts: alerts::Alerts,
     /// The launcher, and whether the page shown was opened from it: the
@@ -1025,8 +1016,6 @@ impl Screen {
             visible_since: Instant::now(),
             active_at: Instant::now(),
             wear: WearView::new(),
-            last_button: "no button yet",
-            last_touch: None,
             alerts: alerts::Alerts::new(),
             launcher: launcher::Launcher::new(shared::settings().recent),
             from_launcher: false,
@@ -1083,7 +1072,6 @@ impl Screen {
 
         let taken = match action {
             Action::HomeOrSleep => {
-                self.last_button = "button: home / sleep";
                 if self.visible && self.page != Page::Face {
                     // Lit, on another page: back to the launcher if the
                     // page was opened from it, to the watch face otherwise.
@@ -1099,17 +1087,14 @@ impl Screen {
                 }
             }
             Action::PowerMenu => {
-                self.last_button = "button: power page";
                 self.open(Page::Power, log).await
             }
             Action::Open(page) => {
-                self.last_button = "button: open a page";
                 // On that page already: back to the watch face.
                 let page = if self.visible && self.page == page { Page::Face } else { page };
                 self.open(page, log).await
             }
             Action::StepBrightness => {
-                self.last_button = "button: brightness";
                 self.set(settings::Tap::NextBrightness, log);
                 true // `fade` takes it from here
             }
@@ -1119,7 +1104,6 @@ impl Screen {
         if !taken {
             let _ = writeln!(log.stamp(), "display: the panel did not take the command");
         }
-        self.last_touch = None;
         self.drawn_for = None; // show the change at once
     }
 
@@ -1265,8 +1249,7 @@ impl Screen {
     /// to the left on the status page) the page gives `motion::GIVE`
     /// pixels and goes back. All of that is laid down in `pages::drag`.
     /// A long press on the face or the status page opens a page of its
-    /// own, which a tap leaves again. A tap on the status page leaves a
-    /// dot.
+    /// own, which a tap leaves again.
     fn touch_gesture(&mut self, gesture: Gesture, log: &mut Log) {
         match gesture {
             // The page for setting a time and the settings list follow
@@ -1346,9 +1329,6 @@ impl Screen {
                     // The tap is used up: it is not also a tap on the
                     // page it opened.
                     return;
-                }
-                if self.page == Page::Status {
-                    self.dot(x as u16, y as u16);
                 }
                 if let (Some(page), None) = (pages::tap(self.page), self.pull) {
                     self.go_to(page, log);
@@ -1690,22 +1670,6 @@ impl Screen {
             2 => 1 - self.t.front[page.index()],
             _ => 0,
         }
-    }
-
-    /// Leave a dot on the status page.
-    fn dot(&mut self, x: u16, y: u16) {
-        // Kept in a list, from which they are drawn. The oldest gives way
-        // to the newest; both places have changed.
-        let slot = self.t.dot_count % self.t.dots.len();
-        if self.t.dot_count >= self.t.dots.len() {
-            let (old_x, old_y) = self.t.dots[slot];
-            self.t.damage[Page::Status.index()].add(status::dot_rect(old_x, old_y));
-        }
-        self.t.dots[slot] = (x, y);
-        self.t.dot_count += 1;
-        self.t.damage[Page::Status.index()].add(status::dot_rect(x, y));
-        self.last_touch = Some((x, y));
-        self.changed = true;
     }
 
     /// A new light reading, in lux.
@@ -2199,14 +2163,17 @@ impl Screen {
             temperatures: readings.and_then(|r| r.temperatures),
             barometer: readings.and_then(|r| r.barometer),
             heart_bpm: readings.and_then(|r| r.heart_bpm),
+            // As on the watch face: with the Apollo's monitoring on, the
+            // latest value it called valid.
+            heart_last: readings.and_then(|r| r.heart_last).filter(|_| self.settings.heart_monitor != settings::HeartMonitor::Off),
             lux,
             bluetooth_connected,
             worn,
             measuring_heart,
+            heart_status: readings.and_then(|r| r.heart_status),
+            heart_stopped: shared::state().heart_stopped,
             brightness_step: self.settings.brightness.map(|n| (n as usize + 1, BRIGHTNESS.len())),
             brightness: self.level,
-            last_button: self.last_button,
-            last_touch: self.last_touch,
         });
         for row in 0..status::LINES {
             if self.t.lines.map_or(true, |old| old[row] != lines[row]) {
@@ -2222,16 +2189,10 @@ impl Screen {
         // Repaint each changed rectangle: background, then whatever
         // reaches into it, in the order it lies on the screen. Drawing is
         // cut off at the rectangle's edge.
-        let dots = &self.t.dots[..self.t.dot_count.min(self.t.dots.len())];
         let mut canvas = self.panel.canvas(frame);
         for area in changes.rects(status::whole()) {
             canvas.clip_to(&area);
             status::background(&mut canvas, &area);
-            for &(x, y) in dots {
-                if face::overlap(&status::dot_rect(x, y), &area) {
-                    status::dot(&mut canvas, x, y);
-                }
-            }
             for (row, line) in lines.iter().enumerate() {
                 if face::overlap(&status::line_rect(row), &area) {
                     status::draw_line(&mut canvas, &area, row, line);
@@ -2429,6 +2390,12 @@ const POWER_OFF_MS: u64 = 500;
 /// How long the notice of an empty battery stands before the watch
 /// switches itself off.
 const EMPTY_OFF_AFTER: Duration = Duration::from_secs(5);
+
+/// A measurement by hand that is to end and could not be told so is
+/// tried again after this long; one that ended by itself is named on
+/// the status page for this long.
+const HEART_STOP_RETRY: Duration = Duration::from_secs(2);
+const HEART_STOPPED_SHOWN: Duration = Duration::from_secs(10);
 
 const LIGHT_INTERVAL: Duration = Duration::from_millis(250);
 /// The sensor reads 0 until its first measurement is finished (measured:
@@ -2914,6 +2881,11 @@ async fn main_loop(
     let mut log = Log::get();
     let mut last_save = Instant::now();
     let mut measuring_heart = false;
+    // Since when the measurement runs; when ending it by itself was last
+    // tried; and the one that ended by itself, for the status page.
+    let mut heart_since = Instant::now();
+    let mut heart_stop_tried: Option<Instant> = None;
+    let mut heart_stopped: Option<(crate::services::heart::Stop, Instant)> = None;
     // A sound for something that happened, to be played on the next pass.
     let mut event_sound: Option<usize> = None;
     // The recording, to be played back on the next pass.
@@ -3035,10 +3007,19 @@ async fn main_loop(
                 Action::Nothing => {}
                 Action::ToggleHeartRate => {
                     // Three pulses for start, two for stop.
-                    if let Some(apollo) = apollo.as_mut() {
-                        measuring_heart = !measuring_heart;
-                        apollo.measure_heart_rate(measuring_heart, &mut log).await;
-                        apollo.vibrate(200, 100, if measuring_heart { 3 } else { 2 }, &mut log).await;
+if let Some(apollo) = apollo.as_mut() {
+                        // The Apollo counts these: every "on" it took
+                        // needs its "off". So the state here only
+                        // follows a message that went out.
+                        if apollo.measure_heart_rate(!measuring_heart, &mut log).await {
+                            measuring_heart = !measuring_heart;
+                            heart_since = Instant::now();
+                            heart_stop_tried = None;
+                            heart_stopped = None;
+                            apollo.vibrate(200, 100, if measuring_heart { 3 } else { 2 }, &mut log).await;
+                        } else {
+                            let _ = writeln!(log.stamp(), "heart: the Apollo did not take the message; the measurement stays {}", if measuring_heart { "on" } else { "off" });
+                        }
                     }
                 }
                 Action::Restart => {
@@ -3050,6 +3031,29 @@ async fn main_loop(
                 _ if has_screen => shared::send(shared::Event::Act(action)),
                 _ => {}
             }
+        }
+        // A measurement by hand ends by itself when the Apollo's report
+        // says the watch is not worn, and after two minutes at the
+        // latest (the user's decisions; the Apollo ends none). Told as
+        // a stop by the button is, with two pulses; the status page
+        // says why for a while.
+        if measuring_heart {
+            if let Some(apollo) = apollo.as_mut() {
+                let due = crate::services::heart::stop_due(heart_since.elapsed().as_secs() as u32, apollo.readings.heart_status);
+                if let (Some(stop), true) = (due, heart_stop_tried.is_none_or(|at| at.elapsed() >= HEART_STOP_RETRY)) {
+                    heart_stop_tried = Some(Instant::now());
+                    let sent = apollo.measure_heart_rate(false, &mut log).await;
+                    let _ = writeln!(log.stamp(), "heart: the measurement is ended after {} s ({:?}): {}", heart_since.elapsed().as_secs(), stop, if sent { "sent" } else { "NOT sent, tried again shortly" });
+                    if sent {
+                        measuring_heart = false;
+                        heart_stopped = Some((stop, Instant::now()));
+                        apollo.vibrate(200, 100, 2, &mut log).await;
+                    }
+                }
+            }
+        }
+        if heart_stopped.is_some_and(|(_, at)| at.elapsed() >= HEART_STOPPED_SHOWN) {
+            heart_stopped = None;
         }
         if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), log.partition()) {
             settings_save(partition, &settings, &mut log);
@@ -3275,6 +3279,11 @@ async fn main_loop(
             let _ = log.flush();
         }
         if power_off_at.is_some_and(|at| now_ms >= at) {
+            // What sounds is taken down first: the amplifier muted and
+            // powered down, the supplies off.
+            if let Some((audio, awake)) = sensors.audio.as_mut() {
+                audio.stop(awake, &mut sensors.bus, &mut log);
+            }
             let _ = writeln!(log.stamp(), "power: entering the STM32's Shutdown mode");
             let _ = log.flush();
             crate::hal::power::shutdown();
@@ -3286,6 +3295,7 @@ async fn main_loop(
                 lux: sensors.last_lux,
                 bluetooth_connected: server.connected,
                 measuring_heart,
+                heart_stopped: heart_stopped.map(|(stop, _)| stop),
                 stays: server.staying(),
             });
             if let Some(lux) = lux {
@@ -3340,7 +3350,7 @@ async fn main_loop(
                 apollo.set_raise_to_wake(settings.raise_to_wake);
                 apollo.set_quiet(settings.quiet.then_some(settings.quiet_time));
                 apollo.set_move_reminder(settings.move_reminder.then_some(settings.move_time));
-                apollo.set_heart_monitor(settings.heart_monitor.mode());
+                apollo.set_heart_monitor(settings.heart_monitor.mode(), settings.heart_alert);
                 apollo.set_step_goal(settings.step_goal);
                 // The age comes from the year of birth and the clock;
                 // without a clock it is left out.
@@ -3371,6 +3381,18 @@ async fn main_loop(
                         apollo.vibrate(200, 150, 2, &mut log).await;
                     }
                     let alert = alerts::Alert { kind: alerts::Kind::GoalReached, at: now.map(|t| (t.hour, t.minute)) };
+                    shared::send(shared::Event::Alert(alert, !quiet));
+                    event_sound = Some(sounds::MESSAGE);
+                }
+                // The heart rate stays high at rest, says the Apollo
+                // (`messages::heart_monitor`): told in the same way.
+                if apollo.take_heart_warning().is_some() {
+                    let now = clock::now();
+                    let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
+                    if !quiet {
+                        apollo.vibrate(200, 150, 2, &mut log).await;
+                    }
+                    let alert = alerts::Alert { kind: alerts::Kind::HighHeart, at: now.map(|t| (t.hour, t.minute)) };
                     shared::send(shared::Event::Alert(alert, !quiet));
                     event_sound = Some(sounds::MESSAGE);
                 }
@@ -3476,8 +3498,11 @@ async fn main_loop(
         // line says that it has nothing for us. The chip stays
         // connectable meanwhile, keeps what it has to say, and raises
         // that line, which wakes the link at once. So does the end of
-        // the quiet: a button, the Apollo, a lit display.
-        if quiet && !server.connected {
+        // the quiet: a button, the Apollo, a lit display. Not while
+        // music or a sound goes to headphones: the chip then asks for
+        // more every fraction of a second, and the link would be closed
+        // and opened again and again between two of its requests.
+        if quiet && !server.connected && !server.music.streaming() && !to_headphones {
             quiet_since.get_or_insert(Instant::now());
         } else {
             quiet_since = None;
@@ -3573,6 +3598,10 @@ async fn main_loop(
                 crate::hal::stop::forbid();
                 continue;
             }
+        }
+        let lost = shared::take_lost();
+        if lost > 0 {
+            let _ = writeln!(log.stamp(), "screen: {} events were not taken, the display task's queue being full", lost);
         }
         passes += 1;
         if passes_since.elapsed() >= Duration::from_secs(30) {

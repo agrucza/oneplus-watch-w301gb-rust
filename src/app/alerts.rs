@@ -2,8 +2,7 @@
 //! that lists it: the panel pulled up over the watch face, the design's
 //! "alerts".
 //!
-//! The one thing that raises an alert so far is the Apollo's reminder to
-//! move. The list is kept in memory only and starts empty.
+//! The list is kept in memory only and starts empty.
 
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
@@ -20,6 +19,8 @@ pub enum Kind {
     Move,
     /// The day's goal in steps is reached, says the Apollo.
     GoalReached,
+    /// The heart rate stays high at rest, says the Apollo.
+    HighHeart,
     /// The battery has got low.
     LowBattery,
     /// It has got lower still: the second warning.
@@ -106,6 +107,7 @@ fn look(kind: Kind) -> (Rgb565, &'static str, &'static str) {
     match kind {
         Kind::Move => (GREEN, "TIME TO MOVE", "SITTING FOR A WHILE"),
         Kind::GoalReached => (GREEN, "GOAL REACHED", "THE DAY'S STEPS ARE DONE"),
+        Kind::HighHeart => (SIGNAL, "HIGH HEART RATE", "AT REST, OVER THE LIMIT"),
         Kind::LowBattery => (YELLOW, "LOW BATTERY", "CHARGE SOON"),
         Kind::CriticalBattery => (SIGNAL, "BATTERY CRITICAL", "CHARGE NOW"),
         Kind::Empty => (SIGNAL, "BATTERY EMPTY", "SWITCHING OFF"),
