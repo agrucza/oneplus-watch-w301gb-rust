@@ -10,6 +10,7 @@ pub mod canvas;
 pub mod clock;
 pub mod damage;
 pub mod factory;
+pub mod fault;
 pub mod font;
 pub mod font_data;
 pub mod gestures;
@@ -21,6 +22,7 @@ pub mod music;
 pub mod pairing;
 pub mod playlist;
 pub mod search;
+pub mod stay;
 pub mod progress;
 #[allow(dead_code)] // some read helpers have no caller at the moment
 pub mod storage;

@@ -55,9 +55,11 @@ const HEARTBEAT: u32 = messages::HEARTBEAT;
 const ACK: u32 = messages::ACK;
 /// Frame flag: the sender wants an acknowledgement.
 const FLAG_WANTS_ACK: u8 = 0x02;
-/// How often the setup status is tried, and the pause between tries.
+/// The setup status is tried this often with the short pause between
+/// tries, and from then on with the long one, for as long as it takes.
 const SETUP_TRIES: u32 = 10;
 const SETUP_RETRY: Duration = Duration::from_secs(3);
+const SETUP_RETRY_SLOW: Duration = Duration::from_secs(30);
 // Parts of the stock start-up exchange that are written but switched off:
 // each is sent by the stock app, but what the Apollo does with it has not
 // been read through yet. One is switched on at a time, once it has been.
@@ -165,6 +167,16 @@ pub struct Apollo {
     setup_sequence: u32,
     setup_tries: u32,
     setup_acknowledged: bool,
+    /// The Apollo asked for a heartbeat as it does at its start, and has
+    /// not announced itself since.
+    started: bool,
+    /// How often the Apollo started again while this firmware ran, and
+    /// whether the main task is still to hear of the last time.
+    restarts: u32,
+    restarted_pending: bool,
+    /// The frames taken last of those to be acknowledged.
+    taken: messages::Taken,
+    repeats: u32,
     /// The two daily windows the user has set (`None`: off), and what the
     /// Apollo was last told about each.
     quiet: Option<(u16, u16)>,
@@ -297,6 +309,11 @@ impl Apollo {
             setup_sequence: 0,
             setup_tries: 0,
             setup_acknowledged: false,
+            started: false,
+            restarts: 0,
+            restarted_pending: false,
+            taken: messages::Taken::new(),
+            repeats: 0,
             quiet: None,
             quiet_told: None,
             move_reminder: None,
@@ -547,14 +564,14 @@ impl Apollo {
         if SEND_VERSION && announced {
             self.send(messages::VERSION, messages::version(VERSION_TEXT).as_bytes(), log).await;
         }
-        if !self.setup_acknowledged && self.setup_tries < SETUP_TRIES && self.setup_due.is_some_and(|due| Instant::now() >= due) {
+        if !self.setup_acknowledged && self.setup_due.is_some_and(|due| Instant::now() >= due) {
             self.setup_tries += 1;
-            self.setup_due = Some(Instant::now() + SETUP_RETRY);
+            self.setup_due = Some(Instant::now() + if self.setup_tries < SETUP_TRIES { SETUP_RETRY } else { SETUP_RETRY_SLOW });
             if self.send(messages::SETUP_STATUS, messages::setup_finished().as_bytes(), log).await {
                 self.setup_sequence = self.sequence;
             }
             if self.setup_tries == SETUP_TRIES {
-                let _ = writeln!(log.stamp(), "apollo: setup status never acknowledged; wear detection will stay off");
+                let _ = writeln!(log.stamp(), "apollo: setup status not acknowledged in {} tries; tried on every {} s (no wear detection and no settings until then)", SETUP_TRIES, SETUP_RETRY_SLOW.as_secs());
             }
         }
         // The screen state: once after the setup status (the stock app
@@ -798,6 +815,45 @@ impl Apollo {
         self.step_goal = GOAL_FOR_TEST.unwrap_or(steps);
     }
 
+    /// Whether the Apollo started again since the last call. It then
+    /// knows nothing of what it was told: the settings are sent again
+    /// from here, and a measurement it was running is over.
+    pub fn take_restarted(&mut self) -> bool {
+        core::mem::take(&mut self.restarted_pending)
+    }
+
+    /// The Apollo has announced itself a second time: it started again
+    /// while this firmware ran. It keeps nothing it was told across its
+    /// start (`messages`), so the start-up exchange begins anew and
+    /// every setting counts as not told.
+    fn started_again(&mut self, log: &mut Log) {
+        self.restarts += 1;
+        self.restarted_pending = true;
+        let _ = writeln!(log.stamp(), "apollo: it has started again (time {} since this firmware's start); the time, the setup status and all settings are sent again", self.restarts);
+        self.setup_due = Some(Instant::now());
+        self.setup_sequence = 0;
+        self.setup_tries = 0;
+        self.setup_acknowledged = false;
+        self.time_changed = false;
+        self.screen_told = None;
+        self.raise_to_wake_told = None;
+        self.quiet_told = None;
+        self.move_reminder_told = None;
+        self.heart_monitor_told = None;
+        self.step_goal_told = None;
+        self.body_told = None;
+        // Its switches are off again.
+        self.compass_told = false;
+        self.gps_told = false;
+        self.gps_time_due = false;
+        self.readings.compass = None;
+        self.readings.gps = None;
+        self.readings.heart_bpm = None;
+        self.readings.heart_status = None;
+        self.key_down_at = None;
+        self.apollo_log = 0;
+    }
+
     /// Whether the Apollo said since the last call that the day's goal
     /// in steps is reached.
     pub fn take_goal_reached(&mut self) -> bool {
@@ -889,6 +945,8 @@ impl Apollo {
         let block: &[u8; BLOCK] = self.rx;
         let mut frames = 0;
         let mut i = 0;
+        // The Apollo announced itself a second time in this block.
+        let mut again = false;
         // A block of the Apollo's log text: 0x7F, type, length, text.
         if block[0] == 0x7F && block[1] <= 1 && block[2] < 0xFE {
             let text = &block[3..3 + (block[2] as usize).min(BLOCK - 3)];
@@ -919,6 +977,7 @@ impl Apollo {
                 continue;
             }
             frames += 1;
+            let wants_ack = block[i + 3] & FLAG_WANTS_ACK != 0;
             let body = &block[i + 12..end];
             // Body: field 1 = sequence (tag byte 0x08), then one sub-message.
             let mut sequence = None;
@@ -935,8 +994,34 @@ impl Apollo {
                 Some((kind, _)) => (Some(kind), &rest[..0]),
                 None => (None, &rest[..0]),
             };
+            // The Apollo's heartbeat request comes at its start, when it
+            // counts its frames from 1 again.
+            if kind == Some(HEARTBEAT) {
+                self.taken.clear();
+            }
+            // A frame it sends again because our acknowledgement did not
+            // reach it: acknowledged once more, not acted on twice.
+            if let (true, Some(sq), Some(k)) = (wants_ack, sequence, kind) {
+                if self.taken.repeated(sq, k) {
+                    self.repeats += 1;
+                    if self.repeats <= 20 {
+                        let _ = writeln!(log.stamp(), "apollo: kind {} (sequence {}) came again; acknowledged again, not acted on twice", k, sq);
+                    }
+                    if self.acks_pending < self.acks.len() {
+                        self.acks[self.acks_pending] = (sq, k);
+                        self.acks_pending += 1;
+                    }
+                    i = end + 1;
+                    continue;
+                }
+            }
             if let Some(kind) = kind {
                 self.readings.update(kind, payload);
+                if kind == messages::RESET_INFO {
+                    if let Some((shutdown, reason)) = self.readings.apollo_reset {
+                        let _ = writeln!(log.stamp(), "apollo: its start: shutdown type {}, reset reason {}", shutdown, reason);
+                    }
+                }
                 if kind == messages::KEY {
                     let (event, at) = messages::key_event(payload);
                     self.last_key = Some(event);
@@ -979,10 +1064,19 @@ impl Apollo {
                     let _ = writeln!(log);
                 }
             }
-            if kind == Some(messages::SENSOR_NAMES) && self.setup_due.is_none() {
+            if kind == Some(messages::SENSOR_NAMES) {
                 // The Apollo has announced itself: the stock app's moment
-                // for its start-up messages.
-                self.setup_due = Some(Instant::now());
+                // for its start-up messages. Measured at six starts: its
+                // heartbeat request, then this, each once. Both a second
+                // time say that it started again by itself.
+                if self.setup_due.is_none() {
+                    self.setup_due = Some(Instant::now());
+                } else if self.started {
+                    again = true;
+                } else {
+                    let _ = writeln!(log.stamp(), "apollo: it announced itself again without the heartbeat request of a start; nothing is sent again");
+                }
+                self.started = false;
             }
             if kind == Some(messages::WEAR) {
                 // Rare (only when the state changes), so every one is logged.
@@ -1157,6 +1251,7 @@ impl Apollo {
             }
             if kind == Some(HEARTBEAT) {
                 self.heartbeat_wanted = true;
+                self.started = true;
             }
             if kind == Some(ACK) {
                 // Acknowledgements of our heartbeats come every few seconds
@@ -1171,7 +1266,7 @@ impl Apollo {
                     self.setup_acknowledged = true;
                 }
             }
-            if block[i + 3] & FLAG_WANTS_ACK != 0 && self.acks_pending < self.acks.len() {
+            if wants_ack && self.acks_pending < self.acks.len() {
                 if let (Some(sq), Some(k)) = (sequence, kind) {
                     self.acks[self.acks_pending] = (sq, k);
                     self.acks_pending += 1;
@@ -1204,6 +1299,9 @@ impl Apollo {
         if frames == 0 {
             let _ = writeln!(log.stamp(), "apollo: block {} has no valid frame; first 48 bytes:", self.blocks_received);
             log.hex(&block[..48]);
+        }
+        if again {
+            self.started_again(log);
         }
     }
 }

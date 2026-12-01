@@ -69,6 +69,10 @@ pub const DEFAULT_FACTOR: f32 = 0.174;
 pub struct LightSensor {
     /// Turns the scaled light channel into lux.
     factor: f32,
+    /// What the state register read back right after the sensor was
+    /// switched on at start; `None` if it could not be read. A sensor
+    /// that has lost its settings (a reset of its own) reads otherwise.
+    on_state: Option<u8>,
 }
 
 /// Raw readings: the light channel and the second channel.
@@ -115,19 +119,53 @@ impl LightSensor {
                 return None;
             }
         }
+        if !Self::set_up(bus, log).await {
+            return None;
+        }
+        let on_state = Self::state(bus);
+        let _ = match on_state {
+            Some(state) => writeln!(log.stamp(), "light sensor: on; its state register reads {:#04x}", state),
+            None => writeln!(log.stamp(), "light sensor: on; its state register could not be read back"),
+        };
+        Some(Self { factor, on_state })
+    }
+
+    /// Reset, the stock settings, light measurement on. False at the
+    /// first step that is not accepted.
+    async fn set_up(bus: &mut Bus, log: &mut Log) -> bool {
         if bus.blocking_write(STK_ADDRESS, &[REG_SOFT_RESET, 0xFF]).is_err() {
             let _ = writeln!(log.stamp(), "light sensor: reset not accepted");
-            return None;
+            return false;
         }
         Timer::after_millis(30).await;
         for (register, value) in SETTINGS.into_iter().chain([(REG_STATE, STATE_ALS_ON)]) {
             if bus.blocking_write(STK_ADDRESS, &[register, value]).is_err() {
                 let _ = writeln!(log.stamp(), "light sensor: register {:#04x} could not be set", register);
-                return None;
+                return false;
             }
         }
-        let _ = writeln!(log.stamp(), "light sensor: on");
-        Some(Self { factor })
+        true
+    }
+
+    fn state(bus: &mut Bus) -> Option<u8> {
+        let mut state = [0u8];
+        bus.blocking_write_read(STK_ADDRESS, &[REG_STATE], &mut state).ok()?;
+        Some(state[0])
+    }
+
+    /// Whether the sensor has lost its settings: its state register
+    /// reads another value than right after it was switched on, or
+    /// cannot be read. Gives what it read. With nothing to compare
+    /// against (`on_state`) it is never taken as lost.
+    pub fn lost(&mut self, bus: &mut Bus) -> Option<Option<u8>> {
+        let on = self.on_state?;
+        let now = Self::state(bus);
+        (now != Some(on)).then_some(now)
+    }
+
+    /// Set a sensor that was lost up again. True if it took everything.
+    pub async fn restart(&mut self, bus: &mut Bus, log: &mut Log) -> bool {
+        Self::set_up(bus, log).await
     }
 
     /// Brightness in lux, as the stock app works it out: the light channel,

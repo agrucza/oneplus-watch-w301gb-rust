@@ -95,6 +95,47 @@ struct Collected {
 
 const COLLECT: usize = 64;
 
+// What went wrong with the card since start, for the log (`card_trouble`):
+// runs of sectors that failed as a whole, single sectors that were read
+// or written a second time, and those that failed the second time too.
+static FAILED_RUNS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static SECOND_TRIES: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static FAILED_SECTORS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// This many runs may fail before runs are given up for the rest of
+/// this start (reading ahead and collecting writes each count their
+/// own); a single failure costs one run and nothing more.
+const RUNS_MAY_FAIL: u32 = 3;
+static FAILED_READ_RUNS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static FAILED_WRITE_RUNS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// Runs that failed, single sectors tried a second time, and single
+/// sectors that failed twice, since start.
+pub fn card_trouble() -> (u32, u32, u32) {
+    use core::sync::atomic::Ordering::Relaxed;
+    (FAILED_RUNS.load(Relaxed), SECOND_TRIES.load(Relaxed), FAILED_SECTORS.load(Relaxed))
+}
+
+/// Whether reading ahead and collecting writes are still on.
+pub fn card_runs() -> (bool, bool) {
+    use core::sync::atomic::Ordering::Relaxed;
+    (AHEAD_ON.load(Relaxed), COLLECT_ON.load(Relaxed))
+}
+
+/// Write one sector; if the card does not take it, get the card out of
+/// whatever it is in and write it once more.
+fn write_one(sector: u32, words: &[u32]) -> Result<(), DeviceError> {
+    use core::sync::atomic::Ordering::Relaxed;
+    if sdmmc::write_sectors(sector, words).is_ok() {
+        return Ok(());
+    }
+    SECOND_TRIES.fetch_add(1, Relaxed);
+    sdmmc::stop_transfer();
+    sdmmc::write_sectors(sector, words).map_err(|e| {
+        FAILED_SECTORS.fetch_add(1, Relaxed);
+        DeviceError::Emmc(e as u8)
+    })
+}
+
 struct SharedCollected(core::cell::UnsafeCell<Collected>);
 // Safety: only touched from thread mode, by the one executor thread.
 unsafe impl Sync for SharedCollected {}
@@ -116,20 +157,27 @@ pub fn flush_writes() -> Result<(), DeviceError> {
     if count == 0 {
         return Ok(());
     }
+    if count == 1 {
+        let result = write_one(c.first, &c.data[..128]);
+        crate::boot::watchdog::feed();
+        return result;
+    }
     let result = sdmmc::write_sectors(c.first, &c.data[..count * 128]);
     crate::boot::watchdog::feed();
-    let Err(first_error) = result else {
+    if result.is_ok() {
         return Ok(());
-    };
-    if count == 1 {
-        return Err(DeviceError::Emmc(first_error as u8));
     }
-    // The run failed as a whole: get the card out of the transfer, do
-    // without collecting from here on, and write the sectors one by one.
-    COLLECT_ON.store(false, core::sync::atomic::Ordering::Relaxed);
+    // The run failed as a whole: get the card out of the transfer and
+    // write the sectors one by one. After a few such failures collecting
+    // is given up for the rest of this start.
+    use core::sync::atomic::Ordering::Relaxed;
+    FAILED_RUNS.fetch_add(1, Relaxed);
+    if FAILED_WRITE_RUNS.fetch_add(1, Relaxed) + 1 >= RUNS_MAY_FAIL {
+        COLLECT_ON.store(false, Relaxed);
+    }
     sdmmc::stop_transfer();
     for i in 0..count {
-        sdmmc::write_sectors(c.first + i as u32, &c.data[i * 128..][..128]).map_err(|e| DeviceError::Emmc(e as u8))?;
+        write_one(c.first + i as u32, &c.data[i * 128..][..128])?;
         crate::boot::watchdog::feed();
     }
     Ok(())
@@ -223,8 +271,15 @@ fn read_cached(sector: u32, end: u32, out: &mut [u8; 512]) -> Result<(), DeviceE
         }
         a.count = 0;
         if sdmmc::read_sectors(sector, &mut a.data[..run * 128]).is_err() {
-            // Do without reading ahead from here on, and try the plain way.
-            AHEAD_ON.store(false, core::sync::atomic::Ordering::Relaxed);
+            // Get the card out of the transfer and read the one sector
+            // the plain way. After a few such failures reading ahead is
+            // given up for the rest of this start.
+            use core::sync::atomic::Ordering::Relaxed;
+            FAILED_RUNS.fetch_add(1, Relaxed);
+            if FAILED_READ_RUNS.fetch_add(1, Relaxed) + 1 >= RUNS_MAY_FAIL {
+                AHEAD_ON.store(false, Relaxed);
+            }
+            sdmmc::stop_transfer();
             return read_raw(sector, out);
         }
         a.first = sector;
@@ -240,7 +295,16 @@ fn read_cached(sector: u32, end: u32, out: &mut [u8; 512]) -> Result<(), DeviceE
 
 fn read_raw(sector: u32, out: &mut [u8; 512]) -> Result<(), DeviceError> {
     let mut aligned = [0u32; 128]; // the controller's DMA needs a word-aligned buffer
-    sdmmc::read_sector(sector, &mut aligned).map_err(|e| DeviceError::Emmc(e as u8))?;
+    if sdmmc::read_sector(sector, &mut aligned).is_err() {
+        // Once more, with the card taken out of whatever it is in.
+        use core::sync::atomic::Ordering::Relaxed;
+        SECOND_TRIES.fetch_add(1, Relaxed);
+        sdmmc::stop_transfer();
+        sdmmc::read_sector(sector, &mut aligned).map_err(|e| {
+            FAILED_SECTORS.fetch_add(1, Relaxed);
+            DeviceError::Emmc(e as u8)
+        })?;
+    }
     for (bytes, word) in out.chunks_exact_mut(4).zip(aligned.iter()) {
         bytes.copy_from_slice(&word.to_le_bytes());
     }

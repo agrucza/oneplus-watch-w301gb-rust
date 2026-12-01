@@ -16,7 +16,12 @@ MEMORY
   /* SRAM1 (192K) + SRAM2 (64K) + SRAM3 (384K) are contiguous.
    * The first 64 KB are reserved for the stack (see below). */
   STACK : ORIGIN = 0x20000000, LENGTH = 64K
-  RAM   : ORIGIN = 0x20010000, LENGTH = 576K
+  /* The last 256 bytes are left out: nothing is put there by the linker
+   * and nothing clears them at start. What a start has to know before
+   * the storage chip is up is kept there across the reset
+   * (src/boot/kept.rs). The bootloader's own stack starts at 0x20076D28
+   * and grows down, well below. */
+  RAM   : ORIGIN = 0x20010000, LENGTH = 576K - 256
 }
 
 /* Stack lives *below* .data/.bss and grows down towards 0x2000_0000:

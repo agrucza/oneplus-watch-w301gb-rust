@@ -30,6 +30,9 @@
 //! (see `boot::ticket`). Once a PC has completed the handshake - proof that this
 //! image can be reached and replaced - the booking is changed to "install
 //! the image file again", so a reset of any kind comes back to this app.
+//! The build is then marked as reached, and from its next start on it
+//! books itself again without a PC, unless three of its starts in a row
+//! did not settle (`services::stay`, `stay_if_reached`).
 //! The file is `1:ota/stm32/stm32_app.bin`, which is what the bootloader
 //! flashed us from. As soon as a new package starts to overwrite that file,
 //! the booking goes back to the stock firmware until the new image is
@@ -49,6 +52,8 @@
 //!
 //! One extra command: "00AT^W301STOCK" -> "OK\r\n", then reset. With the
 //! return ticket booked at boot, that brings the stock firmware back.
+//! And one for trying what a fault leads to: "00AT^W301PANIC" -> "OK\r\n",
+//! then a panic.
 
 use core::fmt::Write;
 
@@ -58,6 +63,7 @@ use crate::drivers::cypress::{self, Link};
 use crate::services::clock;
 use crate::services::log::Log;
 use crate::services::progress::{self, Transfer};
+use crate::services::stay::{self, Mark};
 use crate::boot::ticket;
 use crate::services::update::package::{crc32_update, Package, PACKAGE_HEADER};
 use crate::services::playlist;
@@ -176,7 +182,13 @@ pub struct Server {
     // bootloader booked to reinstall it after a reset?
     image_file_is_ours: bool,
     staying: bool,
+    /// The mark that a PC has reached this build was written or found
+    /// in this start.
+    marked: bool,
     handshaken: bool,
+    /// The chip said that it has started; the main loop has not acted
+    /// on it yet.
+    chip_started: bool,
     first_contact_deadline: Instant,
     /// Volume 1: the package and the image file.
     image_partition: Partition,
@@ -188,6 +200,47 @@ pub struct Server {
     pub calls: crate::services::calls::Calls,
     pub tone: crate::services::tone::Tone,
     pub music: crate::services::music::Music,
+}
+
+use crate::boot::{kept, BUILD};
+
+/// The file with the mark that a PC has reached a build
+/// (`services::stay`), beside the settings.
+const MARK_DIR: &str = "LOG";
+const MARK_FILE: &str = "RUST.OK";
+
+fn mark_read(files: Partition) -> Option<Mark> {
+    let mut text = [0u8; stay::FILE_SIZE];
+    let (_, n) = storage::read_tail(files, MARK_DIR, MARK_FILE, &mut text).ok()?;
+    Mark::parse(&text[..n])
+}
+
+/// Write the mark and read it back. True if the file holds it.
+fn mark_write(files: Partition, mark: Mark) -> bool {
+    let mut text = [0u8; stay::FILE_SIZE];
+    let n = mark.text(&mut text);
+    let written = (|| {
+        // The file has to exist before it can be rewritten.
+        storage::append(files, MARK_DIR, MARK_FILE, &[]).map_err(|_| ())?;
+        let mut writer = storage::FileWriter::rewrite(files, &[MARK_DIR], MARK_FILE).map_err(|_| ())?;
+        writer.write(&text[..n])?;
+        writer.finish()
+    })();
+    written.is_ok() && mark_read(files) == Some(mark)
+}
+
+/// This start has settled, or the firmware is left in an orderly way:
+/// it no longer counts among the starts in a row that did not
+/// (`services::stay`).
+pub fn settle(log: &mut Log) {
+    kept::settle_token();
+    let Some(files) = log.partition() else {
+        return;
+    };
+    if let Some(mark) = mark_read(files).filter(|mark| mark.build == BUILD && mark.unsettled != 0) {
+        let written = mark_write(files, Mark { unsettled: 0, ..mark });
+        let _ = writeln!(log.stamp(), "ota: this start counts as settled: {}", if written { "written" } else { "NOT written" });
+    }
 }
 
 impl Server {
@@ -208,7 +261,9 @@ impl Server {
             nothing_packets: 0,
             image_file_is_ours: true,
             staying: false,
+            marked: false,
             handshaken: false,
+            chip_started: false,
             first_contact_deadline: Instant::now() + FIRST_CONTACT_LIMIT,
             image_partition,
             connected: false,
@@ -219,6 +274,109 @@ impl Server {
             music_in: None,
             music: crate::services::music::Music::new(),
         })
+    }
+
+    /// The PC's connection is gone, by its own word or with the chip:
+    /// whatever was coming in is given up.
+    fn peer_gone(&mut self, log: &mut Log) {
+        self.connected = false;
+        if let State::Receiving { total, received } = self.state {
+            let _ = writeln!(log.stamp(), "ota: transfer aborted at {} of {} bytes", received, total);
+            if let Some(p) = self.package.take() {
+                let _ = p.finish(total);
+            }
+            let _ = self.end_music(false, log);
+            self.state = State::Commands;
+            self.chunk_len = 0;
+            progress::end();
+        }
+        if matches!(self.state, State::Offered { .. }) {
+            progress::end();
+        }
+        if matches!(self.state, State::Refusing { .. } | State::Offered { .. }) {
+            self.state = State::Commands;
+        }
+        let _ = log.flush();
+    }
+
+    /// The chip was switched off and on: nobody is connected any more.
+    pub fn chip_gone(&mut self, log: &mut Log) {
+        self.peer_gone(log);
+    }
+
+    /// Whether the chip said since the last call that it has started
+    /// (by itself; its start at this firmware's start is not seen here).
+    pub fn take_chip_started(&mut self) -> bool {
+        core::mem::take(&mut self.chip_started)
+    }
+
+    /// Book this image again in place of the stock firmware, if the
+    /// file the bootloader would install is this image. True if booked.
+    fn book_stay(&mut self, log: &mut Log) -> bool {
+        // Our own first 512 bytes, as flashed.
+        let own = unsafe { core::slice::from_raw_parts(0x0801_E000 as *const u8, 512) };
+        if storage::file_starts_with(self.image_partition, "ota/stm32/stm32_app.bin", own) && ticket::request_install(ticket::Source::Ota, 0x8B).is_ok() {
+            self.staying = true;
+            // The next start books this image from its first moment.
+            if kept::token().is_none_or(|token| token.build != BUILD) {
+                kept::set_token(stay::Token { build: BUILD, early: 0 });
+            }
+            let _ = writeln!(log.stamp(), "ota: a reset now comes back to this image");
+        } else {
+            self.image_file_is_ours = false;
+            let rebooked = self.leave_to_stock();
+            let _ = writeln!(log.stamp(), "ota: image file is not this image; a reset returns to stock{}", if rebooked { "" } else { " (the booking could NOT be changed)" });
+        }
+        self.staying
+    }
+
+    /// Book the stock firmware in place of this image, if this image is
+    /// what is booked (a start may have booked it from its first
+    /// moment), and take the token away. False if the booking could not
+    /// be changed.
+    fn leave_to_stock(&mut self) -> bool {
+        kept::clear_token();
+        self.staying = false;
+        !ticket::stays() || ticket::request_install(ticket::Source::PacketA, 0x8C).is_ok()
+    }
+
+    /// At start: an image a PC has reached before books itself again
+    /// without waiting for one, unless too many of its starts in a row
+    /// did not settle; then it gives itself up and the watch returns to
+    /// the stock firmware, which is what is booked until here
+    /// (`services::stay`).
+    pub fn stay_if_reached(&mut self, log: &mut Log) {
+        let Some(files) = log.partition() else {
+            return;
+        };
+        let _ = writeln!(log.stamp(), "ota: from its first moment this start had booked {}", if ticket::stayed_at_start() { "this image again (the token in memory was this build's)" } else { "the stock firmware (no token of this build in memory)" });
+        match stay::at_start(mark_read(files), BUILD) {
+            stay::Start::Unreached => {
+                let rebooked = self.leave_to_stock();
+                let _ = writeln!(log.stamp(), "ota: build {} has not been reached by a PC yet; a reset returns to stock until one shakes hands{}", BUILD, if rebooked { "" } else { " (the booking could NOT be changed)" });
+            }
+            stay::Start::Stay(mark) => {
+                // The count first: a start that is not counted could
+                // go round for ever.
+                if !mark_write(files, mark) {
+                    let rebooked = self.leave_to_stock();
+                    let _ = writeln!(log.stamp(), "ota: the mark of this build could not be written; a reset returns to stock{}", if rebooked { "" } else { " (the booking could NOT be changed)" });
+                    return;
+                }
+                self.marked = true;
+                let _ = writeln!(log.stamp(), "ota: build {} was reached by a PC before; start {} in a row that has not settled yet (the stock firmware after {})", BUILD, mark.unsettled, stay::UNSETTLED_MOST);
+                self.book_stay(log);
+            }
+            stay::Start::GiveUp => {
+                let _ = storage::delete(files, MARK_DIR, MARK_FILE);
+                let rebooked = self.leave_to_stock();
+                let _ = writeln!(log.stamp(), "ota: {} starts of build {} in a row did not settle; it is given up, returning to stock{}", stay::UNSETTLED_MOST, BUILD, if rebooked { "" } else { " (the booking could NOT be changed)" });
+                let _ = log.flush();
+                if rebooked {
+                    crate::hal::rtc::reset_on_the_second();
+                }
+            }
+        }
     }
 
     /// True while a package is streaming in: the sender waits for every
@@ -399,7 +557,8 @@ impl Server {
             // An image nobody has reached half an hour after boot is of no
             // use and cannot be replaced: give up. No handshake means the
             // booking is still the stock firmware, so this reset goes there.
-            if !self.handshaken && Instant::now() > self.first_contact_deadline {
+            // Not an image a PC has reached before, which stays.
+            if !self.handshaken && !self.staying && Instant::now() > self.first_contact_deadline {
                 let _ = writeln!(log.stamp(), "ota: no PC within 30 minutes of boot, returning to stock");
                 let _ = log.flush();
                 crate::hal::rtc::reset_on_the_second();
@@ -455,25 +614,16 @@ impl Server {
                     let _ = writeln!(log.stamp(), "bluetooth: peer connected");
                 }
                 EVT_SPP_DISCONNECTED => {
-                    self.connected = false;
                     let _ = writeln!(log.stamp(), "bluetooth: peer disconnected");
-                    if let State::Receiving { total, received } = self.state {
-                        let _ = writeln!(log.stamp(), "ota: transfer aborted at {} of {} bytes", received, total);
-                        if let Some(p) = self.package.take() {
-                            let _ = p.finish(total);
-                        }
-                        let _ = self.end_music(false, log);
-                        self.state = State::Commands;
-                        self.chunk_len = 0;
-                        progress::end();
-                    }
-                    if matches!(self.state, State::Offered { .. }) {
-                        progress::end();
-                    }
-                    if matches!(self.state, State::Refusing { .. } | State::Offered { .. }) {
-                        self.state = State::Commands;
-                    }
-                    let _ = log.flush();
+                    self.peer_gone(log);
+                }
+                cypress::EVT_DEVICE_STARTED => {
+                    // Only a chip that has started afresh says this: it
+                    // has forgotten the address, the keys and whoever
+                    // was connected. The main loop sets it up again.
+                    let _ = writeln!(log.stamp(), "cypress: the chip says it has started, while this firmware runs");
+                    self.peer_gone(log);
+                    self.chip_started = true;
                 }
                 EVT_SPP_TX_COMPLETE => {} // one per answer we send; not worth a log line
                 _ => {
@@ -494,6 +644,7 @@ impl Server {
         let mut report_len = 0;
         let mut install = false;
         let mut to_stock = false;
+        let mut panic_asked = false;
         let mut export: Option<([u8; 128], usize)> = None; // "<volume>:<path>" to send to the PC
         // The music files are to be listed for the PC, or one deleted:
         // done below, with the link.
@@ -532,17 +683,15 @@ impl Server {
                     answer = b"W301RUST OK\r\n";
                     self.handshaken = true;
                     if !self.staying && self.image_file_is_ours {
-                        // Our own first 512 bytes, as flashed.
-                        let own = unsafe { core::slice::from_raw_parts(0x0801_E000 as *const u8, 512) };
-                        if storage::file_starts_with(self.image_partition, "ota/stm32/stm32_app.bin", own)
-                            && ticket::request_install(ticket::Source::Ota, 0x8B).is_ok()
-                        {
-                            self.staying = true;
-                            let _ = writeln!(log.stamp(), "ota: a reset now comes back to this image");
-                        } else {
-                            self.image_file_is_ours = false;
-                            let _ = writeln!(log.stamp(), "ota: image file is not this image; a reset returns to stock");
-                        }
+                        self.book_stay(log);
+                    }
+                    // A PC has reached this build: from its next start on
+                    // it stays without one (`services::stay`). Written
+                    // once a start.
+                    if self.staying && !self.marked {
+                        self.marked = true;
+                        let written = log.partition().is_some_and(|files| mark_write(files, Mark { build: BUILD, unsettled: 0 }));
+                        let _ = writeln!(log.stamp(), "ota: this build is marked as reached by a PC: {}", if written { "written" } else { "NOT written" });
                     }
                 } else if text == "300\r" {
                     answer = b"300";
@@ -581,6 +730,8 @@ impl Server {
                         // The image file is about to be overwritten: until the
                         // new one is verified, a reset must go to the stock app.
                         self.image_file_is_ours = false;
+                        // No token either: the file it stands for goes.
+                        kept::clear_token();
                         if self.staying {
                             self.staying = false;
                             rebooked = ticket::request_install(ticket::Source::PacketA, 0x8C).is_ok();
@@ -660,6 +811,10 @@ impl Server {
                     progress::end();
                 } else if text.contains("AT^W301STOCK") {
                     to_stock = true;
+                    answer = b"OK\r\n";
+                } else if text.contains("AT^W301PANIC") {
+                    // For trying what a fault leads to (`boot::faults`).
+                    panic_asked = true;
                     answer = b"OK\r\n";
                 } else {
                     answer = b"ERROR\r\n";
@@ -789,10 +944,19 @@ impl Server {
             }
         }
     
+        if panic_asked {
+            Timer::after_millis(300).await; // let the answer reach the PC
+            let _ = writeln!(log.stamp(), "bluetooth: a panic was asked for");
+            let _ = log.flush();
+            panic!("asked for by the PC");
+        }
         if install || to_stock {
             Timer::after_millis(300).await; // let the answer reach the PC
             if install {
                 let _ = writeln!(log.stamp(), "ota: installing the received image, rebooting");
+                // Asked for, so this start does not count among those
+                // that did not settle.
+                settle(log);
                 let _ = log.flush();
                 // The bootloader installs 1:ota/stm32/stm32_app.bin on the next reset.
                 let booked = ticket::request_install(ticket::Source::Ota, 0x8A);
@@ -809,6 +973,7 @@ impl Server {
                     let _ = log.flush();
                     return Activity::Handled;
                 }
+                kept::clear_token();
             }
             crate::hal::rtc::reset_on_the_second();
         }
@@ -948,7 +1113,7 @@ fn put_small_file(put: &str, log: &mut Log) -> bool {
         && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'.')
         && name.split_once('.').is_some_and(|(stem, ext)| (1..=8).contains(&stem.len()) && (1..=3).contains(&ext.len()) && !ext.contains('.'));
     // Not over the log, the settings or what the firmware keeps there.
-    let reserved = ["RUST.LOG", "RUST.OLD", "RUST.CFG"].contains(&name);
+    let reserved = ["RUST.LOG", "RUST.OLD", "RUST.CFG", "RUST.DAY", MARK_FILE, "PAIRS.BAK"].contains(&name);
     let mut content = [0u8; 440];
     let digits = hex.as_bytes();
     if !named_well || reserved || digits.is_empty() || digits.len() % 2 != 0 || digits.len() / 2 > content.len() {

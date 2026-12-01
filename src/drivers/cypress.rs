@@ -322,8 +322,12 @@ impl Link {
         self.uart = None;
         self.len = 0;
         self.consumed = 0;
-        // Safety: the UART that used this pin has just been dropped.
-        self.parked = Some(unsafe { Output::new(self.parts.tx.clone_unchecked(), Level::High, Speed::Low) });
+        // Safety: the UART that used this pin has just been dropped. A
+        // line that is held already stays held: made anew, the old
+        // holder would let the pin go as it is given up.
+        if self.parked.is_none() {
+            self.parked = Some(unsafe { Output::new(self.parts.tx.clone_unchecked(), Level::High, Speed::Low) });
+        }
     }
 
     /// Build the UART again after `close_uart`. The wake line is left as

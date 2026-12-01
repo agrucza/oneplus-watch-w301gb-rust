@@ -1105,11 +1105,125 @@ mod heart {
     }
 
     #[test]
+    fn a_frame_that_comes_again_is_known() {
+        use crate::drivers::apollo_messages::Taken;
+        let mut taken = Taken::new();
+        assert!(!taken.repeated(6, 52));
+        assert!(taken.repeated(6, 52));
+        // The same number with another kind is another frame.
+        assert!(!taken.repeated(6, 59));
+        // Sixteen are kept; the oldest gives way.
+        for sequence in 100..115 {
+            assert!(!taken.repeated(sequence, 81));
+        }
+        assert!(!taken.repeated(6, 52));
+        assert!(taken.repeated(114, 81));
+        // After the Apollo's start its numbers begin again.
+        taken.clear();
+        assert!(!taken.repeated(114, 81));
+    }
+
+    #[test]
     fn the_warning_gives_the_lowest_and_the_highest_rate() {
         // Field 1 the time the count began, 2 the lowest, 3 the highest.
         assert_eq!(heart_warning(&[0x08, 0x80, 0x01, 0x10, 104, 0x18, 131, 0x01]), Some((104, 131)));
         assert_eq!(heart_warning(&[0x08, 5]), None);
         assert_eq!(heart_warning(&[]), None);
+    }
+}
+
+#[cfg(test)]
+mod stay {
+    use crate::services::fault::{Fault, HARD_FAULT, LEN, PANIC};
+    use crate::services::stay::{at_start, Mark, Start, FILE_SIZE, UNSETTLED_MOST};
+
+    #[test]
+    fn only_a_build_a_pc_has_reached_stays() {
+        assert_eq!(at_start(None, 7), Start::Unreached);
+        // Another build's mark is not this build's.
+        assert_eq!(at_start(Some(Mark { build: 6, unsettled: 0 }), 7), Start::Unreached);
+        assert_eq!(at_start(Some(Mark { build: 7, unsettled: 0 }), 7), Start::Stay(Mark { build: 7, unsettled: 1 }));
+    }
+
+    #[test]
+    fn three_starts_in_a_row_that_did_not_settle_give_the_image_up() {
+        // Reached, then start after start without settling.
+        let mut mark = Mark { build: 7, unsettled: 0 };
+        for start in 1..=UNSETTLED_MOST {
+            match at_start(Some(mark), 7) {
+                Start::Stay(next) => {
+                    assert_eq!(next.unsettled, start);
+                    mark = next;
+                }
+                other => panic!("start {start}: {other:?}"),
+            }
+        }
+        assert_eq!(at_start(Some(mark), 7), Start::GiveUp);
+        // One that settled in between starts the count afresh.
+        assert_eq!(at_start(Some(Mark { unsettled: 0, ..mark }), 7), Start::Stay(Mark { build: 7, unsettled: 1 }));
+    }
+
+    #[test]
+    fn the_mark_is_read_back_from_its_file() {
+        let mark = Mark { build: 1_796_000_123, unsettled: 2 };
+        let mut text = [0u8; FILE_SIZE];
+        let n = mark.text(&mut text);
+        assert_eq!(std::str::from_utf8(&text[..n]).unwrap(), "build=1796000123\nunsettled=2\n");
+        assert_eq!(Mark::parse(&text[..n]), Some(mark));
+        // The largest values fit the file.
+        let most = Mark { build: u32::MAX, unsettled: u8::MAX };
+        let n = most.text(&mut text);
+        assert_eq!(Mark::parse(&text[..n]), Some(most));
+        // Half a file, or none, is no mark.
+        assert_eq!(Mark::parse(b"build=5\n"), None);
+        assert_eq!(Mark::parse(b""), None);
+        assert_eq!(Mark::parse(b"build=x\nunsettled=1\n"), None);
+    }
+
+    #[test]
+    fn the_first_moments_of_a_start_stay_only_with_this_builds_token() {
+        use crate::services::stay::{early, Token, TOKEN_LEN};
+        // No token, or another build's: the stock firmware, as always.
+        assert_eq!(early(None, 7), (false, None));
+        assert_eq!(early(Some(Token { build: 6, early: 0 }), 7), (false, None));
+        // This build's: stay, and the start is counted.
+        let mut token = Token { build: 7, early: 0 };
+        for start in 1..=UNSETTLED_MOST {
+            let (stay, next) = early(Some(token), 7);
+            assert!(stay, "start {start}");
+            token = next.unwrap();
+            assert_eq!(token.early, start);
+        }
+        // Three in a row that did not settle: the next one does not.
+        assert_eq!(early(Some(token), 7), (false, None));
+        // In memory: found again as written, and nothing else is one.
+        assert_eq!(Token::decode(&token.encode()), Some(token));
+        assert_eq!(Token::decode(&[0; TOKEN_LEN]), None);
+        assert_eq!(Token::decode(&[0xFF; TOKEN_LEN]), None);
+        let mut bytes = token.encode();
+        bytes[8] ^= 1;
+        assert_eq!(Token::decode(&bytes), None);
+    }
+
+    #[test]
+    fn a_fault_is_kept_and_found_again() {
+        let panic = Fault::new(PANIC).at("src/services/update/server.rs", 912);
+        assert_eq!(Fault::decode(&panic.encode()), Some(panic));
+        assert_eq!((panic.file(), panic.line), ("src/services/update/server.rs", 912));
+        // Of a long name the end is kept.
+        let long = Fault::new(PANIC).at("/home/someone/.cargo/registry/src/index/some-crate-1.2.3/src/lib.rs", 5);
+        assert_eq!(long.file().len(), 40);
+        assert!("/home/someone/.cargo/registry/src/index/some-crate-1.2.3/src/lib.rs".ends_with(long.file()));
+        let mut hard = Fault::new(HARD_FAULT);
+        (hard.pc, hard.lr) = (0x0802_1234, 0x0803_5679);
+        assert_eq!(Fault::decode(&hard.encode()), Some(hard));
+        // Memory that holds something else, or a record with a bit
+        // turned, is no record.
+        assert_eq!(Fault::decode(&[0; LEN]), None);
+        assert_eq!(Fault::decode(&[0xFF; LEN]), None);
+        let mut bytes = hard.encode();
+        bytes[13] ^= 0x10;
+        assert_eq!(Fault::decode(&bytes), None);
     }
 }
 

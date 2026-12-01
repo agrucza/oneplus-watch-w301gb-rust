@@ -6,6 +6,7 @@
 #   tools/ota.sh send       build + package + push + trigger install
 #   tools/ota.sh trigger    only trigger the install of an already pushed package
 #   tools/ota.sh stock      tell the running Rust app to return to the stock firmware
+#   tools/ota.sh panic      have the running Rust app panic, to try what a fault leads to
 #   tools/ota.sh time     set the watch's clock to this computer's local time (Rust app only)
 #   tools/ota.sh log        fetch 3:log/rust.log into target/rust.log and show its end
 #   tools/ota.sh oldlog     fetch 3:log/rust.old (the log before the last fresh start) into target/rust.old
@@ -124,6 +125,9 @@ clock) # Rust app is running: how far its clock is from this computer's
     ;;
 stock) # Rust app is running: ask it to hand back to the stock firmware
     bt cmd "AT^W301STOCK"
+    ;;
+panic) # Rust app is running: have it panic (see src/boot/faults.rs)
+    bt cmd "AT^W301PANIC"
     ;;
 trigger) # package is already on the watch: only start the install
     bt cmd "FI^SETUNCOMPFLAG"

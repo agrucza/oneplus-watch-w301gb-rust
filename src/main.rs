@@ -41,8 +41,20 @@ const WATCHDOG_SECS: u32 = 20;
 
 #[embassy_executor::main(executor = "embassy_stm32::executor::Executor", entry = "cortex_m_rt::entry")]
 async fn main(spawner: Spawner) {
-    // 1. Return ticket - before anything that could go wrong.
-    let booked = ticket::report(ticket::STAGE_BOOTED, 0);
+    // 1. Return ticket - before anything that could go wrong. What the
+    //    run before left in it is noted first.
+    ticket::note_report_before();
+    //    A build a PC has reached, and that stayed in the run before,
+    //    books itself again from this first moment (the token in memory
+    //    that a reset leaves alone, `boot::kept`); every other start
+    //    books the stock firmware until the storage chip is up. The
+    //    token counts these starts, so that an image that fails early
+    //    every time is given up.
+    let (stay, token) = services::stay::early(boot::kept::token(), boot::BUILD);
+    if let Some(token) = token {
+        boot::kept::set_token(token);
+    }
+    let booked = ticket::book_at_start(stay);
 
     // 2. Dead-man switch - also before the HAL, so a hang in its start-up
     //    code is covered too.

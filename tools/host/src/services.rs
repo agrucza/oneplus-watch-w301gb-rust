@@ -24,3 +24,7 @@ pub mod runtime;
 pub mod days;
 #[path = "../../../src/services/heart.rs"]
 pub mod heart;
+#[path = "../../../src/services/stay.rs"]
+pub mod stay;
+#[path = "../../../src/services/fault.rs"]
+pub mod fault;

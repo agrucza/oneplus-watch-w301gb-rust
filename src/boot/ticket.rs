@@ -176,6 +176,41 @@ pub fn request_install(source: Source, report: u8) -> Result<bool, flash::Error>
 /// Image the bootloader restores when we leave.
 pub const RETURN_TO: Source = Source::PacketA;
 
+/// The report byte the record held when this start began: the last one
+/// the run before wrote (the bootloader leaves it alone). `faults`
+/// reads how that run ended from it.
+static REPORT_BEFORE: core::sync::atomic::AtomicU8 = core::sync::atomic::AtomicU8::new(0);
+
+/// Note the record's report byte; to be called before this start books
+/// anything.
+pub fn note_report_before() {
+    let mut block = [0u8; BLOCK];
+    if read_block(&mut block) && block[SU] == MAGIC {
+        REPORT_BEFORE.store(block[SU_ERR], core::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The report byte of the run before (`note_report_before`); 0 if there
+/// was no record.
+pub fn report_before() -> u8 {
+    REPORT_BEFORE.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the record as it stands books this image again
+/// (`Source::Ota`, the file the bootloader flashed it from) and not the
+/// stock firmware.
+pub fn stays() -> bool {
+    let mut block = [0u8; BLOCK];
+    read_block(&mut block) && block[SU] == MAGIC && block[SU_FLAG] == 1 && block[SU_PART] == PART_USE_ALT_SRC && block[SU_ALT_SRC] == Source::Ota as u8
+}
+
+/// Write `report` into the record and leave what is booked as it is:
+/// this image again if that is booked, the stock firmware in every
+/// other case. For the handlers of faults.
+pub fn rebook(report: u8) -> Result<bool, flash::Error> {
+    request_install(if stays() { Source::Ota } else { RETURN_TO }, report)
+}
+
 // Report byte (travels in the bootloader log as `err=`): 0x80 | stage << 4 | detail.
 // The ticket is rewritten before every risky step, so after a hang (watchdog
 // reset) the log still shows the last stage that was reached.
@@ -184,9 +219,28 @@ pub const STAGE_POWER: u8 = 1; // power pins set, about to talk to the card
 pub const STAGE_INIT_FAILED: u8 = 2; // detail = sdmmc::Error value
 pub const STAGE_LOG: u8 = 7; // detail 0 = log works, app running (or hung); 1..=7 = log failed at step; 15 = finished, log written
 
-/// Book the return to the stock firmware, with a report of how far this
-/// boot has come.
+/// Write a report of how far this boot has come into the record, what
+/// is booked staying as it is.
 pub fn report(stage: u8, detail: u8) -> Result<bool, flash::Error> {
     let byte = 0x80 | (stage & 0x7) << 4 | (detail & 0xF);
-    request_install(RETURN_TO, byte).or_else(|_| request_install(RETURN_TO, byte))
+    rebook(byte).or_else(|_| rebook(byte))
+}
+
+/// Whether the first booking of this start was this image again.
+static STAYED_AT_START: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Whether the first booking of this start (`book_at_start`) was this
+/// image again; for the log.
+pub fn stayed_at_start() -> bool {
+    STAYED_AT_START.load(core::sync::atomic::Ordering::Relaxed)
+}
+
+/// The first booking of a start, before anything that could go wrong:
+/// the stock firmware, or, with `stay`, this image again
+/// (`services::stay::early`).
+pub fn book_at_start(stay: bool) -> Result<bool, flash::Error> {
+    STAYED_AT_START.store(stay, core::sync::atomic::Ordering::Relaxed);
+    let byte = 0x80 | STAGE_BOOTED << 4;
+    let source = if stay { Source::Ota } else { RETURN_TO };
+    request_install(source, byte).or_else(|_| request_install(source, byte))
 }

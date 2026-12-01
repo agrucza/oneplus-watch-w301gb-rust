@@ -120,16 +120,29 @@ pub struct Panel {
     /// Powered up again with the brightness at zero: the level is set
     /// once a picture has gone out, as its frame memory was lost.
     unlit: bool,
+    /// When the panel last failed to come up, and how often in a row.
+    failed_at: embassy_time::Instant,
+    in_vain: u32,
 }
 
 /// The brightness the panel starts with (the stock app's value).
 const START_BRIGHTNESS: u8 = 0x85;
+/// The start-up is gone through this often before it counts as failed
+/// (the stock app repeats its own several times, 0x0803989C; how often
+/// was not read).
+const START_TRIES: u32 = 3;
+/// A panel that failed to come up is tried again this long after, and
+/// after a few rounds in vain less often (`retry_due`).
+const RETRY_EVERY: embassy_time::Duration = embassy_time::Duration::from_secs(5);
+const RETRY_SELDOM: embassy_time::Duration = embassy_time::Duration::from_secs(60);
+const RETRY_ROUNDS: u32 = 5;
 
 impl Panel {
     /// Power the panel, set up LTDC and DSI with `frame` as the picture
-    /// source, switch the panel on. Every stage is logged; `None` if one of
-    /// them does not complete.
-    pub async fn start(r: Resources, frames: [&'static mut Frame; FRAMES], log: &mut Log) -> Option<Self> {
+    /// source, switch the panel on. Every stage is logged. A panel that
+    /// does not come up is left powered down, to be tried again
+    /// (`retry_due`).
+    pub async fn start(r: Resources, frames: [&'static mut Frame; FRAMES], log: &mut Log) -> Self {
         let pg5 = Output::new(r.supply_pg5, Level::High, Speed::Low);
         let pf12 = Output::new(r.supply_pf12, Level::High, Speed::Low);
         let power = Output::new(r.power, Level::Low, Speed::Low);
@@ -144,12 +157,43 @@ impl Panel {
             brightness: START_BRIGHTNESS,
             suspended: false,
             unlit: false,
+            failed_at: embassy_time::Instant::now(),
+            in_vain: 0,
         };
-        if !panel.bring_up(START_BRIGHTNESS, log).await {
-            return None;
+        let up = panel.power_up(START_BRIGHTNESS, log).await;
+        panel.suspended = !up;
+        let _ = writeln!(log.stamp(), "display: panel {}", if up { "switched on" } else { "NOT switched on; tried again while the display is wanted" });
+        panel
+    }
+
+    /// The start-up, gone through again if a stage of it fails, with
+    /// everything switched off in between as when the display goes dark.
+    /// False if it failed every time; the panel is powered down then.
+    async fn power_up(&mut self, brightness: u8, log: &mut Log) -> bool {
+        for attempt in 1..=START_TRIES {
+            if self.bring_up(brightness, log).await {
+                if attempt > 1 {
+                    let _ = writeln!(log.stamp(), "display: the panel came up at try {}", attempt);
+                }
+                self.in_vain = 0;
+                return true;
+            }
+            dsi::deinit();
+            self.reset.set_low();
+            Timer::after_millis(2).await;
+            self.power.set_low();
+            Timer::after_millis(20).await;
         }
-        let _ = writeln!(log.stamp(), "display: panel switched on");
-        Some(panel)
+        self.failed_at = embassy_time::Instant::now();
+        self.in_vain += 1;
+        false
+    }
+
+    /// True when the panel failed to come up and it is time to try
+    /// again; for the caller to act on while the display is wanted.
+    pub fn retry_due(&self) -> bool {
+        let gap = if self.in_vain <= RETRY_ROUNDS { RETRY_EVERY } else { RETRY_SELDOM };
+        self.suspended && self.in_vain > 0 && self.failed_at.elapsed() >= gap
     }
 
     /// Power the panel, set up LTDC and DSI with the first frame as the
@@ -318,7 +362,7 @@ impl Panel {
         }
         if visible {
             let started = embassy_time::Instant::now();
-            let up = self.bring_up(0, log).await;
+            let up = self.power_up(0, log).await;
             self.suspended = !up;
             self.unlit = up;
             let _ = writeln!(log.stamp(), "display: panel powered up in {} ms{}", started.elapsed().as_millis(), if up { "" } else { ", FAILED" });

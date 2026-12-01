@@ -27,6 +27,12 @@
 //! Start-up follows the stock app (`0x08078700`): reset, wait 120 ms, read
 //! away whatever is waiting, ask for the description. If the chip is in its
 //! bootloader it is told to start the firmware.
+//!
+//! The same start-up is gone through again whenever the chip is lost: it
+//! did not answer at start, its reports could not be read several times
+//! in a row, or it refused to be woken (`needs_restart`, `restart`). The
+//! stock app has a reset of its own for a chip that reports too little
+//! (0x08078002 onwards); when to reset is this firmware's own rule.
 
 use core::fmt::Write;
 
@@ -74,6 +80,14 @@ const POWER_ON: [u8; 4] = [0x05, 0x00, 0x00, 0x08];
 
 /// How many reports are written to the log in full.
 const LOGGED_REPORTS: u32 = 40;
+/// This many reports in a row that cannot be read, and the chip counts
+/// as lost.
+const FAILURES_IN_A_ROW: u32 = 5;
+/// A chip that is lost is started again this long after the last try,
+/// and after a few tries in vain less often.
+const RESTART_EVERY: Duration = Duration::from_secs(10);
+const RESTART_SELDOM: Duration = Duration::from_secs(60);
+const RESTART_TRIES: u32 = 5;
 
 pub struct Resources {
     pub i2c: Peri<'static, peripherals::I2C3>,
@@ -109,6 +123,20 @@ pub struct Touch {
     large_object_lies: bool,
     logged: u32,
     failures: u32,
+    /// Reports that could not be read since the last one that could.
+    failures_in_a_row: u32,
+    /// The chip answered at its last start and has not been lost since.
+    working: bool,
+    /// It was lost with a finger on the glass, and nobody has asked
+    /// since (`take_lost`).
+    lost: bool,
+    /// When it was last started, how often again since the first time,
+    /// and how often in vain since it last answered.
+    started_at: Instant,
+    restarts: u32,
+    in_vain: u32,
+    /// It was lost just now: started again without waiting.
+    restart_now: bool,
     asleep: bool,
     /// How many sleeps and wakes were written to the log in full.
     power_logged: u32,
@@ -116,46 +144,88 @@ pub struct Touch {
 
 impl Touch {
     /// Reset the chip, find out what state it is in and log what it says
-    /// about itself. `None` if it does not answer at all.
-    pub async fn start(r: Resources, log: &mut Log) -> Option<Self> {
+    /// about itself. A chip that does not answer is tried again later
+    /// (`needs_restart`).
+    pub async fn start(r: Resources, log: &mut Log) -> Self {
         let mut config = i2c::Config::default();
         config.frequency = Hertz(400_000);
         config.timeout = Duration::from_millis(20);
         let bus = I2c::new_blocking(r.i2c, r.scl, r.sda, config);
         let irq = Input::new(r.irq, Pull::Up);
+        let enable = Output::new(r.enable, Level::Low, Speed::Low);
+        let reset = Output::new(r.reset, Level::High, Speed::Low);
+        let mut touch = Self {
+            bus,
+            irq,
+            _pins: [enable, reset],
+            buffer: [0; MAX_REPORT],
+            touching: false,
+            lift_pending: false,
+            large_object: false,
+            large_object_lies: false,
+            logged: 0,
+            failures: 0,
+            failures_in_a_row: 0,
+            working: false,
+            lost: false,
+            started_at: Instant::now(),
+            restarts: 0,
+            in_vain: 0,
+            restart_now: false,
+            asleep: false,
+            power_logged: 0,
+        };
+        if touch.bring_up(log).await {
+            // Firmware version and panel size, for the log.
+            if touch.bus.blocking_write(ADDRESS, &ASK_SYSTEM_INFORMATION).is_ok() {
+                touch.wait_for_irq(1000).await; // the stock app allows a second
+                touch.log_report("system information", log);
+            } else {
+                let _ = writeln!(log.stamp(), "touch: system information not accepted");
+            }
+        }
+        touch
+    }
 
+    /// The chip's start-up: reset, and the firmware started if the chip
+    /// sits in its bootloader. True if it answered; it is awake then.
+    async fn bring_up(&mut self, log: &mut Log) -> bool {
+        self.started_at = Instant::now();
+        self.restart_now = false;
+        self.failures_in_a_row = 0;
+        self.touching = false;
+        self.lift_pending = false;
+        self.large_object_lies = false;
         // As the stock app: PF4 low, reset pulse, PF4 high.
-        let mut enable = Output::new(r.enable, Level::Low, Speed::Low);
-        let mut reset = Output::new(r.reset, Level::High, Speed::Low);
+        self._pins[0].set_low();
+        self._pins[1].set_high();
         Timer::after_millis(1).await;
-        reset.set_low();
+        self._pins[1].set_low();
         Timer::after_millis(10).await;
-        reset.set_high();
-        enable.set_high();
+        self._pins[1].set_high();
+        self._pins[0].set_high();
         Timer::after_millis(120).await;
-
-        let mut touch = Self { bus, irq, _pins: [enable, reset], buffer: [0; MAX_REPORT], touching: false, lift_pending: false, large_object: false, large_object_lies: false, logged: 0, failures: 0, asleep: false, power_logged: 0 };
-        let _ = writeln!(log.stamp(), "touch: reset done, interrupt line is {}", if touch.irq.is_low() { "low" } else { "high" });
+        let _ = writeln!(log.stamp(), "touch: reset done, interrupt line is {}", if self.irq.is_low() { "low" } else { "high" });
 
         // Whatever the chip has to say after its reset.
         for _ in 0..3 {
-            if touch.irq.is_high() {
+            if self.irq.is_high() {
                 break;
             }
-            touch.log_report("after reset", log);
+            self.log_report("after reset", log);
             Timer::after_millis(20).await;
         }
 
-        let mut mode = touch.ask_mode(log).await;
+        let mut mode = self.ask_mode(log).await;
         if mode == Some(MODE_BOOTLOADER) {
             let _ = writeln!(log.stamp(), "touch: chip is in its bootloader; starting the firmware");
-            if touch.bus.blocking_write(ADDRESS, &START_FIRMWARE).is_err() {
+            if self.bus.blocking_write(ADDRESS, &START_FIRMWARE).is_err() {
                 let _ = writeln!(log.stamp(), "touch: start command not accepted");
             }
-            touch.wait_for_irq(500).await;
-            touch.log_report("answer to start", log);
+            self.wait_for_irq(500).await;
+            self.log_report("answer to start", log);
             Timer::after_millis(120).await;
-            mode = touch.ask_mode(log).await;
+            mode = self.ask_mode(log).await;
         }
         match mode {
             Some(MODE_FIRMWARE) => {
@@ -166,18 +236,44 @@ impl Touch {
             }
             None => {
                 let _ = writeln!(log.stamp(), "touch: no answer from the chip");
-                return None;
             }
         }
+        self.working = mode.is_some();
+        self.in_vain = if self.working { 0 } else { self.in_vain + 1 };
+        self.asleep = false;
+        self.working
+    }
 
-        // Firmware version and panel size, for the log.
-        if touch.bus.blocking_write(ADDRESS, &ASK_SYSTEM_INFORMATION).is_ok() {
-            touch.wait_for_irq(1000).await; // the stock app allows a second
-            touch.log_report("system information", log);
-        } else {
-            let _ = writeln!(log.stamp(), "touch: system information not accepted");
-        }
-        Some(touch)
+    /// True when the chip is lost and it is time to start it again.
+    pub fn needs_restart(&self) -> bool {
+        let gap = if self.in_vain < RESTART_TRIES { RESTART_EVERY } else { RESTART_SELDOM };
+        !self.working && (self.restart_now || self.started_at.elapsed() >= gap)
+    }
+
+    /// Start a chip that is lost again. True if it answers.
+    pub async fn restart(&mut self, log: &mut Log) -> bool {
+        self.restarts += 1;
+        let _ = writeln!(log.stamp(), "touch: starting the chip again (time {})", self.restarts);
+        let back = self.bring_up(log).await;
+        let _ = writeln!(log.stamp(), "touch: the chip is {}", if back { "back" } else { "NOT back; tried again later" });
+        back
+    }
+
+    /// True if the chip was lost since the last call: a touch that was
+    /// under way will not be finished by it.
+    pub fn take_lost(&mut self) -> bool {
+        core::mem::take(&mut self.lost)
+    }
+
+    /// The chip does not do what it is told: it counts as lost from here
+    /// and is started again at once.
+    fn lose(&mut self) {
+        self.working = false;
+        self.lost = true;
+        self.touching = false;
+        self.lift_pending = false;
+        self.large_object_lies = false;
+        self.restart_now = true;
     }
 
     /// Ask for the chip's description and return its mode byte.
@@ -251,6 +347,9 @@ impl Touch {
         if core::mem::take(&mut self.lift_pending) {
             return Some(TouchEvent::Up);
         }
+        if !self.working {
+            return None;
+        }
         let mut event = None;
         // A few reports at most per call, so that a line stuck low cannot
         // hold up the caller.
@@ -260,11 +359,18 @@ impl Touch {
             }
             let Some(len) = self.read_report() else {
                 self.failures += 1;
+                self.failures_in_a_row += 1;
                 if self.failures <= 5 {
                     let _ = writeln!(log.stamp(), "touch: report could not be read");
                 }
+                if self.failures_in_a_row >= FAILURES_IN_A_ROW {
+                    let _ = writeln!(log.stamp(), "touch: {} reports in a row could not be read ({} since start); the chip is started again", self.failures_in_a_row, self.failures);
+                    self.lose();
+                    return None;
+                }
                 break;
             };
+            self.failures_in_a_row = 0;
             if len < 3 {
                 continue;
             }
@@ -332,6 +438,12 @@ impl Touch {
         if self.asleep {
             return true;
         }
+        // A chip that is lost is not talked to; it is started again
+        // when the display is lit.
+        if !self.working {
+            self.asleep = true;
+            return true;
+        }
         // A finger that is on the glass now is gone for us.
         self.touching = false;
         self.lift_pending = false;
@@ -380,6 +492,9 @@ impl Touch {
             return;
         }
         self.asleep = false;
+        if !self.working {
+            return;
+        }
         let started = Instant::now();
         for attempt in 1..=3 {
             if self.bus.blocking_write(ADDRESS, &POWER_ON).is_ok() {
@@ -397,11 +512,8 @@ impl Touch {
             }
             Timer::after_millis(2).await;
         }
-        let _ = writeln!(log.stamp(), "touch: wake command refused three times; resetting the chip");
-        self._pins[1].set_low();
-        Timer::after_millis(10).await;
-        self._pins[1].set_high();
-        Timer::after_millis(120).await;
+        let _ = writeln!(log.stamp(), "touch: wake command refused three times; the chip is started again");
+        self.lose();
     }
 
     /// True if a report since the last call said that something large

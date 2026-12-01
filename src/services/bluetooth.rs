@@ -37,12 +37,6 @@ pub async fn start(r: cypress::Resources, log: &mut Log) -> Option<cypress::Link
 /// after the chip was switched off and on again while the firmware runs
 /// (`cypress::Link::power_cycle`). True if the chip is connectable.
 pub async fn set_up(link: &mut cypress::Link, log: &mut Log) -> bool {
-    // The chip starts on a default address; without the watch's own there
-    // is no point in starting it.
-    let Some(address) = factory::bluetooth_address(log) else {
-        return false;
-    };
-
     // 1. Wait for the chip's start-up packet.
     let started = loop {
         match link.receive(Duration::from_secs(3)).await {
@@ -56,6 +50,21 @@ pub async fn set_up(link: &mut cypress::Link, log: &mut Log) -> bool {
         return false;
     }
     let _ = writeln!(log.stamp(), "cypress: started");
+    configure(link, log).await
+}
+
+/// Give a chip that has said it started the watch's address, the pairing
+/// keys and the name, and make it connectable. Also run when the chip
+/// says so by itself while the firmware runs: it is then on its default
+/// address and without keys, and the stock app goes through its whole
+/// set-up on that packet too (its handler for group 0 at 0x0802BBFC).
+/// True if the chip is connectable.
+pub async fn configure(link: &mut cypress::Link, log: &mut Log) -> bool {
+    // The chip starts on a default address; without the watch's own there
+    // is no point in going on.
+    let Some(address) = factory::bluetooth_address(log) else {
+        return false;
+    };
 
     let connectable = 'setup: {
         // 2. Address: set it (last byte first), then read it back.

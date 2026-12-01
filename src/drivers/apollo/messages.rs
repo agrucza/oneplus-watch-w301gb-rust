@@ -93,6 +93,38 @@ pub const SEDENTARY: u32 = 125;
 /// The wearer's body (`body`).
 pub const BODY: u32 = 128;
 
+/// The frames last taken of those the Apollo wants acknowledged, by
+/// sequence number and kind. The Apollo sends such a frame again every
+/// two seconds until its acknowledgement reaches it; a frame that is
+/// here already has been acted on and is only acknowledged again.
+pub struct Taken {
+    frames: [(u32, u32); 16],
+    count: usize,
+}
+
+impl Taken {
+    pub const fn new() -> Self {
+        Self { frames: [(0, 0); 16], count: 0 }
+    }
+
+    /// True if this frame was taken before; if not, it is noted, the
+    /// oldest giving way.
+    pub fn repeated(&mut self, sequence: u32, kind: u32) -> bool {
+        let held = self.count.min(self.frames.len());
+        if self.frames[..held].contains(&(sequence, kind)) {
+            return true;
+        }
+        self.frames[self.count % self.frames.len()] = (sequence, kind);
+        self.count += 1;
+        false
+    }
+
+    /// The Apollo has started again and counts from 1 once more.
+    pub fn clear(&mut self) {
+        self.count = 0;
+    }
+}
+
 /// Builds a sub-message field by field. Fields with the value zero are
 /// left out, as the encoding has it.
 pub struct Encoder {

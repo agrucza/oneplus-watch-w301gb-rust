@@ -87,6 +87,7 @@ pub async fn run(spawner: Spawner, board: Board) {
         None => {}
     }
     faults::write_reset_cause(log.stamp());
+    faults::write_last_fault(&mut log);
     clocks::log_state(&mut log);
     clock::start(&mut log);
     if let Err(step) = log.flush() {
@@ -176,10 +177,8 @@ pub async fn run(spawner: Spawner, board: Board) {
             // The display has a task of its own from here on, and the
             // touch controller goes with it (see `display_task`).
             let touch = touch::Touch::start(board.touch, &mut log).await;
-            if let Some(panel) = panel {
-                has_screen = true;
-                spawner.spawn(display_task(Screen::new(panel), touch).unwrap());
-            }
+            has_screen = true;
+            spawner.spawn(display_task(Screen::new(panel), Some(touch)).unwrap());
         } else {
             let _ = writeln!(log.stamp(), "display: not started, no memory for the picture");
         }
@@ -211,12 +210,18 @@ pub async fn run(spawner: Spawner, board: Board) {
             last_lux: None,
             ready_at: Instant::now() + LIGHT_FIRST_READING,
             read_at: None,
+            light_nothing: 0,
+            light_restart_due: false,
+            light_restarts: 0,
             logged_for: None,
             logged: 0,
             brightest: 0,
         };
         let buttons = buttons::Buttons::start(board.upper_button);
-        if let Some(server) = Server::new(image_partition) {
+        if let Some(mut server) = Server::new(image_partition) {
+            // An image a PC has reached before books itself again from
+            // here on, without waiting for a PC.
+            server.stay_if_reached(&mut log);
             main_loop(link, server, apollo, buttons, has_screen, sensors).await;
         }
     }
@@ -2397,7 +2402,19 @@ const EMPTY_OFF_AFTER: Duration = Duration::from_secs(5);
 const HEART_STOP_RETRY: Duration = Duration::from_secs(2);
 const HEART_STOPPED_SHOWN: Duration = Duration::from_secs(10);
 
+/// A Bluetooth chip that is down is switched off and on this long after
+/// the last try, and after a few tries in vain less often.
+const CHIP_RETRY: Duration = Duration::from_secs(30);
+const CHIP_RETRY_SELDOM: Duration = Duration::from_secs(300);
+const CHIP_TRIES_OFTEN: u32 = 5;
+
 const LIGHT_INTERVAL: Duration = Duration::from_millis(250);
+/// After this many readings of nothing in a row (5 s) the light
+/// sensor's state register is looked at, and again after as many more;
+/// once it has been set up again a few times in vain, only every 60 s.
+const LIGHT_NOTHING: u32 = 20;
+const LIGHT_NOTHING_SELDOM: u32 = 240;
+const LIGHT_RESTARTS_OFTEN: u32 = 5;
 /// The sensor reads 0 until its first measurement is finished (measured:
 /// 0 after 22 ms, a real value after 270 ms), so wait this long after
 /// switching it on.
@@ -2419,6 +2436,12 @@ struct Sensors {
     ready_at: Instant,
     /// When the light sensor was last read.
     read_at: Option<Instant>,
+    /// Readings in a row that were nothing at all (no answer, or zero in
+    /// both channels, which a sensor without its settings gives and so
+    /// does the dark), and whether the sensor is to be set up again.
+    light_nothing: u32,
+    light_restart_due: bool,
+    light_restarts: u32,
     /// Uptime second of the last reading written to the log.
     logged_for: Option<u64>,
     logged: u32,
@@ -2438,6 +2461,23 @@ impl Sensors {
         self.read_at = Some(Instant::now());
         self.last_raw = light.read(&mut self.bus);
         self.last_lux = self.last_raw.map(|raw| light.lux(raw));
+        // Nothing for a while: the dark, or a sensor that has lost its
+        // settings. Its state register tells them apart.
+        if self.last_raw.is_none_or(|raw| raw.light == 0 && raw.second == 0) {
+            self.light_nothing += 1;
+            let every = if self.light_restarts < LIGHT_RESTARTS_OFTEN { LIGHT_NOTHING } else { LIGHT_NOTHING_SELDOM };
+            if self.light_nothing % every == 0 {
+                if let Some(state) = light.lost(&mut self.bus) {
+                    let _ = match state {
+                        Some(state) => writeln!(log.stamp(), "light sensor: its state register reads {:#04x}, not what it read when switched on; it is set up again", state),
+                        None => writeln!(log.stamp(), "light sensor: its state register cannot be read; it is set up again"),
+                    };
+                    self.light_restart_due = true;
+                }
+            }
+        } else {
+            self.light_nothing = 0;
+        }
         let now = Instant::now().as_secs();
         if (self.logged < 5 || now % 10 == 0) && self.logged_for != Some(now) {
             self.logged_for = Some(now);
@@ -2472,6 +2512,21 @@ impl Sensors {
             }
         }
         self.last_lux
+    }
+}
+
+impl Sensors {
+    /// Set the light sensor up again if `poll` found it lost.
+    async fn restore_light(&mut self, log: &mut Log) {
+        if !core::mem::take(&mut self.light_restart_due) {
+            return;
+        }
+        if let Some(light) = self.light.as_mut() {
+            self.light_restarts += 1;
+            let back = light.restart(&mut self.bus, log).await;
+            let _ = writeln!(log.stamp(), "light sensor: set up again (time {}): {}", self.light_restarts, if back { "done" } else { "FAILED; tried again later" });
+            self.ready_at = Instant::now() + LIGHT_FIRST_READING;
+        }
     }
 }
 
@@ -2779,6 +2834,12 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         } else {
             screen.device_asking = false;
         }
+        // A panel that did not come up when the display was lit is tried
+        // again, for as long as the display is wanted.
+        if screen.visible && screen.panel.retry_due() {
+            let _turn = crate::services::turn::take().await;
+            screen.panel_visible(true, &mut log).await;
+        }
         // The touch controller sleeps while the display is dark.
         if let Some(touch) = touch.as_mut() {
             if screen.visible && touch.asleep() {
@@ -2786,9 +2847,24 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             } else if !screen.visible && !touch.asleep() && !touch_sleep_failed {
                 // Not tried again until the display has been lit once more.
                 touch_sleep_failed = !touch.sleep(&mut log).await;
+                // A finger on the glass now is gone with it.
+                gestures = Gestures::new();
+                screen.touch_raw(None);
             }
             if screen.visible {
                 touch_sleep_failed = false;
+                // A chip that is lost is started again, while there is
+                // something to touch.
+                if touch.needs_restart() {
+                    touch.restart(&mut log).await;
+                }
+            }
+            // Lost with a finger on the glass: what the finger had begun
+            // is let go.
+            if touch.take_lost() {
+                gestures = Gestures::new();
+                screen.touch_raw(None);
+                screen.let_go();
             }
         }
         let touched = touch.as_mut().and_then(|touch| touch.poll(&mut log));
@@ -2849,6 +2925,7 @@ fn power_do(choice: power::Choice, log: &mut Log) {
     match choice {
         power::Choice::Restart => {
             let _ = writeln!(log.stamp(), "power: restart chosen on the watch");
+            crate::services::update::server::settle(log);
         }
         power::Choice::Stock => {
             let _ = writeln!(log.stamp(), "power: return to the stock firmware chosen on the watch");
@@ -2857,6 +2934,7 @@ fn power_do(choice: power::Choice, log: &mut Log) {
                 let _ = log.flush();
                 return;
             }
+            crate::boot::kept::clear_token();
         }
         // Done by the display task's loop: it needs the main task.
         power::Choice::PowerOff => return,
@@ -2924,6 +3002,13 @@ async fn main_loop(
     let mut power_off_at: Option<u64> = None;
     // How often the loop went round, for the log.
     let (mut passes, mut passes_since) = (0u32, Instant::now());
+    // The Bluetooth chip could not be set up again: since when (the last
+    // try), and how many tries there were.
+    let mut chip_down: Option<(Instant, u32)> = None;
+    // This start has run long enough to count as settled.
+    let mut settled = false;
+    // The storage chip's trouble as last written to the log.
+    let mut card_trouble = (0u32, 0u32, 0u32);
     // Since when it has been quiet with nobody connected, and how many
     // waits the processor could have stopped in.
     let mut quiet_since: Option<Instant> = None;
@@ -2955,6 +3040,20 @@ async fn main_loop(
         }
 
         let lux = if server.transferring() { None } else { sensors.poll(&mut log) };
+        sensors.restore_light(&mut log).await;
+
+        // A Bluetooth chip that could not be set up again is switched
+        // off and on and tried once more, for as long as it takes: it
+        // is the only way to this firmware from outside.
+        if let Some((since, tries)) = chip_down {
+            let gap = if tries <= CHIP_TRIES_OFTEN { CHIP_RETRY } else { CHIP_RETRY_SELDOM };
+            if since.elapsed() >= gap {
+                let back = link.power_cycle().await && bluetooth::set_up(&mut link, &mut log).await;
+                let _ = writeln!(log.stamp(), "cypress: switched off and on again (try {}): the chip is {}", tries + 1, if back { "back" } else { "NOT back" });
+                let _ = log.flush();
+                chip_down = (!back).then(|| (Instant::now(), tries + 1));
+            }
+        }
 
         // Buttons: the upper one is ours, the lower one comes through the
         // Apollo. Up to two presses can come out of one pass.
@@ -3025,12 +3124,20 @@ if let Some(apollo) = apollo.as_mut() {
                 Action::Restart => {
                     // The way out, done here and not by the display task.
                     let _ = writeln!(log.stamp(), "button: restarting");
+                    crate::services::update::server::settle(&mut log);
                     let _ = log.flush();
                     crate::hal::rtc::reset_on_the_second();
                 }
                 _ if has_screen => shared::send(shared::Event::Act(action)),
                 _ => {}
             }
+        }
+        // The Apollo started again by itself: the measurement it ran is
+        // gone with everything else it knew (the settings are sent
+        // again by its driver).
+        if apollo.as_mut().is_some_and(|apollo| apollo.take_restarted()) && measuring_heart {
+            measuring_heart = false;
+            let _ = writeln!(log.stamp(), "heart: the measurement is over, the Apollo having started again");
         }
         // A measurement by hand ends by itself when the Apollo's report
         // says the watch is not worn, and after two minutes at the
@@ -3284,6 +3391,7 @@ if let Some(apollo) = apollo.as_mut() {
             if let Some((audio, awake)) = sensors.audio.as_mut() {
                 audio.stop(awake, &mut sensors.bus, &mut log);
             }
+            crate::services::update::server::settle(&mut log);
             let _ = writeln!(log.stamp(), "power: entering the STM32's Shutdown mode");
             let _ = log.flush();
             crate::hal::power::shutdown();
@@ -3599,6 +3707,26 @@ if let Some(apollo) = apollo.as_mut() {
                 continue;
             }
         }
+        // Trouble with the storage chip is said when there is more of it.
+        let trouble = storage::card_trouble();
+        if trouble != card_trouble {
+            card_trouble = trouble;
+            let (ahead, collecting) = storage::card_runs();
+            let _ = writeln!(
+                log.stamp(),
+                "storage: since start {} runs of sectors failed, {} single sectors needed a second try and {} failed twice; reading ahead is {}, collecting writes {}",
+                trouble.0,
+                trouble.1,
+                trouble.2,
+                if ahead { "on" } else { "off" },
+                if collecting { "on" } else { "off" }
+            );
+        }
+        // Ten minutes up: this start has settled (`services::stay`).
+        if !settled && Instant::now().as_secs() >= crate::services::stay::SETTLED_AFTER_S {
+            settled = true;
+            crate::services::update::server::settle(&mut log);
+        }
         let lost = shared::take_lost();
         if lost > 0 {
             let _ = writeln!(log.stamp(), "screen: {} events were not taken, the display task's queue being full", lost);
@@ -3615,6 +3743,13 @@ if let Some(apollo) = apollo.as_mut() {
             Activity::Nothing if nap => nap_packet_at = Some(Instant::now()),
             Activity::Handled => nap = false,
             _ => {}
+        }
+        // The chip started again by itself: set up as at this firmware's
+        // start, which is what the stock app does on that packet.
+        if server.take_chip_started() {
+            let back = bluetooth::configure(&mut link, &mut log).await;
+            let _ = writeln!(log.stamp(), "cypress: set up again after its own start: {}", if back { "done" } else { "FAILED; switched off and on later" });
+            chip_down = (!back).then(|| (Instant::now(), 0));
         }
         server.pairing.poll(&mut link, &mut log).await;
         server.search.poll(&mut link, &mut log).await;
@@ -3635,8 +3770,10 @@ if let Some(apollo) = apollo.as_mut() {
             chip_called_at = None;
             if link.chip_wants_host() {
                 let _ = writeln!(log.stamp(), "stop: the chip has been calling for 5 s and said nothing; switching it off and on");
+                server.chip_gone(&mut log);
                 let back = link.power_cycle().await && bluetooth::set_up(&mut link, &mut log).await;
-                let _ = writeln!(log.stamp(), "stop: the chip is {}", if back { "back" } else { "NOT back" });
+                let _ = writeln!(log.stamp(), "stop: the chip is {}", if back { "back" } else { "NOT back; tried again later" });
+                chip_down = (!back).then(|| (Instant::now(), 1));
             } else {
                 let _ = writeln!(log.stamp(), "stop: the chip called, said nothing and stopped calling");
             }

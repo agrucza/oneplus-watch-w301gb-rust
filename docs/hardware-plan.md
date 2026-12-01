@@ -2471,6 +2471,115 @@ into a picture file (`cargo run --bin preview`). Not covered by tests
 yet: change tracking, and the read-ahead and write collecting of the
 storage layer.
 
+### When a chip is lost while the firmware runs
+
+Built 2026-11-30, none of it seen on the watch: these paths run only
+when something fails, and nothing here makes a chip fail on purpose.
+What can be seen is that the watch works as before.
+
+- **Apollo.** Measured in a log of six starts: at each the Apollo
+  sends its heartbeat request (kind 20, its sequence number 1) and a
+  second later its announcement (kind 52), each once, and neither
+  again while running. Both a second time are taken as the Apollo
+  having started by itself: the time, the setup status and every
+  setting are sent again, its two switches (compass, receiver) count
+  as off, and a heart measurement by hand is over. An announcement
+  without the heartbeat request before it is only logged. Whether the
+  Apollo can start again without resetting this processor is not
+  known. The setup status is no longer given up after ten tries: from
+  then on it is tried every 30 s. A frame the Apollo wants acknowledged
+  and sends again (every 2 s until our acknowledgement reaches it) is
+  acknowledged again and not acted on twice (`messages::Taken`: the
+  last 16 by sequence number and kind, emptied by its heartbeat
+  request); this rests on its sequence numbers counting up frame by
+  frame, which the numbers in the log fit and which was not read in
+  its code. Not built: sending a setting again that the Apollo did not
+  take. It acknowledges only a few kinds (in that log 31
+  acknowledgements for some 300 messages), so a missing one says
+  nothing; our frames ask for none (flags 0), and which of the stock
+  app's frames ask was not read.
+- **Touch controller.** Five reports in a row that cannot be read, a
+  wake command refused three times, or no answer at start: the chip
+  counts as lost and its start-up (reset, description, firmware out of
+  the bootloader) is gone through again while the display is lit, at
+  once, then every 10 s, after five tries in vain every 60 s. A touch
+  under way when the chip is lost or put to sleep is dropped: the
+  recogniser starts afresh and a page or list under the finger is let
+  go. The rule for when to reset is this firmware's own; the stock
+  app's (too few reports during a long press) is not built.
+- **Panel.** Its start-up is gone through up to three times, with
+  everything off in between as when the display goes dark, at start
+  and at every lighting. A panel that still does not come up is tried
+  again every 5 s while the display is wanted, after five rounds in
+  vain every 60 s. The display task now starts whether the panel came
+  up at start or not.
+- **Light sensor.** Its state register is read back right after it is
+  switched on. After 5 s of readings of nothing (no answer, or zero in
+  both channels, which is also what the dark gives) the register is
+  read again; if it reads otherwise, or not at all, the sensor is
+  reset and set up again. What the register reads when on is taken
+  from the chip at start, not assumed. A sensor not found at start is
+  not looked for again.
+- **Storage chip.** A run of sectors that fails is followed by the
+  stop command, for reads as it was for writes, and costs that one
+  run: reading ahead and collecting writes are given up for the rest
+  of a start only after three failed runs each (it was the first). A
+  single sector that fails is read or written once more after the stop
+  command. The counts go to the log when they change. Not built:
+  starting the card again while running.
+- **Bluetooth chip.** Its "started" packet (0x0005) while the firmware
+  runs (in the log of six starts it came at start only): the PC's
+  connection counts as gone, and the chip gets its address, keys, name
+  and visibility again, as the stock app does on that packet. A chip
+  that could not be set up again, here or after being switched off and
+  on for calling without saying anything, is switched off and on and
+  set up every 30 s, after five tries in vain every 5 min. Not built:
+  the stock app's question to the chip every 30 minutes (0x0013); the
+  way a question is asked here drops whatever else arrives meanwhile
+  (`Link::request`).
+- **This processor** (the user's decisions, 2026-11-30; measured on
+  the watch the same day, but for the token of the first moments,
+  which is built and not yet tried). Where a reset leads: every start still
+  books the stock firmware first. A build a PC has shaken hands with
+  is marked as reached (`3:log/RUST.OK`: the build's number, which
+  `build.rs` renews with every change of the sources, and a count),
+  and from its next start on it books itself again as soon as the
+  storage and the update server are up, without a PC; the 30 minutes
+  after which an unreached image returns to stock do not apply to it.
+  A fault's handler leaves what is booked as it is, where it used to
+  book the stock firmware. So a panic, a hard fault, the watchdog or
+  any other reset of a reached build comes back to it, by the
+  bootloader installing its file again. The first two seconds of a
+  start, before the storage chip is up and the mark can be read, are
+  covered by a token in memory that a reset leaves alone
+  (`boot::kept`, `stay::early`): set when the image books itself
+  again, it has the next start book this image from its first moment
+  in place of the stock firmware. It counts starts as the mark does,
+  so three starts in a row that fail early are followed by one that
+  books stock again; it is taken away wherever the stock firmware is
+  booked on purpose, and a loss of power wipes it, after which the
+  first two seconds of one start lead to stock as before. The guard: the mark counts the
+  starts in a row that did not settle, a start being settled after ten
+  minutes or when the firmware is left in an orderly way (restart by
+  button or page, switching off); at the start after three such, the
+  mark is deleted and the watch returns to stock (`services::stay`).
+  What is kept of a fault (`services::fault`, `boot::faults`): the
+  panic's file and line, a hard fault's instruction and caller, an
+  unexpected interrupt's number, in the last 256 bytes of the memory,
+  which the linker leaves out; the next start writes a line "last run:
+  ended in ..." to the log. The report byte in the return ticket says
+  the kind of fault either way. For trying both: `tools/ota.sh panic`
+  (`AT^W301PANIC`). Measured with it: the build marked as reached at
+  the first handshake; at its next start the booking made 2.2 s after
+  the start, before any PC; after the panic the watch came back to
+  this firmware, the log said "last run: ended in a panic at
+  src/services/update/server.rs:936", which is the line of that panic
+  (so the record outlasts the bootloader's installing), and the start
+  was counted as the second in a row. The most stack used rose from
+  19 to 26 KB of 64 with it. Not covered: a watchdog reset leaves no record of
+  where; it shows in the reset cause only if the bootloader leaves
+  that flag for us, which is not known.
+
 ## 5. Suggested order
 
 Done so far: buttons (3.2), display pipeline and brightness (3.3), light
