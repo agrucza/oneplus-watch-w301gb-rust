@@ -1581,6 +1581,30 @@ keys are there) and not kept, nothing is written to the file, and its
 bytes never go to the log. Not built: keeping the record, removing a
 pairing, LE advertising, the rest of the stock set-up commands.
 
+Decided by the user on 2026-12-02 (built, not yet tried on the
+watch): the permission is taken back. The chip is told that pairing is
+allowed (0x0009 with 1) when the pairing page or the search page is
+shown, and that it no longer is (0x0009 with 0, which neither the
+stock app nor this firmware has sent before) when both are left; with
+a pairing the wearer accepted still under way, when its record has
+come or after 40 s. Before, the 1 stayed from the first opening of the
+pairing page until the chip's next start. The search page is new in
+this: whether a pairing started from the watch needs the permission
+was never measured, so it is given there as it was whenever the
+pairing page had been opened before. A restart of the watch brings
+the chip back to its state before any of the two commands. Measured
+the same day: the pairing page opened and left 4.8 s later; the chip
+took the 1 and the 0 with status 0 each, and 8 s after the 0 the
+paired PC connected and pulled the log as always. So the 0 does not
+shut out a device already paired. Not tried: a new device trying to
+pair after the 0, and a pairing from the search page.
+
+And for the log (same day): of an address only the last two bytes are
+written, in the lines of the pairing slots at a start, of a device
+that asks and of a record handed over. The bytes of chip packets this
+firmware does not know are still written whole, and those of a
+connection carry the other side's address.
+
 Decided by the user after the first try: the pairing page keeps the
 display lit for two minutes without a touch (which is how long the
 watch can be found), and a lowered wrist does not blank the pairing
@@ -2213,11 +2237,51 @@ for one transfer of its kind. The display task is no
 longer held while a package arrives; the Apollo and the sensors still
 are. A package ended half way leaves the image file overwritten, so a
 restart then leads to the stock firmware until a whole package has
-gone through, as with a transfer that broke off. `AT^W301STOCK` is
-taken without a yes: it leads to the maker's firmware and is the way
-out of an image whose display task does not run. The charger put on or
+gone through, as with a transfer that broke off. `AT^W301STOCK` was
+taken without a yes at first, as the way out of an image whose display
+task does not run; it asks now too (below), and the upper button's
+yes, which the main task takes, is that way out. The charger put on or
 taken off lights the display (a general wake event, with the reason in
 the log).
+
+**What a yes covers, and what else asks (the user's decisions of
+2026-12-02; built, not yet tried on the watch).** Before, one yes to
+"a file from this watch" was good for any one file on any volume, the
+two with the keys of the paired devices included, and the return to
+stock, the provoked panic and hang and the setting of the clock asked
+nothing. Now:
+- A file to the PC is named in the offer (`AT^W301OFFER=GET,<volume>:<path>`,
+  36 printable characters at most; without a name the offer is
+  denied). The question shows the name, and after a yes only a request
+  by exactly that name is served.
+- The stock firmware's pairing file and its second copy are asked
+  about by a question of their own, HAND OUT KEYS?, in the warning
+  colour with the yes drawn as a warning. They are told by how the
+  file's own name begins (`blueth`, `pairs.`), whatever the folder and
+  the case, so that the short name `BLUETH~1.CFG` is no way round.
+  `tools/ota.sh pairings` works as before, through that question.
+- The list of music has an offer of its own (`=LIST`; it went under
+  the file's before).
+- `AT^W301STOCK` (`=STOCK`), `AT^W301PANIC` and `AT^W301HANG` (both
+  `=TEST`) and `AT^W301TIME=` (`=TIME`) are refused with `ERROR`
+  unless accepted on the watch within the minute before. Reading the
+  clock (`AT^W301TIME?`) and the handshake ask nothing.
+  `tools/ota.sh stock`, `panic`, `hang` and `time` ask by themselves.
+Not known: whether a device that is not paired can open the serial
+port at all; all of this is about devices that can. Measured the same
+day: the log's file asked for by name and sent after the yes (twice),
+the clock set after its question, and the pairing file asked about as
+keys and sent (1575 bytes). Not tried: a denial, a request by another
+name than the one accepted, and the return to stock, the panic and
+the hang through their questions.
+
+Asked for by the user the same day (built, not yet tried): every
+question that comes up over Bluetooth, a pairing's included, is felt
+as two pulses of the motor (200 ms, 150 ms apart, as for an alert),
+once for each question and in the quiet hours too. The pages that
+follow a yes (waiting, receiving, sending) do not pulse. In the log
+of the same day the motor's message went out with each of the four
+questions asked.
 
 On the watch the same evening: offers were accepted by a tap and by
 the upper button, one left alone was denied after 30 s, a package was

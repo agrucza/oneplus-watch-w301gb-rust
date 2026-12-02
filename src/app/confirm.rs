@@ -9,6 +9,7 @@ use embedded_graphics::primitives::Rectangle;
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL};
 use crate::services::font::Paint;
 use crate::services::font_data::{NW_MONO, NW_TITLE};
+pub use crate::services::progress::NAME_MAX;
 
 /// What is asked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -28,6 +29,9 @@ pub struct Question {
     /// A number of six digits to compare with one shown elsewhere,
     /// under the two lines; none for most questions.
     pub number: Option<u32>,
+    /// A name to show in the number's place, and its length: the file
+    /// a question is about. Empty for most questions.
+    pub name: ([u8; NAME_MAX], u8),
     /// The yes takes something away: it is drawn in the warning colour
     /// and the no plainly, where otherwise the yes is green and the no
     /// in the warning colour.
@@ -70,6 +74,10 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, question: &Question) {
             rest /= 10;
         }
         theme::centred(target, clip, 200, &NW_TITLE, core::str::from_utf8(&digits).unwrap_or(""), question.color);
+    }
+    let (name, length) = question.name;
+    if let Ok(name) = core::str::from_utf8(&name[..(length as usize).min(NAME_MAX)]) {
+        theme::centred(target, clip, 204, &NW_MONO, name, BONE);
     }
     // The no is a frame, the yes a plate: the yes is what stands out.
     let (no, yes) = if question.danger { (BONE, SIGNAL) } else { (SIGNAL, GREEN) };

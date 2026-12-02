@@ -77,7 +77,7 @@ def list_files():
     try:
         if not rust_app(watch):
             return 3
-        if not offer(watch, "GET", "accept the request for the list of music on the watch"):
+        if not offer(watch, "LIST", "accept the request for the list of music on the watch"):
             return 1
         watch.send_cmd("AT^W301MUSIC?", prefix=opw_bt.PFX_AT)
         answer = watch.read_response(settle=1.5, total=20.0).decode("latin1")

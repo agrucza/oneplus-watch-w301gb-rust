@@ -22,19 +22,28 @@ pub fn cancel_rect() -> Rectangle {
 
 /// The question an offer puts to the wearer, for the confirmation
 /// screen (`super::confirm`); `None` for a transfer under way. `number`
-/// is the one a pairing is to be compared by.
-pub fn question(transfer: Transfer, number: u32) -> Option<Question> {
+/// is the one a pairing is to be compared by, `name` the file a PC
+/// asks for.
+pub fn question(transfer: Transfer, number: u32, name: ([u8; confirm::NAME_MAX], u8)) -> Option<Question> {
     let (color, question, detail) = match transfer {
         Transfer::Offered => (YELLOW, "NEW FIRMWARE?", ["A PC ASKS TO SEND", "FIRMWARE TO THIS WATCH"]),
-        Transfer::OfferedGet => (CYAN, "TRANSFER FILE?", ["A PC ASKS FOR A FILE", "FROM THIS WATCH"]),
+        Transfer::OfferedGet => (CYAN, "TRANSFER FILE?", ["A PC ASKS FOR THIS FILE", "FROM THIS WATCH"]),
+        Transfer::OfferedKeys => (SIGNAL, "HAND OUT KEYS?", ["THIS FILE HOLDS THE KEYS", "OF ALL PAIRED DEVICES"]),
         Transfer::OfferedPut => (CYAN, "TRANSFER FILE?", ["A PC ASKS TO WRITE", "A FILE TO THIS WATCH"]),
         Transfer::OfferedPairing => (CYAN, "PAIR DEVICE?", ["ACCEPT ONLY IF THE DEVICE", "SHOWS THIS NUMBER"]),
         Transfer::OfferedMusic => (GREEN, "RECEIVE MUSIC?", ["A PC ASKS TO SEND", "A MUSIC FILE TO THIS WATCH"]),
         Transfer::OfferedMusicDelete => (SIGNAL, "DELETE MUSIC?", ["A PC ASKS TO DELETE", "A MUSIC FILE ON THIS WATCH"]),
+        Transfer::OfferedList => (GREEN, "LIST MUSIC?", ["A PC ASKS FOR THE LIST", "OF MUSIC ON THIS WATCH"]),
+        Transfer::OfferedStock => (YELLOW, "STOCK FIRMWARE?", ["A PC ASKS THIS WATCH", "TO RETURN TO STOCK"]),
+        Transfer::OfferedTest => (YELLOW, "RESET FOR A TEST?", ["A PC ASKS FOR A PANIC", "OR A HANG, THEN A RESET"]),
+        Transfer::OfferedTime => (CYAN, "SET THE CLOCK?", ["A PC ASKS TO SET", "THIS WATCH'S CLOCK"]),
         Transfer::Receiving | Transfer::ReceivingMusic | Transfer::Sending | Transfer::Waiting => return None,
     };
     let number = (transfer == Transfer::OfferedPairing).then_some(number);
-    Some(Question { title: "BLUETOOTH", color, question, detail, no: "DENY", yes: "ACCEPT", hint: "UPPER BUTTON : ACCEPT", number, danger: false })
+    let name = if matches!(transfer, Transfer::OfferedGet | Transfer::OfferedKeys) { name } else { ([0; confirm::NAME_MAX], 0) };
+    // Handing out the keys is the one yes drawn as a warning.
+    let danger = transfer == Transfer::OfferedKeys;
+    Some(Question { title: "BLUETOOTH", color, question, detail, no: "DENY", yes: "ACCEPT", hint: "UPPER BUTTON : ACCEPT", number, name, danger })
 }
 
 /// Whether a tap at (x, y) is on the button.
@@ -43,10 +52,11 @@ pub fn cancel_at(x: i32, y: i32) -> bool {
 }
 
 /// Draw the part of the page that lies in `clip`: the transfer and how
-/// many percent of it are through; for a pairing, its number.
-pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, transfer: Transfer, percent: u8, number: u32) {
+/// many percent of it are through; for a pairing, its number; for a
+/// file asked for, its name.
+pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, transfer: Transfer, percent: u8, number: u32, name: ([u8; confirm::NAME_MAX], u8)) {
     theme::clear(target, clip);
-    if let Some(question) = question(transfer, number) {
+    if let Some(question) = question(transfer, number, name) {
         confirm::draw(target, clip, &question);
         return;
     }

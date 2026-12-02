@@ -2,7 +2,7 @@
 """Set the watch's clock to this computer's local time.
 
 Works only while the Rust app is running; the stock firmware takes its time
-from the phone.
+from the phone. The watch asks its wearer first.
 
 usage: settime.py             (settings: OPW_MAC, OPW_CHAN, OPW_DIR)
 exit:  0 clock set, 3 stock firmware is running, 1 failed
@@ -36,6 +36,12 @@ def main():
         if b"W301RUST" not in watch.read_response():
             print("the stock firmware is running; it takes its time from the phone", file=sys.stderr)
             return 3
+        # The wearer is asked first; the yes is good for a minute.
+        watch.send_cmd("AT^W301OFFER=TIME", prefix=opw_bt.PFX_AT)
+        print("accept setting the clock on the watch (tap ACCEPT or press the upper button)", file=sys.stderr)
+        if b"DENIED" in watch.read_response(total=40.0):
+            print("denied on the watch, or not answered in 30 s", file=sys.stderr)
+            return 1
         # Send right at the start of a second, so the watch is not up to a
         # second behind.
         time.sleep(1.0 - time.time() % 1.0)

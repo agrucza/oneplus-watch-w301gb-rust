@@ -17,6 +17,11 @@
 //! which stock sends at every start and never takes back), the name
 //! (0x0012), and to be found or not (0x0008). They are sent without
 //! waiting for the chip's status, as the stock app does.
+//!
+//! Here the permission is taken back (0x0009 with 0, the user's
+//! decision; the stock app never sends it): the chip is allowed to
+//! pair only while the pairing page or the search page is shown
+//! (`allow`), and for a pairing still under way a little longer.
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -271,6 +276,23 @@ static CHIP_FRESH: AtomicBool = AtomicBool::new(true);
 /// The last four characters of the watch's name, once it was built.
 static SUFFIX: [AtomicU8; 4] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
 
+/// Whether the chip may pair at all (`allow`).
+static ALLOW: AtomicBool = AtomicBool::new(false);
+/// A pairing the wearer accepted may still be under way when the page
+/// is left: the permission is taken back when it is through, or after
+/// this long.
+const WITHDRAW_AFTER: Duration = Duration::from_secs(40);
+/// A withdrawal the chip could not be sent is tried again after this.
+const WITHDRAW_RETRY: Duration = Duration::from_secs(10);
+
+/// Say whether the chip may pair (the display task: while the pairing
+/// page or the search page is shown, or a pairing is asked about).
+pub fn allow(on: bool) {
+    if ALLOW.swap(on, Ordering::Relaxed) != on {
+        crate::hal::wake::nudge();
+    }
+}
+
 /// Say whether the watch is to be found by new devices (the display
 /// task, from whether the pairing page is shown).
 pub fn want(on: bool) {
@@ -331,8 +353,14 @@ pub fn name(address: [u8; 6]) -> [u8; 18] {
 pub struct Pairing {
     /// What the chip was last told: to be found or not.
     findable: bool,
-    /// Pairing was allowed and the name given since the chip's start.
+    /// The name was given since the chip's start.
     prepared: bool,
+    /// The chip was told that pairing is allowed and not yet that it
+    /// no longer is.
+    allowed: bool,
+    /// Since when pairing is no longer wanted while still allowed, and
+    /// when the chip is next told so.
+    withdraw: Option<(Instant, Instant)>,
     /// The device that asked and until when the wearer may answer.
     asked: Option<([u8; 6], Instant)>,
     /// An answer still to be sent: the device and yes or no.
@@ -353,7 +381,7 @@ pub struct Pairing {
 
 impl Pairing {
     pub const fn new() -> Self {
-        Self { findable: false, prepared: false, asked: None, answer: None, accepted: None, staged: None, staged_tapped: false, chosen_seen: 0, chosen: None }
+        Self { findable: false, prepared: false, allowed: false, withdraw: None, asked: None, answer: None, accepted: None, staged: None, staged_tapped: false, chosen_seen: 0, chosen: None }
     }
 
     /// Take a packet from the chip if it belongs to pairing. Nothing is
@@ -384,7 +412,8 @@ impl Pairing {
                 peer.copy_from_slice(&payload[..6]);
                 let number = u32::from_le_bytes([payload[6], payload[7], payload[8], payload[9]]);
                 let line = log.stamp();
-                let _ = write!(line, "pairing: {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x} asks: ", peer[0], peer[1], peer[2], peer[3], peer[4], peer[5]);
+                // Of an address the log gets the last two bytes only.
+                let _ = write!(line, "pairing: ..:{:02x}:{:02x} asks: ", peer[4], peer[5]);
                 if self.chosen.is_some_and(|chosen| same(chosen, &peer)) {
                     let _ = writeln!(line, "accepted, the wearer chose this device on the search page");
                     self.answer = Some((peer, true));
@@ -425,10 +454,10 @@ impl Pairing {
                 if payload.len() >= 8 {
                     let _ = writeln!(
                         log.stamp(),
-                        "pairing: the chip hands over a record: id {:#06x}, {} bytes, for {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}, classic key {}, LE keys {}; {}",
+                        "pairing: the chip hands over a record: id {:#06x}, {} bytes, for ..:{:02x}:{:02x}, classic key {}, LE keys {}; {}",
                         u16::from_le_bytes([payload[0], payload[1]]),
                         payload.len(),
-                        payload[2], payload[3], payload[4], payload[5], payload[6], payload[7],
+                        payload[6], payload[7],
                         any(9, 0x19),
                         any(0x22, 0x8A),
                         if ours { "to be kept" } else { "not kept: no pairing accepted here for it" },
@@ -462,6 +491,8 @@ impl Pairing {
         if CHIP_FRESH.swap(false, Ordering::Relaxed) {
             self.findable = false;
             self.prepared = false;
+            self.allowed = false;
+            self.withdraw = None;
         }
         self.take_choice();
         if !link.is_open() {
@@ -548,7 +579,38 @@ impl Pairing {
                 let _ = log.flush();
             }
         }
-        let mut wanted = WANTED.load(Ordering::Relaxed);
+        // Whether the chip may pair: while a page that pairs is shown.
+        let allow = ALLOW.load(Ordering::Relaxed) || WANTED.load(Ordering::Relaxed);
+        if allow {
+            self.withdraw = None;
+            if !self.allowed {
+                self.allowed = link.send(cypress::CMD_SET_PAIRING_MODE, &[1]).await;
+                let _ = writeln!(log.stamp(), "pairing: the chip is told that pairing is allowed: {}", if self.allowed { "sent" } else { "NOT sent" });
+                if !self.allowed {
+                    // Not tried again every pass: the page has to be opened anew.
+                    ALLOW.store(false, Ordering::Relaxed);
+                    WANTED.store(false, Ordering::Relaxed);
+                }
+            }
+        } else if self.allowed {
+            let now = Instant::now();
+            let (since, at) = *self.withdraw.get_or_insert((now, now));
+            let under_way = self.asked.is_some() || self.answer.is_some() || self.accepted.is_some() || self.staged.is_some();
+            if now >= at && (!under_way || since.elapsed() >= WITHDRAW_AFTER) {
+                if link.send(cypress::CMD_SET_PAIRING_MODE, &[0]).await {
+                    self.allowed = false;
+                    self.withdraw = None;
+                    // A record that comes now is nobody's.
+                    self.accepted = None;
+                    let _ = writeln!(log.stamp(), "pairing: the chip is told that pairing is no longer allowed ({} s after the page was left)", since.elapsed().as_secs());
+                } else {
+                    self.withdraw = Some((since, now + WITHDRAW_RETRY));
+                    let _ = writeln!(log.stamp(), "pairing: the chip could NOT be told that pairing is no longer allowed; again in {} s", WITHDRAW_RETRY.as_secs());
+                }
+                let _ = log.flush();
+            }
+        }
+        let mut wanted = WANTED.load(Ordering::Relaxed) && self.allowed;
         // With no slot free the watch is not to be found at all.
         if wanted && !self.findable && pair_table::free_slot(table()).is_none() {
             if stage() != Stage::Full {
@@ -566,9 +628,9 @@ impl Pairing {
                         for (i, byte) in name[14..].iter().enumerate() {
                             SUFFIX[i].store(*byte, Ordering::Relaxed);
                         }
-                        sent = link.send(cypress::CMD_SET_PAIRING_MODE, &[1]).await && link.send(cypress::CMD_SET_LOCAL_NAME, &name).await;
+                        sent = link.send(cypress::CMD_SET_LOCAL_NAME, &name).await;
                         self.prepared = sent;
-                        let _ = writeln!(log.stamp(), "pairing: pairing allowed and the name given: {}", if sent { "sent" } else { "NOT sent" });
+                        let _ = writeln!(log.stamp(), "pairing: the name given: {}", if sent { "sent" } else { "NOT sent" });
                     }
                     None => sent = false,
                 }

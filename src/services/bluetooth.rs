@@ -99,10 +99,11 @@ pub async fn configure(link: &mut cypress::Link, log: &mut Log) -> bool {
             // 3 paired in its special mode).
             let _ = writeln!(
                 log.stamp(),
-                "pairing slot {}: id {:#06x}, peer {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}, type {}, classic key {}, LE keys {}",
+                "pairing slot {}: id {:#06x}, peer ..:{:02x}:{:02x}, type {}, classic key {}, LE keys {}",
                 entry.slot,
                 entry.id,
-                slot[2], slot[3], slot[4], slot[5], slot[6], slot[7],
+                // Of an address the log gets the last two bytes only.
+                slot[6], slot[7],
                 entry.kind,
                 if slot[0x09..0x19].iter().any(|&b| b != 0) { "yes" } else { "no" },
                 if slot[0x22..0x8A].iter().any(|&b| b != 0) { "yes" } else { "no" },

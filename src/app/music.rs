@@ -71,7 +71,7 @@ pub struct View {
 
 /// The question before a file is deleted.
 pub fn question() -> Question {
-    Question { title: "MUSIC", color: SIGNAL, question: "DELETE FILE?", detail: ["IT IS TAKEN OFF", "THE WATCH"], no: "KEEP", yes: "DELETE", hint: "", number: None, danger: true }
+    Question { title: "MUSIC", color: SIGNAL, question: "DELETE FILE?", detail: ["IT IS TAKEN OFF", "THE WATCH"], no: "KEEP", yes: "DELETE", hint: "", number: None, name: ([0; super::confirm::NAME_MAX], 0), danger: true }
 }
 
 /// The first track to show so that the chosen one is in sight, with

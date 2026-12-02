@@ -26,6 +26,12 @@
 //!                                       data; the PC answers each with "062\r"
 //!   after the last frame             -> "AT^FILE_EXPORT_OVER"
 //!
+//! Here a file is sent only after a yes on the watch to that very file:
+//! "AT^W301OFFER=GET,<volume>:<path>" puts the question with the name
+//! on it, and only a request by exactly that name is served. The two
+//! files that hold the keys of the paired devices are asked about by a
+//! question of their own (`progress::holds_keys`).
+//!
 //! Staying in Rust: every boot first books the return to the stock firmware
 //! (see `boot::ticket`). Once a PC has completed the handshake - proof that this
 //! image can be reached and replaced - the booking is changed to "install
@@ -45,7 +51,7 @@
 //! titles (`services::playlist`). A file of a title that is there
 //! already takes that file's place.
 //!
-//! "AT^W301MUSIC?", after a yes to "AT^W301OFFER=GET", is answered with
+//! "AT^W301MUSIC?", after a yes to "AT^W301OFFER=LIST", is answered with
 //! a line for each music file, its name and its size with a tab
 //! between, and "OK". "AT^W301MUSICRM=<name>", after a yes to
 //! "AT^W301OFFER=MUSICRM", deletes the file of that name.
@@ -54,7 +60,10 @@
 //! return ticket booked at boot, that brings the stock firmware back.
 //! And one for trying what a fault leads to: "00AT^W301PANIC" -> "OK\r\n",
 //! then a panic; and "00AT^W301HANG" -> "OK\r\n", then a loop without
-//! end, which the watchdog ends.
+//! end, which the watchdog ends. "AT^W301TIME=<time>" sets the clock.
+//! Each of these needs a yes on the watch first, as a file does:
+//! "AT^W301OFFER=STOCK", "=TEST" (for the panic and the hang) and
+//! "=TIME"; without one the answer is "ERROR\r\n".
 
 use core::fmt::Write;
 
@@ -168,6 +177,10 @@ pub struct Server {
     receiving_since: Instant,
     /// What the wearer accepted, and until when it may begin.
     accepted: Option<(Transfer, Instant)>,
+    /// The file an offer names ("<volume>:<path>") and its length: the
+    /// one the wearer is asked about, and after a yes the only one that
+    /// is sent.
+    offered_name: ([u8; progress::NAME_MAX], usize),
     /// An accepted transfer is on the display and has not begun: until
     /// when it stays there.
     awaited: Option<Instant>,
@@ -255,6 +268,7 @@ impl Server {
             state: State::Commands,
             receiving_since: Instant::now(),
             accepted: None,
+            offered_name: ([0; progress::NAME_MAX], 0),
             awaited: None,
             package: None,
             ready_image: None,
@@ -481,6 +495,14 @@ impl Server {
         }
     }
 
+    /// Whether the wearer accepted shortly before that the file `what`
+    /// goes to the PC: the yes was to a file by exactly this name.
+    fn take_accepted_file(&mut self, what: &str) -> bool {
+        let kind = if progress::holds_keys(what) { Transfer::OfferedKeys } else { Transfer::OfferedGet };
+        let (name, length) = self.offered_name;
+        self.take_accepted(kind) && name[..length] == *what.as_bytes()
+    }
+
     /// Whether a reset comes back to this firmware: the bootloader is
     /// booked to install it again, which happens once a PC has been in
     /// touch since the start. Otherwise a reset goes to the stock
@@ -518,7 +540,7 @@ impl Server {
                 // for, until it begins: a file is fetched over a new
                 // connection, some seconds later.
                 self.awaited = None;
-                if accept && what != Transfer::OfferedPut {
+                if accept && !matches!(what, Transfer::OfferedPut | Transfer::OfferedStock | Transfer::OfferedTest | Transfer::OfferedTime) {
                     progress::begin(Transfer::Waiting);
                     self.awaited = Some(Instant::now() + AWAITED_FOR);
                 }
@@ -674,8 +696,23 @@ impl Server {
                 }
                 if text.contains("AT^W301OFFER") {
                     // Answered when the wearer has decided (see the top).
-                    let what = if text.contains("OFFER=GET") {
-                        Transfer::OfferedGet
+                    // A file to the PC is named in the offer; the
+                    // wearer is shown the name.
+                    let name = text.split_once("OFFER=GET,").map(|(_, name)| name.trim_end());
+                    let what = if let Some(name) = name {
+                        if progress::holds_keys(name) {
+                            Transfer::OfferedKeys
+                        } else {
+                            Transfer::OfferedGet
+                        }
+                    } else if text.contains("OFFER=LIST") {
+                        Transfer::OfferedList
+                    } else if text.contains("OFFER=STOCK") {
+                        Transfer::OfferedStock
+                    } else if text.contains("OFFER=TEST") {
+                        Transfer::OfferedTest
+                    } else if text.contains("OFFER=TIME") {
+                        Transfer::OfferedTime
                     } else if text.contains("OFFER=PUT") {
                         Transfer::OfferedPut
                     } else if text.contains("OFFER=MUSICRM") {
@@ -685,9 +722,24 @@ impl Server {
                     } else {
                         Transfer::Offered
                     };
-                    self.state = State::Offered { handle, until: Instant::now() + OFFER_FOR, what };
-                    progress::begin(what);
-                    let _ = writeln!(log.stamp(), "bluetooth: a transfer is offered ({:?}); waiting for the wearer", what);
+                    // A file without a name, or with one too long or
+                    // too odd to show, is not asked about.
+                    let showable = |name: &str| !name.is_empty() && name.len() <= progress::NAME_MAX && name.bytes().all(|b| (0x21..0x7F).contains(&b));
+                    if text.contains("OFFER=GET") && !name.is_some_and(showable) {
+                        let _ = writeln!(log.stamp(), "bluetooth: a file is asked for without a name that can be shown: denied");
+                        answer = b"ERROR DENIED\r\n";
+                    } else {
+                        self.offered_name = ([0; progress::NAME_MAX], 0);
+                        if let Some(name) = name {
+                            self.offered_name.0[..name.len()].copy_from_slice(name.as_bytes());
+                            self.offered_name.1 = name.len();
+                            progress::begin_named(what, name.as_bytes());
+                        } else {
+                            progress::begin(what);
+                        }
+                        self.state = State::Offered { handle, until: Instant::now() + OFFER_FOR, what };
+                        let _ = writeln!(log.stamp(), "bluetooth: a transfer is offered ({:?}); waiting for the wearer", what);
+                    }
                 } else if text.contains("AT^BLUETOOTH") {
                     answer = b"W301RUST OK\r\n";
                     self.handshaken = true;
@@ -773,7 +825,7 @@ impl Server {
                         progress::end();
                     }
                 } else if let Some(what) = text.strip_prefix("061").and_then(|t| t.strip_suffix('\r')) {
-                    if self.take_accepted(Transfer::OfferedGet) {
+                    if self.take_accepted_file(what) {
                         let mut name = [0u8; 128];
                         let n = what.len().min(name.len());
                         name[..n].copy_from_slice(&what.as_bytes()[..n]);
@@ -792,7 +844,11 @@ impl Server {
                 } else if text.contains("AT^W301TIME?") {
                     report_len = clock::report(&mut report);
                 } else if let Some((_, time)) = text.split_once("AT^W301TIME=") {
-                    answer = if clock::set_from_text(time.trim_end(), log) { b"OK\r\n" } else { b"ERROR\r\n" };
+                    let accepted = self.take_accepted(Transfer::OfferedTime);
+                    if !accepted {
+                        let _ = writeln!(log.stamp(), "clock: setting it was not offered and accepted on the watch: refused");
+                    }
+                    answer = if accepted && clock::set_from_text(time.trim_end(), log) { b"OK\r\n" } else { b"ERROR\r\n" };
                 } else if let Some((_, put)) = text.split_once("AT^W301PUT=") {
                     let accepted = self.take_accepted(Transfer::OfferedPut);
                     if !accepted {
@@ -800,7 +856,7 @@ impl Server {
                     }
                     answer = if accepted && put_small_file(put.trim_end(), log) { b"OK\r\n" } else { b"ERROR\r\n" };
                 } else if text.contains("AT^W301MUSIC?") {
-                    if self.take_accepted(Transfer::OfferedGet) {
+                    if self.take_accepted(Transfer::OfferedList) {
                         list_music = true;
                     } else {
                         let _ = writeln!(log.stamp(), "music: the list was not offered and accepted on the watch: refused");
@@ -819,16 +875,21 @@ impl Server {
                     }
                     progress::end();
                 } else if text.contains("AT^W301STOCK") {
-                    to_stock = true;
-                    answer = b"OK\r\n";
-                } else if text.contains("AT^W301PANIC") {
-                    // For trying what a fault leads to (`boot::faults`).
-                    panic_asked = true;
-                    answer = b"OK\r\n";
-                } else if text.contains("AT^W301HANG") {
-                    // For trying what a hang leads to (`boot::hang`).
-                    hang_asked = true;
-                    answer = b"OK\r\n";
+                    to_stock = self.take_accepted(Transfer::OfferedStock);
+                    if !to_stock {
+                        let _ = writeln!(log.stamp(), "bluetooth: the return to stock was not offered and accepted on the watch: refused");
+                    }
+                    answer = if to_stock { b"OK\r\n" } else { b"ERROR\r\n" };
+                } else if text.contains("AT^W301PANIC") || text.contains("AT^W301HANG") {
+                    // For trying what a fault leads to (`boot::faults`)
+                    // and what a hang leads to (`boot::hang`).
+                    let accepted = self.take_accepted(Transfer::OfferedTest);
+                    if !accepted {
+                        let _ = writeln!(log.stamp(), "bluetooth: a panic or a hang was not offered and accepted on the watch: refused");
+                    }
+                    panic_asked = accepted && text.contains("AT^W301PANIC");
+                    hang_asked = accepted && text.contains("AT^W301HANG");
+                    answer = if accepted { b"OK\r\n" } else { b"ERROR\r\n" };
                 } else {
                     answer = b"ERROR\r\n";
                 }

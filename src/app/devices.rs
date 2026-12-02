@@ -98,7 +98,7 @@ pub fn tap_at(x: i32, y: i32, view: &View) -> Option<Tap> {
 /// The question before a device is removed.
 pub fn question(view: &View) -> Question {
     let detail = if view.serial { ["THIS IS THE PC THAT SENDS", "FIRMWARE AND FETCHES LOGS"] } else { ["IT WILL HAVE TO BE", "PAIRED AGAIN"] };
-    Question { title: "BLUETOOTH", color: SIGNAL, question: "REMOVE DEVICE?", detail, no: "KEEP", yes: "REMOVE", hint: "", number: None, danger: true }
+    Question { title: "BLUETOOTH", color: SIGNAL, question: "REMOVE DEVICE?", detail, no: "KEEP", yes: "REMOVE", hint: "", number: None, name: ([0; super::confirm::NAME_MAX], 0), danger: true }
 }
 
 /// An address as it is written, in capitals.

@@ -100,14 +100,14 @@ music-rm) # delete a music file on the watch, by the name the list shows
     python3 tools/music.py --delete "${2:?name}"
     ;;
 log) # fetch the Rust app's log (works with either firmware) and show its end
-    python3 tools/offer.py GET
+    python3 tools/offer.py GET 3:log/rust.log
     bt pull 3:log/rust.log target/rust.log
     tail -n 40 target/rust.log
     echo
     echo "[ota.sh] last 40 lines shown; full log: $PWD/target/rust.log"
     ;;
 oldlog) # the previous generation of the log, kept when the log was started afresh
-    python3 tools/offer.py GET
+    python3 tools/offer.py GET 3:log/rust.old
     bt pull 3:log/rust.old target/rust.old
     echo "[ota.sh] previous log: $PWD/target/rust.old"
     ;;
@@ -117,7 +117,7 @@ pairings) # a copy of the stored pairings, before anything writes that file
     mkdir -p "$OPW_DIR/pairings"
     chmod 700 "$OPW_DIR/pairings"
     copy="$OPW_DIR/pairings/bluethooth_pair-$(date +%Y%m%d-%H%M%S).cfg"
-    python3 tools/offer.py GET
+    python3 tools/offer.py GET 2:bluethooth_pair.cfg
     (umask 077; bt pull 2:bluethooth_pair.cfg "$copy")
     size=$(stat -c %s "$copy")
     if [ "$size" != 1575 ]; then
@@ -133,12 +133,15 @@ clock) # Rust app is running: how far its clock is from this computer's
     python3 tools/clock.py
     ;;
 stock) # Rust app is running: ask it to hand back to the stock firmware
+    python3 tools/offer.py STOCK
     bt cmd "AT^W301STOCK"
     ;;
 panic) # Rust app is running: have it panic (see src/boot/faults.rs)
+    python3 tools/offer.py TEST
     bt cmd "AT^W301PANIC"
     ;;
 hang) # Rust app is running: have it hang (see src/boot/hang.rs)
+    python3 tools/offer.py TEST
     bt cmd "AT^W301HANG"
     ;;
 trigger) # package is already on the watch: only start the install

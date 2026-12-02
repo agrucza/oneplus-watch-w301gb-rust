@@ -2031,7 +2031,7 @@ impl Screen {
             let mut canvas = self.panel.canvas(frame);
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
-                transfer::draw(&mut canvas, &area, kind, percent, crate::services::progress::number());
+                transfer::draw(&mut canvas, &area, kind, percent, crate::services::progress::number(), crate::services::progress::name());
             }
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));
@@ -2707,6 +2707,9 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         // wearer.
         let asked = crate::services::progress::now().is_some_and(|(what, _)| what == crate::services::progress::Transfer::OfferedPairing);
         crate::services::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
+        // The chip may pair only while one of the two pages that pair
+        // is shown, or that question (`services::pairing`).
+        crate::services::pairing::allow(screen.visible && (matches!(screen.page, Page::Pair | Page::Search) || (asked && screen.page == Page::Transfer)));
         if !matches!(screen.page, Page::Pair | Page::Search | Page::Transfer) && crate::services::pairing::stage() != crate::services::pairing::Stage::Starting {
             crate::services::pairing::left();
         }
@@ -3021,6 +3024,8 @@ async fn main_loop(
     let mut alive_answers = 0u32;
     // This start has run long enough to count as settled.
     let mut settled = false;
+    // The question over Bluetooth the motor last pulsed for.
+    let mut question_felt: Option<crate::services::progress::Transfer> = None;
     // The storage chip's trouble as last written to the log.
     let mut card_trouble = ((0u32, 0u32, 0u32), (0u32, 0u32));
     // Since when it has been quiet with nobody connected, and how many
@@ -3083,6 +3088,18 @@ async fn main_loop(
             let _ = writeln!(log.stamp(), "button: the offered transfer is accepted");
             crate::services::progress::decide(true);
             presses[0] = None;
+        }
+        // A question that comes up over Bluetooth is felt: it waits
+        // 30 s at most, and the wearer may not be looking. Once for
+        // each question, in the quiet hours too, since it is asked by
+        // somebody who waits for the answer.
+        let question = crate::services::progress::now().map(|(what, _)| what).filter(|what| what.is_offer());
+        if question != question_felt {
+            question_felt = question;
+            if let (Some(apollo), Some(what)) = (apollo.as_mut(), question) {
+                let sent = apollo.vibrate(200, 150, 2, &mut log).await;
+                let _ = writeln!(log.stamp(), "bluetooth: a question is shown ({:?}); two pulses of the motor {}", what, if sent { "sent" } else { "could NOT be sent" });
+            }
         }
         if clock::take_changed() {
             if let Some(apollo) = apollo.as_mut() {
