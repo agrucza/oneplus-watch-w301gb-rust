@@ -60,6 +60,21 @@ const FLAG_WANTS_ACK: u8 = 0x02;
 const SETUP_TRIES: u32 = 10;
 const SETUP_RETRY: Duration = Duration::from_secs(3);
 const SETUP_RETRY_SLOW: Duration = Duration::from_secs(30);
+/// The settings the Apollo acknowledges, and in what kind of message
+/// they go. Measured at eight starts: it acknowledged the setup status
+/// (140), wrist-raise detection (121), do-not-disturb (122) and the
+/// heart-rate monitoring (123), each within 40 ms, and none of the
+/// screen state (130), the day's goal (137), the body (128) and the
+/// sedentary reminder (125). Only for these three is there anything to
+/// go by when a message is lost on the way.
+const ACKED: [u32; 3] = [messages::RAISE_TO_WAKE, messages::DO_NOT_DISTURB, messages::HEART_RATE_SET];
+const RAISE: usize = 0;
+const QUIET: usize = 1;
+const MONITOR: usize = 2;
+/// One of them that is not acknowledged within this time is sent
+/// again, this often at most.
+const ACK_WAIT: Duration = Duration::from_secs(3);
+const RESENDS: u8 = 3;
 // Parts of the stock start-up exchange that are written but switched off:
 // each is sent by the stock app, but what the Apollo does with it has not
 // been read through yet. One is switched on at a time, once it has been.
@@ -177,6 +192,13 @@ pub struct Apollo {
     /// The frames taken last of those to be acknowledged.
     taken: messages::Taken,
     repeats: u32,
+    /// For each setting of `ACKED`: the sequence number it was last
+    /// sent under and when, while its acknowledgement is waited for;
+    /// and how often it has been sent again for want of one.
+    awaited: [Option<(u32, Instant)>; ACKED.len()],
+    resent: [u8; ACKED.len()],
+    /// A measurement by hand runs, as far as the Apollo was told.
+    measuring: bool,
     /// The two daily windows the user has set (`None`: off), and what the
     /// Apollo was last told about each.
     quiet: Option<(u16, u16)>,
@@ -314,6 +336,9 @@ impl Apollo {
             restarted_pending: false,
             taken: messages::Taken::new(),
             repeats: 0,
+            awaited: [None; ACKED.len()],
+            resent: [0; ACKED.len()],
+            measuring: false,
             quiet: None,
             quiet_told: None,
             move_reminder: None,
@@ -574,6 +599,35 @@ impl Apollo {
                 let _ = writeln!(log.stamp(), "apollo: setup status not acknowledged in {} tries; tried on every {} s (no wear detection and no settings until then)", SETUP_TRIES, SETUP_RETRY_SLOW.as_secs());
             }
         }
+        // A setting the Apollo did not acknowledge is sent again: it
+        // counts as not told, and the lines below send it.
+        for which in 0..ACKED.len() {
+            let Some((sequence, at)) = self.awaited[which] else {
+                continue;
+            };
+            if at.elapsed() < ACK_WAIT {
+                continue;
+            }
+            self.awaited[which] = None;
+            // The monitoring is not sent into a measurement by hand,
+            // which the same kind of message started; it is sent anyway
+            // when that ends.
+            if which == MONITOR && self.measuring {
+                continue;
+            }
+            if self.resent[which] >= RESENDS {
+                self.resent[which] = 0;
+                let _ = writeln!(log.stamp(), "apollo: kind {} (sequence {}) was not acknowledged after {} more tries either; left at that until it changes", ACKED[which], sequence, RESENDS);
+                continue;
+            }
+            self.resent[which] += 1;
+            let _ = writeln!(log.stamp(), "apollo: kind {} (sequence {}) was not acknowledged within {} s; sent again (time {})", ACKED[which], sequence, ACK_WAIT.as_secs(), self.resent[which]);
+            match which {
+                RAISE => self.raise_to_wake_told = None,
+                QUIET => self.quiet_told = None,
+                _ => self.heart_monitor_told = None,
+            }
+        }
         // The screen state: once after the setup status (the stock app
         // sends it last of its settings), then whenever it changes.
         if SEND_SCREEN_STATUS && self.setup_acknowledged && self.screen_told != Some(self.screen_on) {
@@ -589,6 +643,7 @@ impl Apollo {
             let on = self.raise_to_wake;
             if self.send(messages::RAISE_TO_WAKE, messages::raise_to_wake(on, (0, 1439)).as_bytes(), log).await {
                 self.raise_to_wake_told = Some(on);
+                self.awaited[RAISE] = Some((self.sequence, Instant::now()));
             }
         }
         if let Some((from, to)) = APOLLO_LOG_WINDOW {
@@ -611,6 +666,7 @@ impl Apollo {
             let quiet = self.quiet;
             if self.send(messages::DO_NOT_DISTURB, messages::do_not_disturb(quiet.is_some(), quiet.unwrap_or((0, 1439)), None).as_bytes(), log).await {
                 self.quiet_told = Some(quiet);
+                self.awaited[QUIET] = Some((self.sequence, Instant::now()));
             }
         }
         // The compass, on while its page is shown: the stock compass
@@ -647,6 +703,7 @@ impl Apollo {
             let (mode, alert) = (self.heart_monitor, self.heart_alert);
             if self.send(messages::HEART_RATE_SET, messages::heart_monitor(mode, HEART_REPORT_S, alert).as_bytes(), log).await {
                 self.heart_monitor_told = Some((mode, alert));
+                self.awaited[MONITOR] = Some((self.sequence, Instant::now()));
             }
         }
         // The day's goal in steps, at every start and whenever it
@@ -850,8 +907,12 @@ impl Apollo {
         self.readings.gps = None;
         self.readings.heart_bpm = None;
         self.readings.heart_status = None;
+        self.readings.heart_failed = 0;
         self.key_down_at = None;
         self.apollo_log = 0;
+        self.awaited = [None; ACKED.len()];
+        self.resent = [0; ACKED.len()];
+        self.measuring = false;
     }
 
     /// Whether the Apollo said since the last call that the day's goal
@@ -879,6 +940,7 @@ impl Apollo {
         // What an earlier report said of itself is not this
         // measurement's.
         self.readings.heart_status = None;
+        self.readings.heart_failed = 0;
         self.heart_logged = 0;
         // The Apollo keeps the latest heart-rate message whole: this one
         // replaces what the monitoring set (whether and how often it
@@ -887,7 +949,14 @@ impl Apollo {
         if !on {
             self.heart_monitor_told = None;
         }
-        self.send(messages::HEART_RATE_SET, messages::heart_rate(on).as_bytes(), log).await
+        // An acknowledgement still waited for is that of a message
+        // this one replaces.
+        self.awaited[MONITOR] = None;
+        let sent = self.send(messages::HEART_RATE_SET, messages::heart_rate(on).as_bytes(), log).await;
+        if sent {
+            self.measuring = on;
+        }
+        sent
     }
 
     /// Ask the Apollo to switch the watch off (`messages::power_off`).
@@ -1264,6 +1333,12 @@ impl Apollo {
                 // not always the one it answers.
                 if self.setup_tries > 0 && field(1) == self.setup_sequence {
                     self.setup_acknowledged = true;
+                }
+                for which in 0..ACKED.len() {
+                    if self.awaited[which].is_some_and(|(sequence, _)| sequence == field(1)) {
+                        self.awaited[which] = None;
+                        self.resent[which] = 0;
+                    }
                 }
             }
             if wants_ack && self.acks_pending < self.acks.len() {

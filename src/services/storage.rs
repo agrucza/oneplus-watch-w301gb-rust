@@ -115,6 +115,54 @@ pub fn card_trouble() -> (u32, u32, u32) {
     (FAILED_RUNS.load(Relaxed), SECOND_TRIES.load(Relaxed), FAILED_SECTORS.load(Relaxed))
 }
 
+// A card that fails a sector twice is started again
+// (`sdmmc::restart`) and the sector tried a third time. Not more often
+// than every `RESTART_GAP_S` seconds, and after `RESTARTS_OFTEN`
+// restarts in a row that did not bring it back every
+// `RESTART_SELDOM_S`: a card that is gone makes every start-up wait
+// for seconds.
+const RESTART_GAP_S: u32 = 10;
+const RESTART_SELDOM_S: u32 = 60;
+const RESTARTS_OFTEN: u32 = 5;
+static RESTARTS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static RESTARTS_FAILED: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+static RESTARTS_IN_VAIN: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+/// The second since start of the last restart, plus one; 0 for none.
+static RESTARTED_AT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+
+/// How often the card was started again since start, and how often of
+/// those its start-up failed.
+pub fn card_restarts() -> (u32, u32) {
+    use core::sync::atomic::Ordering::Relaxed;
+    (RESTARTS.load(Relaxed), RESTARTS_FAILED.load(Relaxed))
+}
+
+/// Start the card again if it is time for that. True if it came up.
+fn restart_card() -> bool {
+    use core::sync::atomic::Ordering::Relaxed;
+    let now = embassy_time::Instant::now().as_secs() as u32 + 1;
+    let gap = if RESTARTS_IN_VAIN.load(Relaxed) < RESTARTS_OFTEN { RESTART_GAP_S } else { RESTART_SELDOM_S };
+    let last = RESTARTED_AT.load(Relaxed);
+    if last != 0 && now - last < gap {
+        return false;
+    }
+    RESTARTED_AT.store(now, Relaxed);
+    RESTARTS.fetch_add(1, Relaxed);
+    crate::boot::watchdog::feed();
+    let up = sdmmc::restart().is_ok();
+    crate::boot::watchdog::feed();
+    if !up {
+        RESTARTS_FAILED.fetch_add(1, Relaxed);
+        RESTARTS_IN_VAIN.fetch_add(1, Relaxed);
+    }
+    up
+}
+
+/// The card did what it was asked after a restart: it is back.
+fn card_is_back() {
+    RESTARTS_IN_VAIN.store(0, core::sync::atomic::Ordering::Relaxed);
+}
+
 /// Whether reading ahead and collecting writes are still on.
 pub fn card_runs() -> (bool, bool) {
     use core::sync::atomic::Ordering::Relaxed;
@@ -130,10 +178,21 @@ fn write_one(sector: u32, words: &[u32]) -> Result<(), DeviceError> {
     }
     SECOND_TRIES.fetch_add(1, Relaxed);
     sdmmc::stop_transfer();
-    sdmmc::write_sectors(sector, words).map_err(|e| {
-        FAILED_SECTORS.fetch_add(1, Relaxed);
-        DeviceError::Emmc(e as u8)
-    })
+    let Err(e) = sdmmc::write_sectors(sector, words) else {
+        return Ok(());
+    };
+    FAILED_SECTORS.fetch_add(1, Relaxed);
+    // Twice in vain: the card itself is started again, and the sector
+    // written a third time.
+    if restart_card() {
+        if let Err(e) = sdmmc::write_sectors(sector, words) {
+            RESTARTS_IN_VAIN.fetch_add(1, Relaxed);
+            return Err(DeviceError::Emmc(e as u8));
+        }
+        card_is_back();
+        return Ok(());
+    }
+    Err(DeviceError::Emmc(e as u8))
 }
 
 struct SharedCollected(core::cell::UnsafeCell<Collected>);
@@ -300,10 +359,19 @@ fn read_raw(sector: u32, out: &mut [u8; 512]) -> Result<(), DeviceError> {
         use core::sync::atomic::Ordering::Relaxed;
         SECOND_TRIES.fetch_add(1, Relaxed);
         sdmmc::stop_transfer();
-        sdmmc::read_sector(sector, &mut aligned).map_err(|e| {
+        if let Err(e) = sdmmc::read_sector(sector, &mut aligned) {
             FAILED_SECTORS.fetch_add(1, Relaxed);
-            DeviceError::Emmc(e as u8)
-        })?;
+            // Twice in vain: the card itself is started again, and
+            // the sector read a third time.
+            if !restart_card() {
+                return Err(DeviceError::Emmc(e as u8));
+            }
+            if let Err(e) = sdmmc::read_sector(sector, &mut aligned) {
+                RESTARTS_IN_VAIN.fetch_add(1, Relaxed);
+                return Err(DeviceError::Emmc(e as u8));
+            }
+            card_is_back();
+        }
     }
     for (bytes, word) in out.chunks_exact_mut(4).zip(aligned.iter()) {
         bytes.copy_from_slice(&word.to_le_bytes());

@@ -12,6 +12,11 @@
 pub const UNEXPECTED_INTERRUPT: u8 = 0x8D;
 pub const PANIC: u8 = 0x8E;
 pub const HARD_FAULT: u8 = 0x8F;
+/// Not a fault and never in the return ticket: the note of where the
+/// firmware stood when it stopped feeding the watchdog (`boot::hang`).
+/// `pc` and `lr` as for a hard fault; `line` holds the seconds since
+/// the watchdog was last fed.
+pub const WATCHDOG: u8 = 0x8C;
 
 /// The record's length in memory.
 pub const LEN: usize = 64;

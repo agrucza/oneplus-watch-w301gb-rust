@@ -1157,7 +1157,10 @@ after two minutes at the latest (the user's decisions), with the two
 pulses of a stop by the button. The status page has a row HEART in
 place of the row for the last button or touch: with nothing running
 the monitoring's latest rate; while a measurement runs "measuring",
-its rate, "not worn" or "failed" (field 25 = 2); and for ten seconds
+its rate, "not worn" or "failed" (field 25 = 2, shown only once three
+reports in a row say so, the user's decision of 2026-12-01: the Apollo
+sends a single one about 7 s into a measurement that then goes well);
+and for ten seconds
 after one ended by itself, why (drawn on the PC with the preview, not
 yet seen on the watch). Not known: whether a report
 with "not worn" comes at all when a measurement is started off the
@@ -2493,11 +2496,22 @@ What can be seen is that the watch works as before.
   last 16 by sequence number and kind, emptied by its heartbeat
   request); this rests on its sequence numbers counting up frame by
   frame, which the numbers in the log fit and which was not read in
-  its code. Not built: sending a setting again that the Apollo did not
-  take. It acknowledges only a few kinds (in that log 31
-  acknowledgements for some 300 messages), so a missing one says
-  nothing; our frames ask for none (flags 0), and which of the stock
-  app's frames ask was not read.
+  its code. A setting the Apollo did not acknowledge is sent again
+  (built 2026-12-01, not seen on the watch: it needs a message lost on
+  the way). Measured at eight starts, by sequence number: it
+  acknowledges the setup status (140), wrist-raise detection (121, in
+  an acknowledgement that names kind 123), do-not-disturb (122) and
+  the heart-rate monitoring (123), each within 40 ms; never the time,
+  the screen state (130), the day's goal (137), the body (128) or the
+  sedentary reminder (125). So only those three settings can be told
+  from lost: one not acknowledged within 3 s is sent again, three
+  times at most, then left until it changes. For the others a block
+  the Apollo took is all there is to go by, as before. Not sent again:
+  the start and the end of a measurement by hand, although the same
+  kind 123 carries them, because the Apollo counts every "on" and
+  waits for as many "off"; and the monitoring is not sent into a
+  measurement that runs. Our frames ask for no acknowledgement (flags
+  0); which of the stock app's frames ask was not read.
 - **Touch controller.** Five reports in a row that cannot be read, a
   wake command refused three times, or no answer at start: the chip
   counts as lost and its start-up (reset, description, firmware out of
@@ -2525,18 +2539,39 @@ What can be seen is that the watch works as before.
   run: reading ahead and collecting writes are given up for the rest
   of a start only after three failed runs each (it was the first). A
   single sector that fails is read or written once more after the stop
-  command. The counts go to the log when they change. Not built:
-  starting the card again while running.
+  command. The counts go to the log when they change. A sector that
+  fails that second time too has the card started again (built
+  2026-12-01, not seen on the watch): the controller reset and the
+  whole start-up from "go idle" on, as at boot, then the speed and the
+  four data lines it ran with (`sdmmc::restart`), and the sector a
+  third time. Not more often than every 10 s, after five restarts in a
+  row that did not bring it back every 60 s. The card's supply is not
+  switched: which pin feeds it alone is not known.
 - **Bluetooth chip.** Its "started" packet (0x0005) while the firmware
   runs (in the log of six starts it came at start only): the PC's
   connection counts as gone, and the chip gets its address, keys, name
   and visibility again, as the stock app does on that packet. A chip
   that could not be set up again, here or after being switched off and
   on for calling without saying anything, is switched off and on and
-  set up every 30 s, after five tries in vain every 5 min. Not built:
-  the stock app's question to the chip every 30 minutes (0x0013); the
-  way a question is asked here drops whatever else arrives meanwhile
-  (`Link::request`).
+  set up every 30 s, after five tries in vain every 5 min. A chip that
+  hangs without a word is found by asking (built 2026-12-01; the
+  answered question measured, the unanswered one not): when it has sent nothing at all for 5 minutes it
+  is asked for its address (0x000F, the question of its set-up, whose
+  answer 0x000D is measured at every start), a sleeping link being
+  woken for it as when the quiet ends and put to sleep again when the
+  answer is in. Any packet counts as an answer. Without one in 3 s it
+  is asked once more, and after the second question in vain it is
+  switched off and on and set up. The question is only sent; its
+  answer is taken by the server like any packet, so nothing else is
+  dropped meanwhile, and the address does not go to the log. The
+  stock app's own way differs and is not used: its question 0x0013
+  every 30 minutes, the chip switched off and on after four unanswered;
+  what 0x0013 means to the chip is not known and this firmware has
+  never sent it.
+  Measured: lying dark with nobody connected, the chip was asked
+  after 302 s of silence and a packet came 17 ms later; the link slept
+  again at once (279 s asleep when the PC woke it 279.5 s after the
+  question).
 - **This processor** (the user's decisions, 2026-11-30; measured on
   the watch the same day, but for the token of the first moments,
   which is built and not yet tried). Where a reset leads: every start still
@@ -2563,6 +2598,10 @@ What can be seen is that the watch works as before.
   minutes or when the firmware is left in an orderly way (restart by
   button or page, switching off); at the start after three such, the
   mark is deleted and the watch returns to stock (`services::stay`).
+  The ten minutes are also looked at while the Bluetooth link sleeps
+  (at first they were not, and a watch lying dark settled only when
+  something woke it: measured at 669 s; with the check in the
+  sleeping loop, at 600.4 s, lying dark after a provoked panic).
   What is kept of a fault (`services::fault`, `boot::faults`): the
   panic's file and line, a hard fault's instruction and caller, an
   unexpected interrupt's number, in the last 256 bytes of the memory,
@@ -2576,9 +2615,27 @@ What can be seen is that the watch works as before.
   src/services/update/server.rs:936", which is the line of that panic
   (so the record outlasts the bootloader's installing), and the start
   was counted as the second in a row. The most stack used rose from
-  19 to 26 KB of 64 with it. Not covered: a watchdog reset leaves no record of
-  where; it shows in the reset cause only if the bootloader leaves
-  that flag for us, which is not known.
+  19 to 26 KB of 64 with it. A hang (built and measured 2026-12-01):
+  the watchdog resets without a word, so the processor's system tick,
+  every 1.1 s, looks whether the watchdog was fed since (`boot::hang`).
+  Unfed for 15 s (the watchdog resets at 20, its task feeds every 2),
+  the tick's handler notes the instruction the processor stood at and
+  the caller's address, in the same corner of the memory; fed again
+  after all, the note is wiped. The next start writes "last run:
+  stopped feeding the watchdog; ... stood at ..., called from ...",
+  and `tools/ota.sh where ADDR` names function and line from the
+  image built last. Not seen by it: a hang with interrupts held off
+  or inside an interrupt handler. For trying it: `tools/ota.sh hang`
+  (`AT^W301HANG`, a loop without end). Measured with it: 0.3 s after
+  the command the loop began; the next start was this firmware again
+  (the token was this build's, start 2 in a row), its reset cause
+  named the watchdog (RCC_CSR 0x24000613, so the flag outlasts the
+  bootloader), and the log said "stopped feeding the watchdog; 15 s
+  after the last time the processor stood at 0x0802c874", which
+  `tools/ota.sh where` names as the `loop` of that command
+  (src/services/update/server.rs:971). The caller's address named a
+  place in the storage code: in a loop that calls nothing it is what
+  the last call left behind (the log's flush), not a caller.
 
 ## 5. Suggested order
 

@@ -15,6 +15,7 @@ const PWR_PDCRF: *mut u32 = 0x4000_704C as *mut u32;
 // System control block and interrupt controller (ARMv7-M).
 const SCB_SCR: *mut u32 = 0xE000_ED10 as *mut u32;
 const SYSTICK_CTRL: *mut u32 = 0xE000_E010 as *mut u32;
+const SCB_ICSR: *mut u32 = 0xE000_ED04 as *mut u32;
 const NVIC_ICER: *mut u32 = 0xE000_E180 as *mut u32;
 const NVIC_ICPR: *mut u32 = 0xE000_E280 as *mut u32;
 /// Debug control: cleared so that no debug setting keeps the clocks on.
@@ -41,6 +42,7 @@ pub fn shutdown() -> ! {
         // A pending interrupt would end the wait at once: none may be
         // left enabled or pending.
         write_volatile(SYSTICK_CTRL, 0);
+        write_volatile(SCB_ICSR, 1 << 25); // a tick that is pending (`boot::hang`)
         for n in 0..8 {
             write_volatile(NVIC_ICER.add(n), 0xFFFF_FFFF);
             write_volatile(NVIC_ICPR.add(n), 0xFFFF_FFFF);

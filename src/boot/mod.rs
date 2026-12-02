@@ -4,6 +4,7 @@
 
 pub mod faults;
 pub mod flash;
+pub mod hang;
 pub mod kept;
 pub mod ticket;
 pub mod watchdog;

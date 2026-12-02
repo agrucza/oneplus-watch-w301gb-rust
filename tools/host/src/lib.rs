@@ -1063,6 +1063,33 @@ mod heart {
         assert_eq!((readings.heart_bpm, readings.heart_status), (Some(0), Some(NOT_WORN)));
     }
 
+    #[test]
+    fn failed_is_shown_only_when_it_lasts() {
+        use crate::services::heart::{shown, FAILED_SHOWN_AFTER};
+        let failed: &[u8] = &[0x40, 3, 0xC8, 0x01, 2];
+        let valid: &[u8] = &[0x10, 72, 0x20, 5, 0x40, 3, 0xC8, 0x01, 1];
+        let mut readings = Readings::default();
+        let mut see = |report: &[u8]| {
+            readings.update(HEART, report);
+            shown(readings.heart_status, readings.heart_failed)
+        };
+        // One or two in a row say nothing; the third is shown.
+        assert_eq!(FAILED_SHOWN_AFTER, 3);
+        assert_eq!(see(failed), None);
+        assert_eq!(see(failed), None);
+        assert_eq!(see(failed), Some(FAILED));
+        assert_eq!(see(failed), Some(FAILED));
+        // A good report between them starts the count again.
+        assert_eq!(see(valid), Some(VALID));
+        assert_eq!(see(failed), None);
+        // A stress report is none of the heart rate's and leaves it.
+        assert_eq!(see(&[0x38, 40, 0x40, 1, 0xC8, 0x01, 2]), None);
+        assert_eq!(see(failed), None);
+        assert_eq!(see(failed), Some(FAILED));
+        // "Not worn" is shown at once.
+        assert_eq!(see(&[0x40, 3, 0xC8, 0x01, 3]), Some(NOT_WORN));
+    }
+
     /// The status page's HEART row (row 7), as text.
     fn row(measuring: bool, status: Option<u32>, bpm: Option<u32>, stopped: Option<Stop>, last: Option<u32>) -> String {
         use crate::app::status::{compose, text_of, Status};
@@ -1217,6 +1244,10 @@ mod stay {
         let mut hard = Fault::new(HARD_FAULT);
         (hard.pc, hard.lr) = (0x0802_1234, 0x0803_5679);
         assert_eq!(Fault::decode(&hard.encode()), Some(hard));
+        // The note of a hang: where, and how long unfed.
+        let mut hung = Fault::new(crate::services::fault::WATCHDOG);
+        (hung.pc, hung.lr, hung.line) = (0x0804_4321, 0x0804_0001, 15);
+        assert_eq!(Fault::decode(&hung.encode()), Some(hung));
         // Memory that holds something else, or a record with a bit
         // turned, is no record.
         assert_eq!(Fault::decode(&[0; LEN]), None);

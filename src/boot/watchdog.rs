@@ -28,7 +28,16 @@ pub fn start(secs: u32) {
     }
 }
 
+/// Fed since `take_fed` last asked.
+static FED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
 /// Restart the countdown.
 pub fn feed() {
     unsafe { write_volatile(KR, 0xAAAA) };
+    FED.store(true, core::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the watchdog was fed since the last call (`hang`).
+pub fn take_fed() -> bool {
+    FED.swap(false, core::sync::atomic::Ordering::Relaxed)
 }

@@ -53,7 +53,8 @@
 //! One extra command: "00AT^W301STOCK" -> "OK\r\n", then reset. With the
 //! return ticket booked at boot, that brings the stock firmware back.
 //! And one for trying what a fault leads to: "00AT^W301PANIC" -> "OK\r\n",
-//! then a panic.
+//! then a panic; and "00AT^W301HANG" -> "OK\r\n", then a loop without
+//! end, which the watchdog ends.
 
 use core::fmt::Write;
 
@@ -153,7 +154,8 @@ pub enum Activity {
     /// A packet from the Bluetooth chip was dealt with.
     Handled,
     /// A packet arrived that asks nothing of the watch
-    /// (`cypress::EVT_HID_DATA`).
+    /// (`cypress::EVT_HID_DATA`, and the chip's answer to the question
+    /// whether it is there).
     Nothing,
 }
 
@@ -602,6 +604,12 @@ impl Server {
             self.nothing_packets = self.nothing_packets.wrapping_add(1);
             return Activity::Nothing;
         }
+        if opcode == cypress::EVT_LOCAL_BDA {
+            // The answer to the main loop's question whether the chip
+            // is still there: that it came is all there is to it. The
+            // address stays out of the log.
+            return Activity::Nothing;
+        }
         if opcode != EVT_SPP_RX_DATA || packet.payload.len() < 2 {
             match opcode {
                 EVT_SPP_CONNECTED => {
@@ -645,6 +653,7 @@ impl Server {
         let mut install = false;
         let mut to_stock = false;
         let mut panic_asked = false;
+        let mut hang_asked = false;
         let mut export: Option<([u8; 128], usize)> = None; // "<volume>:<path>" to send to the PC
         // The music files are to be listed for the PC, or one deleted:
         // done below, with the link.
@@ -816,6 +825,10 @@ impl Server {
                     // For trying what a fault leads to (`boot::faults`).
                     panic_asked = true;
                     answer = b"OK\r\n";
+                } else if text.contains("AT^W301HANG") {
+                    // For trying what a hang leads to (`boot::hang`).
+                    hang_asked = true;
+                    answer = b"OK\r\n";
                 } else {
                     answer = b"ERROR\r\n";
                 }
@@ -949,6 +962,15 @@ impl Server {
             let _ = writeln!(log.stamp(), "bluetooth: a panic was asked for");
             let _ = log.flush();
             panic!("asked for by the PC");
+        }
+        if hang_asked {
+            Timer::after_millis(300).await; // let the answer reach the PC
+            let _ = writeln!(log.stamp(), "bluetooth: a hang was asked for; the watchdog ends it in about 20 s");
+            let _ = log.flush();
+            #[allow(clippy::empty_loop)]
+            loop {
+                core::hint::spin_loop();
+            }
         }
         if install || to_stock {
             Timer::after_millis(300).await; // let the answer reach the PC

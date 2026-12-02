@@ -30,3 +30,15 @@ pub fn stop_due(running_s: u32, status: Option<u32>) -> Option<Stop> {
         None
     }
 }
+
+/// "Failed" is shown only once this many reports in a row have said
+/// so (the user's decision): the Apollo sends a single one a few
+/// seconds into a measurement that then goes well.
+pub const FAILED_SHOWN_AFTER: u32 = 3;
+
+/// What the status page is to make of the latest report's `status`,
+/// `failed_in_a_row` reports up to it having said "failed": a failure
+/// that has not lasted yet counts as no word at all.
+pub fn shown(status: Option<u32>, failed_in_a_row: u32) -> Option<u32> {
+    status.filter(|&s| s != FAILED || failed_in_a_row >= FAILED_SHOWN_AFTER)
+}

@@ -2175,7 +2175,7 @@ impl Screen {
             bluetooth_connected,
             worn,
             measuring_heart,
-            heart_status: readings.and_then(|r| r.heart_status),
+            heart_status: readings.and_then(|r| crate::services::heart::shown(r.heart_status, r.heart_failed)),
             heart_stopped: shared::state().heart_stopped,
             brightness_step: self.settings.brightness.map(|n| (n as usize + 1, BRIGHTNESS.len())),
             brightness: self.level,
@@ -2407,6 +2407,14 @@ const HEART_STOPPED_SHOWN: Duration = Duration::from_secs(10);
 const CHIP_RETRY: Duration = Duration::from_secs(30);
 const CHIP_RETRY_SELDOM: Duration = Duration::from_secs(300);
 const CHIP_TRIES_OFTEN: u32 = 5;
+/// A Bluetooth chip that has said nothing for this long is asked for
+/// its address, the question its set-up asks too; a link that sleeps
+/// is woken for it. Without an answer in `ALIVE_ANSWER` it is asked
+/// once more, and after `ALIVE_ASKS` questions in vain it is switched
+/// off and on.
+const ALIVE_EVERY: Duration = Duration::from_secs(300);
+const ALIVE_ANSWER: Duration = Duration::from_secs(3);
+const ALIVE_ASKS: u32 = 2;
 
 const LIGHT_INTERVAL: Duration = Duration::from_millis(250);
 /// After this many readings of nothing in a row (5 s) the light
@@ -3005,10 +3013,16 @@ async fn main_loop(
     // The Bluetooth chip could not be set up again: since when (the last
     // try), and how many tries there were.
     let mut chip_down: Option<(Instant, u32)> = None;
+    // When the chip last said anything, the question whether it is
+    // still there that is not answered yet (when it was asked, and how
+    // often by now), and how many such questions were answered.
+    let mut chip_heard_at = Instant::now();
+    let mut alive_asked: Option<(Instant, u32)> = None;
+    let mut alive_answers = 0u32;
     // This start has run long enough to count as settled.
     let mut settled = false;
     // The storage chip's trouble as last written to the log.
-    let mut card_trouble = (0u32, 0u32, 0u32);
+    let mut card_trouble = ((0u32, 0u32, 0u32), (0u32, 0u32));
     // Since when it has been quiet with nobody connected, and how many
     // waits the processor could have stopped in.
     let mut quiet_since: Option<Instant> = None;
@@ -3052,6 +3066,7 @@ async fn main_loop(
                 let _ = writeln!(log.stamp(), "cypress: switched off and on again (try {}): the chip is {}", tries + 1, if back { "back" } else { "NOT back" });
                 let _ = log.flush();
                 chip_down = (!back).then(|| (Instant::now(), tries + 1));
+                chip_heard_at = Instant::now();
             }
         }
 
@@ -3620,6 +3635,8 @@ if let Some(apollo) = apollo.as_mut() {
         let sleep_now = STOP_WHILE_DARK
             && link.is_open()
             && !link.chip_wants_host()
+            // Not with a question to the chip still open.
+            && alive_asked.is_none()
             && quiet_since.is_some_and(|since| napped || since.elapsed() >= STOP_AFTER);
         // A waking of which more came than packets that ask nothing is
         // said in the log after all.
@@ -3659,7 +3676,10 @@ if let Some(apollo) = apollo.as_mut() {
         if !link.is_open() {
             let edge = crate::hal::wake::take_bluetooth_changed();
             let chip_calls = link.chip_wants_host() || edge;
-            if quiet_since.is_none() || chip_calls {
+            // The chip has said nothing for long: the link is woken to
+            // ask whether it is still there (below).
+            let ask = !chip_calls && quiet_since.is_some() && chip_down.is_none() && chip_heard_at.elapsed() >= ALIVE_EVERY;
+            if quiet_since.is_none() || chip_calls || ask {
                 let opened = link.open();
                 woke_at = Instant::now();
                 if naps > 0 && (naps_since.elapsed() >= NAP_REPORT || !(opened && chip_calls)) {
@@ -3682,19 +3702,36 @@ if let Some(apollo) = apollo.as_mut() {
                     nap = true;
                     nap_packet_at = None;
                     wake_unsaid = Some((asleep_since.elapsed().as_millis(), stop_waits));
+                } else if opened && ask {
+                    // Back to sleep as soon as the chip has answered,
+                    // as after a packet that asks nothing.
+                    nap = true;
+                    nap_packet_at = None;
                 } else {
+                    if ask {
+                        // Not asked over and over: again when the time
+                        // is up once more.
+                        chip_heard_at = Instant::now();
+                    }
                     let _ = writeln!(
                         log.stamp(),
                         "stop: Bluetooth link {} after {} s asleep ({} waits in which the processor could stop): {}",
                         if opened { "awake" } else { "could NOT be woken" },
                         asleep_since.elapsed().as_secs(),
                         stop_waits,
-                        if chip_calls { "the chip called" } else { "the quiet ended" }
+                        if chip_calls { "the chip called" } else if ask { "to ask the chip whether it is there" } else { "the quiet ended" }
                     );
                 }
                 quiet_since = None;
                 chip_called_at = chip_calls.then(Instant::now);
             } else {
+                // Ten minutes up: this start has settled
+                // (`services::stay`). Here too, or a watch lying dark
+                // would not settle before something wakes it.
+                if !settled && Instant::now().as_secs() >= crate::services::stay::SETTLED_AFTER_S {
+                    settled = true;
+                    crate::services::update::server::settle(&mut log);
+                }
                 // The log is written out now and then, awake.
                 if log.pending() && last_save.elapsed() > Duration::from_secs(120) {
                     let _ = log.flush();
@@ -3707,25 +3744,27 @@ if let Some(apollo) = apollo.as_mut() {
                 continue;
             }
         }
-        // Trouble with the storage chip is said when there is more of it.
-        let trouble = storage::card_trouble();
-        if trouble != card_trouble {
-            card_trouble = trouble;
-            let (ahead, collecting) = storage::card_runs();
-            let _ = writeln!(
-                log.stamp(),
-                "storage: since start {} runs of sectors failed, {} single sectors needed a second try and {} failed twice; reading ahead is {}, collecting writes {}",
-                trouble.0,
-                trouble.1,
-                trouble.2,
-                if ahead { "on" } else { "off" },
-                if collecting { "on" } else { "off" }
-            );
-        }
         // Ten minutes up: this start has settled (`services::stay`).
         if !settled && Instant::now().as_secs() >= crate::services::stay::SETTLED_AFTER_S {
             settled = true;
             crate::services::update::server::settle(&mut log);
+        }
+        // Trouble with the storage chip is said when there is more of it.
+        let (trouble, restarts) = (storage::card_trouble(), storage::card_restarts());
+        if (trouble, restarts) != card_trouble {
+            card_trouble = (trouble, restarts);
+            let (ahead, collecting) = storage::card_runs();
+            let _ = writeln!(
+                log.stamp(),
+                "storage: since start {} runs of sectors failed, {} single sectors needed a second try and {} failed twice; the chip was started again {} times and its start-up failed at {} of them; reading ahead is {}, collecting writes {}",
+                trouble.0,
+                trouble.1,
+                trouble.2,
+                restarts.0,
+                restarts.1,
+                if ahead { "on" } else { "off" },
+                if collecting { "on" } else { "off" }
+            );
         }
         let lost = shared::take_lost();
         if lost > 0 {
@@ -3738,7 +3777,49 @@ if let Some(apollo) = apollo.as_mut() {
             passes = 0;
             passes_since = Instant::now();
         }
+        // Is the Bluetooth chip still there? It is the only way to this
+        // firmware from outside, and one that hangs says nothing. After
+        // a long silence it is asked for its address; whatever it sends
+        // counts as an answer.
+        if chip_down.is_some() {
+            // It is being switched off and on already.
+            alive_asked = None;
+        }
+        if chip_down.is_none() && link.is_open() && !server.transferring() {
+            let ask = match alive_asked {
+                None => (chip_heard_at.elapsed() >= ALIVE_EVERY).then_some(1),
+                Some((at, _)) if at.elapsed() < ALIVE_ANSWER => None,
+                Some((_, asks)) if asks < ALIVE_ASKS => Some(asks + 1),
+                Some((_, asks)) => {
+                    let _ = writeln!(log.stamp(), "cypress: {} questions whether it is there, after {} s of silence, were not answered; switching it off and on", asks, chip_heard_at.elapsed().as_secs());
+                    server.chip_gone(&mut log);
+                    let back = link.power_cycle().await && bluetooth::set_up(&mut link, &mut log).await;
+                    let _ = writeln!(log.stamp(), "cypress: the chip is {}", if back { "back" } else { "NOT back; tried again later" });
+                    let _ = log.flush();
+                    chip_down = (!back).then(|| (Instant::now(), 1));
+                    chip_heard_at = Instant::now();
+                    alive_asked = None;
+                    None
+                }
+            };
+            if let Some(asks) = ask {
+                if !link.send(crate::drivers::cypress::CMD_READ_LOCAL_BDA, &[]).await {
+                    let _ = writeln!(log.stamp(), "cypress: the question whether it is there could not be sent (the chip did not let us send within 1 s)");
+                }
+                alive_asked = Some((Instant::now(), asks));
+            }
+        }
         let activity = server.step(&mut link, if nap { NAP_WAIT } else if quiet { QUIET_WAIT } else { BUSY_WAIT }, &mut log).await;
+        if activity != Activity::Idle {
+            // Whatever it was, the chip is there.
+            if let Some((at, asks)) = alive_asked.take() {
+                alive_answers += 1;
+                if alive_answers <= 5 || asks > 1 {
+                    let _ = writeln!(log.stamp(), "cypress: asked whether it is there after {} s of silence (question {}): a packet came {} ms later (time {})", chip_heard_at.elapsed().as_secs(), asks, at.elapsed().as_millis(), alive_answers);
+                }
+            }
+            chip_heard_at = Instant::now();
+        }
         match activity {
             Activity::Nothing if nap => nap_packet_at = Some(Instant::now()),
             Activity::Handled => nap = false,

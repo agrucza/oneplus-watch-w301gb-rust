@@ -79,6 +79,9 @@ async fn main(spawner: Spawner) {
     // forbidden from the first moment and only allowed where the
     // firmware says so.
     hal::stop::forbid();
+    // The clock runs: from here on it is noted where the firmware
+    // stands if it stops feeding the watchdog.
+    boot::hang::start();
 
     match booked {
         Ok(existing) => defmt::info!("return ticket booked (existing flag block: {})", existing),

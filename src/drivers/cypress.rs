@@ -521,8 +521,9 @@ pub fn log_packet(log: &mut Log, packet: &Packet<'_>) {
         packet.opcode & 0xFF,
         packet.payload.len()
     );
-    // A record to keep holds keys: those never go to the log.
-    if packet.opcode == EVT_NVRAM_DATA {
+    // A record to keep holds keys: those never go to the log. Nor does
+    // the watch's own address.
+    if packet.opcode == EVT_NVRAM_DATA || packet.opcode == EVT_LOCAL_BDA {
         return;
     }
     log.hex(packet.payload);

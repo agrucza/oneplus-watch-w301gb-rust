@@ -7,6 +7,8 @@
 #   tools/ota.sh trigger    only trigger the install of an already pushed package
 #   tools/ota.sh stock      tell the running Rust app to return to the stock firmware
 #   tools/ota.sh panic      have the running Rust app panic, to try what a fault leads to
+#   tools/ota.sh hang       have the running Rust app hang, to try what the watchdog's reset leads to (about 20 s)
+#   tools/ota.sh where ADDR...   name the function and line of addresses the log gives (of the image built last)
 #   tools/ota.sh time     set the watch's clock to this computer's local time (Rust app only)
 #   tools/ota.sh log        fetch 3:log/rust.log into target/rust.log and show its end
 #   tools/ota.sh oldlog     fetch 3:log/rust.old (the log before the last fresh start) into target/rust.old
@@ -29,6 +31,13 @@
 #   OPW_TEMPLATE  known-good uncompressed package (default $OPW_DIR/B280STM32_ota.swdfull.bin)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+# Before anything is built: the addresses are those of the image built
+# last, which is the one on the watch only if nothing was built since.
+if [ "${1:-}" = where ]; then
+    shift
+    exec arm-none-eabi-addr2line -f -C -i -p -e target/thumbv7em-none-eabihf/release/stm32_app "$@"
+fi
 
 if [ -f local.env ]; then
     set -a
@@ -128,6 +137,9 @@ stock) # Rust app is running: ask it to hand back to the stock firmware
     ;;
 panic) # Rust app is running: have it panic (see src/boot/faults.rs)
     bt cmd "AT^W301PANIC"
+    ;;
+hang) # Rust app is running: have it hang (see src/boot/hang.rs)
+    bt cmd "AT^W301HANG"
     ;;
 trigger) # package is already on the watch: only start the install
     bt cmd "FI^SETUNCOMPFLAG"

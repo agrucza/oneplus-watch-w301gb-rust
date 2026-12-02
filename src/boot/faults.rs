@@ -4,7 +4,8 @@
 //! Before resetting, each handler rewrites the return ticket with its own
 //! report byte, so the bootloader log (`err=` in 3:log/ota.log) shows how
 //! the app ended: 142 panic, 143 hard fault, 141 unexpected interrupt. A
-//! watchdog reset or a power loss leaves the last regular report.
+//! watchdog reset or a power loss leaves the last regular report; for
+//! the watchdog's, `hang` notes where the processor stood.
 //!
 //! Where the reset leads is what was booked before the fault and is left
 //! as it was (`ticket::rebook`): the stock firmware, or this image again
@@ -62,11 +63,41 @@ unsafe fn DefaultHandler(irqn: i16) {
     leave(fault)
 }
 
+/// The reset before this start was the watchdog's (`write_reset_cause`).
+static BY_WATCHDOG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Write where the run before stood when it stopped feeding the
+/// watchdog (`hang`). A note that is still there says that run was
+/// never fed again, whatever the reset cause reads after the
+/// bootloader has had its turn; a watchdog's reset without a note is
+/// said as well. The note is wiped.
+fn write_last_hang(log: &mut crate::services::log::Log) {
+    use fmt::Write;
+    // Safety: the place is outside everything the linker uses.
+    let note = Fault::decode(&unsafe { crate::boot::kept::HUNG.read_volatile() }).filter(|f| f.kind == fault::WATCHDOG);
+    unsafe { crate::boot::kept::HUNG.write_volatile([0; fault::LEN]) };
+    let by_watchdog = BY_WATCHDOG.load(core::sync::atomic::Ordering::Relaxed);
+    let _ = match note {
+        Some(f) => writeln!(
+            log.stamp(),
+            "last run: stopped feeding the watchdog; {} s after the last time the processor stood at {:#010x}, called from {:#010x} (the reset cause {} the watchdog)",
+            f.line,
+            f.pc,
+            f.lr,
+            if by_watchdog { "names" } else { "does not name" }
+        ),
+        None if by_watchdog => writeln!(log.stamp(), "last run: ended by the watchdog; where it stood was not noted (interrupts held off, a hang in an interrupt, or the note did not survive)"),
+        None => Ok(()),
+    };
+}
+
 /// Write how the run before this one ended, if it ended in a fault: by
 /// the report byte it left in the return ticket, and by the record it
-/// kept in memory, which is wiped here.
+/// kept in memory, which is wiped here. To be called after
+/// `write_reset_cause`.
 pub fn write_last_fault(log: &mut crate::services::log::Log) {
     use fmt::Write;
+    write_last_hang(log);
     // Safety: see `KEPT`.
     let kept = Fault::decode(&unsafe { KEPT.read_volatile() });
     unsafe { KEPT.write_volatile([0; fault::LEN]) };
@@ -105,6 +136,7 @@ pub fn write_last_fault(log: &mut crate::services::log::Log) {
 pub fn write_reset_cause(out: &mut impl fmt::Write) {
     let csr = unsafe { RCC_CSR.read_volatile() };
     unsafe { RCC_CSR.write_volatile(csr | 1 << 23) }; // RMVF: clear the flags
+    BY_WATCHDOG.store(csr & 1 << 29 != 0, core::sync::atomic::Ordering::Relaxed);
     let _ = out.write_str("reset cause:");
     let names = [
         (31, " low-power"),

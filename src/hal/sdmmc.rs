@@ -197,9 +197,31 @@ fn hardware_init() {
     }
 }
 
+/// Whether the card runs at its high-speed timing and on four data
+/// lines (`high_speed`, `four_data_lines`); `init` takes both back.
+static FAST: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+static WIDE: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Start a card again that has stopped answering while the firmware
+/// runs: the whole start-up from "go idle" on, with a controller reset
+/// first, then the speed and the data lines it ran with before. If one
+/// of those fails now, the card is started once more and left at the
+/// slow settings. Its supply is not touched.
+pub fn restart() -> Result<(), Error> {
+    use core::sync::atomic::Ordering::Relaxed;
+    let (fast, wide) = (FAST.load(Relaxed), WIDE.load(Relaxed));
+    init()?;
+    if (fast && high_speed().is_err()) || (wide && four_data_lines().is_err()) {
+        init()?;
+    }
+    Ok(())
+}
+
 /// Bring the card from power-up to transfer state.
 /// Returns the card's operating-conditions register (OCR).
 pub fn init() -> Result<u32, Error> {
+    FAST.store(false, core::sync::atomic::Ordering::Relaxed);
+    WIDE.store(false, core::sync::atomic::Ordering::Relaxed);
     hardware_init();
 
     set_clock(150_000); // identification speed (the stock firmware uses divider 160)
@@ -286,6 +308,7 @@ pub fn high_speed() -> Result<(), Error> {
     switch(185, 1)?;
     unsafe { modify(CLKCR, 0x3FF, 1 << 19) };
     CARD_HZ.store(KERNEL_HZ, core::sync::atomic::Ordering::Relaxed);
+    FAST.store(true, core::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 
@@ -299,6 +322,7 @@ pub fn high_speed() -> Result<(), Error> {
 pub fn four_data_lines() -> Result<(), Error> {
     switch(183, 1)?;
     unsafe { modify(CLKCR, 0b11 << 14, 0b01 << 14) };
+    WIDE.store(true, core::sync::atomic::Ordering::Relaxed);
     Ok(())
 }
 
