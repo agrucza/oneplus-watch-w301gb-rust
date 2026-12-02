@@ -113,9 +113,18 @@ pub fn take_lost() -> u32 {
     LOST.swap(0, Ordering::Relaxed)
 }
 
+/// Something the display task looks at by itself has changed.
+static NEWS: embassy_sync::signal::Signal<CriticalSectionRawMutex, ()> = embassy_sync::signal::Signal::new();
+
+/// End the display task's wait: something it looks at by itself, and
+/// is not sent as an event, has changed (a question over Bluetooth).
+pub fn nudge() {
+    NEWS.signal(());
+}
+
 /// Wait until there is an event for the screen, `limit` at most.
 pub async fn wait_event(limit: embassy_time::Duration) {
-    let any = embassy_futures::select::select(EVENTS.ready_to_receive(), LIGHT.ready_to_receive());
+    let any = embassy_futures::select::select3(EVENTS.ready_to_receive(), LIGHT.ready_to_receive(), NEWS.wait());
     let _ = embassy_time::with_timeout(limit, any).await;
 }
 

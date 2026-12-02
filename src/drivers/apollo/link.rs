@@ -74,6 +74,10 @@ const MONITOR: usize = 2;
 /// One of them that is not acknowledged within this time is sent
 /// again, this often at most.
 const ACK_WAIT: Duration = Duration::from_secs(3);
+/// This many heart reports go to the log in full from the start and
+/// from each start of a measurement by hand; after them only those in
+/// which the report's word on itself changes.
+const HEART_REPORTS_LOGGED: u32 = 20;
 const RESENDS: u8 = 3;
 // Parts of the stock start-up exchange that are written but switched off:
 // each is sent by the stock app, but what the Apollo does with it has not
@@ -103,7 +107,7 @@ const SEND_SETTINGS: bool = true;
 const HEART_REPORT_S: u16 = 10;
 /// Diagnosis: while the compass is on, one of its reports is written to
 /// the log this often.
-const COMPASS_LOG_EVERY: Duration = Duration::from_millis(500);
+const COMPASS_LOG_EVERY: Duration = Duration::from_secs(10);
 /// The answer to the Apollo's question for the board revision.
 const ANSWER_REVISION: bool = true;
 /// How this firmware names itself to the Apollo.
@@ -169,6 +173,9 @@ pub struct Apollo {
     heartbeat_wanted: bool,
     /// Heart reports written to the log since the last start.
     heart_logged: u32,
+    /// What the heart report last written to the log said of itself
+    /// (its field 25, which may be missing).
+    heart_status_logged: Option<Option<u32>>,
     /// The board revision to answer the Apollo's question with, and
     /// whether the question is waiting for its answer.
     revision: u8,
@@ -323,6 +330,7 @@ impl Apollo {
             next_heartbeat: Instant::now() + HEARTBEAT_PERIOD,
             heartbeat_wanted: false,
             heart_logged: 0,
+            heart_status_logged: None,
             revision: 0,
             revision_asked: false,
             revision_answers: 0,
@@ -772,18 +780,9 @@ impl Apollo {
         self.tx.fill(0);
         self.push_frame(0, &body[..n]);
         let taken = self.send_block().await;
-        let _ = writeln!(
-            log.stamp(),
-            "apollo: kind {} {} (sequence {}){}",
-            kind,
-            if taken { "sent" } else { "NOT taken within 1 s" },
-            self.sequence,
-            if kind == messages::BODY { ", its bytes not written here" } else { ":" }
-        );
-        // The wearer's body stays out of the log.
-        if kind != messages::BODY {
-            log.hex(&body[..n]);
-        }
+        // Which message and whether it was taken; its bytes are not
+        // written.
+        let _ = writeln!(log.stamp(), "apollo: kind {} {} (sequence {}), {} bytes", kind, if taken { "sent" } else { "NOT taken within 1 s" }, self.sequence, n);
         taken
     }
 
@@ -1259,8 +1258,8 @@ impl Apollo {
                 }
             }
             if kind == Some(messages::COMPASS) && self.compass_logged_at.elapsed() >= COMPASS_LOG_EVERY {
-                // Two a second of some 46, to see afterwards how the
-                // heading behaved while the watch was moved.
+                // One every ten seconds of some 46 a second, to see
+                // afterwards that the compass ran.
                 self.compass_logged_at = Instant::now();
                 if let Some(c) = self.readings.compass {
                     let _ = writeln!(log.stamp(), "apollo: compass: heading {:.1}, sure {}, others {:.2} {:.2} {:.2}", c.heading, c.accuracy, c.other[0], c.other[1], c.other[2]);
@@ -1307,9 +1306,12 @@ impl Apollo {
                     let _ = writeln!(log.stamp(), "apollo: off the wrist for longer than the timeout: {}", long);
                 }
             }
-            if kind == Some(messages::HEART) && self.heart_logged < 300 {
-                // Every report in full while this is new, to learn the fields.
+            let heart_status = (kind == Some(messages::HEART)).then(|| Fields(payload).find(|&(tag, _)| tag == 25).and_then(|(_, v)| v.as_u32()));
+            if heart_status.is_some_and(|status| self.heart_logged < HEART_REPORTS_LOGGED || self.heart_status_logged != Some(status)) {
+                // In full, the first of a measurement and every one in
+                // which what the report says of itself changes.
                 self.heart_logged += 1;
+                self.heart_status_logged = heart_status;
                 let _ = write!(log.stamp(), "apollo: heart report:");
                 for (tag, value) in Fields(payload) {
                     if let Some(v) = value.as_u32() {

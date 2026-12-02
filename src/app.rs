@@ -213,6 +213,8 @@ pub async fn run(spawner: Spawner, board: Board) {
             light_nothing: 0,
             light_restart_due: false,
             light_restarts: 0,
+            light_resting: false,
+            light_rests: 0,
             logged_for: None,
             logged: 0,
             brightest: 0,
@@ -2450,6 +2452,10 @@ struct Sensors {
     light_nothing: u32,
     light_restart_due: bool,
     light_restarts: u32,
+    /// The sensor was told to stop measuring, the display being dark,
+    /// and how often it was told one or the other.
+    light_resting: bool,
+    light_rests: u32,
     /// Uptime second of the last reading written to the log.
     logged_for: Option<u64>,
     logged: u32,
@@ -2463,6 +2469,24 @@ impl Sensors {
     /// reading every ten seconds go to the log.
     fn poll(&mut self, log: &mut Log) -> Option<u32> {
         let light = self.light.as_mut()?;
+        // The sensor measures only while the display is lit: nothing
+        // uses its value in the dark. Said in the log the first times.
+        let lit = shared::visible();
+        if lit == self.light_resting {
+            self.light_resting = !lit;
+            let taken = if lit { light.measure(&mut self.bus) } else { light.standby(&mut self.bus) };
+            if lit {
+                self.ready_at = Instant::now() + LIGHT_FIRST_READING;
+                self.light_nothing = 0;
+            }
+            self.light_rests += 1;
+            if self.light_rests <= 6 || !taken {
+                let _ = writeln!(log.stamp(), "light sensor: {}: {}", if lit { "measuring again" } else { "at rest while the display is dark" }, if taken { "taken" } else { "NOT taken" });
+            }
+        }
+        if !lit {
+            return None;
+        }
         if Instant::now() < self.ready_at || self.read_at.is_some_and(|at| at.elapsed() < LIGHT_INTERVAL) {
             return None;
         }
@@ -3026,6 +3050,8 @@ async fn main_loop(
     let mut settled = false;
     // The question over Bluetooth the motor last pulsed for.
     let mut question_felt: Option<crate::services::progress::Transfer> = None;
+    // The transfer or question the display task was last told of.
+    let mut transfer_told: Option<crate::services::progress::Transfer> = None;
     // The storage chip's trouble as last written to the log.
     let mut card_trouble = ((0u32, 0u32, 0u32), (0u32, 0u32));
     // Since when it has been quiet with nobody connected, and how many
@@ -3088,6 +3114,14 @@ async fn main_loop(
             let _ = writeln!(log.stamp(), "button: the offered transfer is accepted");
             crate::services::progress::decide(true);
             presses[0] = None;
+        }
+        // The display task looks up a transfer or question by itself,
+        // and while dark only every `DARK_WAIT`: it is told at once
+        // when one begins or ends.
+        let transfer_now = crate::services::progress::now().map(|(what, _)| what);
+        if transfer_now != transfer_told {
+            transfer_told = transfer_now;
+            shared::nudge();
         }
         // A question that comes up over Bluetooth is felt: it waits
         // 30 s at most, and the wearer may not be looking. Once for

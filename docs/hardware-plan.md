@@ -2701,6 +2701,105 @@ What can be seen is that the watch works as before.
   place in the storage code: in a loop that calls nothing it is what
   the last call left behind (the log's flush), not a caller.
 
+### Battery: what is spent where, and what was done about it
+
+Measured on a worn day (see the row on low power): of 10 % of the
+battery 6.7 went on the lit display (about 8 % an hour), 2.0 asleep
+(0.19 % an hour) and 1.3 awake in the dark. Decided by the user on
+2026-12-02 and built the same day:
+
+- **Light sensor at rest while the display is dark.** Its state
+  register goes back to 0, what it holds after the reset and before
+  "ALS on", and to 2 again when the display is lit; the settings stay.
+  The sister part's sheet gives 0.2 mA measuring against 0.003 mA at
+  rest; what it is on this watch was not measured. The first value
+  after lighting takes 400 ms as after a start, so the display lights
+  at the brightness of the light it last saw and follows from there
+  (before, the sensor was read in the dark too, every 5 s). Measured:
+  the sensor took both commands each time the display went dark and
+  was lit again.
+- **Storage chip's sleep command: not built.** Its sheet gives the
+  standby it enters by itself, 0.13 mA with the clock idle, and for
+  sleep only upper limits in its settings register (`S_C_VCC` and
+  `S_C_VCCQ` 0x08: 256 uA on each supply), which are above that
+  standby. Sleep is there so that the host can switch off the
+  memory's supply, and which pin does that here is not known. So
+  nothing on paper says the command saves anything, and the log, the
+  settings and the image live on that chip. Not looked at: stopping
+  the card clock while the bus is idle (`PWRSAV`; our set-up leaves
+  it running, and whether a card busy with a write needs it is not
+  known). While the processor is stopped the clock stands anyway.
+- **The log's diagnostics thinned.** The compass writes a line every
+  10 s while it is on (it was every 500 ms); a heart report is written
+  in full for the first 20 of a start or of a measurement by hand, and
+  after that only when what it says of itself changes (it was the
+  first 300); a message to the Apollo is written with its kind,
+  sequence number and length, without its bytes.
+- **What the lit display costs, measured with a test that is no
+  longer in the firmware.** A command from the PC kept the display
+  lit at one brightness (110 of 255) for a set time, and the
+  battery's line in the log gave the drain. An hour each, lying
+  still, off the wrist, nobody connected: a black picture 7.2 % an
+  hour; the same with the display task going round 10 times a second
+  where it goes round 1000 times, 5.9; the watch face 5.7; the face
+  redrawn once a second only, 6.8. The voltage fell in the same
+  order. The order makes no sense as a cost, so with a gauge of
+  whole percent the cases cannot be told apart; together they are
+  24 % in 4 h, about 6 % an hour lit, about 2 above the watch awake
+  and dark (4.06). So neither going round less often nor sending
+  less of a picture saves anything that shows by itself. Then, over
+  two hours, the display dark and the Bluetooth link asleep but the
+  processor not allowed to stop: 4.2 % an hour, the rate of the
+  dark watch with the link awake. So the awake link costs nothing
+  that shows; two thirds of the lit drain is the processor idling
+  at 120 MHz without ever stopping, while the panel keeps its
+  picture by itself.
+- **Stopping with the display lit: tried, and taken out again.**
+  What the trial found, for when it is built properly:
+  - The stock app does it. Its routine before a stop (`0x080243FA`
+    in B.70, called from the idle hook `0x080237C8`) looks whether
+    the display controller and the DSI host have their clocks and
+    whether the host's WISR says "busy" (bit 2); if so it logs
+    "LTDC Transfering" and does not stop. Otherwise it switches the
+    host's two interrupts off (WIER bits 0 and 1), suspends the
+    blitter (`0x0804D402`), switches eight DMA channels and their
+    interrupts off, and stops (Stop 2, PWR_CR1 LPMS = 2).
+    Afterwards (`0x080245E0`): the whole clock set-up again
+    (`0x0804DF18`), the interrupts and channels back, the blitter
+    resumed. It does nothing to the host's PLL.
+  - Our driver hands a picture over and `refresh_layers` returns
+    while the frame is still on its way, for about 10 ms. A stop in
+    that time damages the picture on the panel (shifted sideways
+    and wrapped, or in place with wrong colours; filmed), without
+    any flag raised. With the frame waited for and "busy" clear
+    before each stop, three minutes ran without a damaged picture.
+  - The HAL restores the system clock and the pixel clock (PLLSAI2)
+    after a stop. The DSI host's own PLL loses its lock in a stop
+    and had it again 1 to 2 ms after waking, each time. In the run
+    without damage 2 ms were waited before and after that lock;
+    whether those waits are needed was not tried.
+  - The HAL stops only when nothing is due for 250 ms
+    (`min_stop_pause`), so a task that looks every 66 ms, or a
+    light sensor read every 250 ms, keeps the processor awake.
+  - The touch controller's line PA0 as an interrupt ended a wait as
+    the buttons' lines do.
+  - Why it was taken out: it was built as a case of that test with
+    a rhythm of its own (a look at the face every half second, then
+    at each second of the clock), which is not how the watch runs,
+    showed faults of its own (seconds of uneven length) and would
+    have given a number that says nothing about use. The watch
+    itself can only stop while lit once a page says when it needs
+    its picture looked at again; today the display task looks at
+    everything on every pass. That is a restructuring of the
+    display side, to be laid down before anything is built.
+- **A question over Bluetooth lit the display late** (seen by the
+  user; in the log 2.3 to 6.9 s after the motor's pulses). The
+  display task looks up a transfer by itself, and while dark it
+  looks only every 10 s. The main task now ends that wait when a
+  transfer or question begins or ends (`shared::nudge`). Seen by the
+  user with it: the display lights with the pulses. An incoming
+  call on a dark display has the same flaw and is not told yet.
+
 ## 5. Suggested order
 
 Done so far: buttons (3.2), display pipeline and brightness (3.3), light

@@ -168,6 +168,19 @@ impl LightSensor {
         Self::set_up(bus, log).await
     }
 
+    /// Stop measuring: the state register back to 0, which is what it
+    /// holds after the reset and before "ALS on". The settings stay.
+    /// False if the sensor did not take it.
+    pub fn standby(&mut self, bus: &mut Bus) -> bool {
+        bus.blocking_write(STK_ADDRESS, &[REG_STATE, 0]).is_ok()
+    }
+
+    /// Measure again after `standby`. The first value takes as long as
+    /// after the start.
+    pub fn measure(&mut self, bus: &mut Bus) -> bool {
+        bus.blocking_write(STK_ADDRESS, &[REG_STATE, STATE_ALS_ON]).is_ok()
+    }
+
     /// Brightness in lux, as the stock app works it out: the light channel,
     /// scaled by a factor that depends on the ratio of the second channel
     /// to it (which tells the kind of light source), times the watch's
