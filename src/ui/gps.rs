@@ -7,6 +7,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, CHROME, CYAN, GREEN, STEEL, STEEL_2, YELLOW};
 use crate::drivers::apollo::messages::Gps;
 use crate::logic::font::Paint;
@@ -21,6 +22,38 @@ pub struct View {
     pub seconds: u32,
     /// The receiver ran its longest and was switched off.
     pub stopped: bool,
+}
+
+/// The screen itself (`ui::screen`).
+pub struct Position {
+    view: View,
+    changed: bool,
+}
+
+impl Position {
+    pub const fn new() -> Self {
+        Self { view: View { report: None, seconds: 0, stopped: false }, changed: false }
+    }
+}
+
+impl Screen for Position {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        if let Message::Told(Told::Gps(view)) = message {
+            self.changed |= view != self.view;
+            self.view = view;
+        }
+        None
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.view);
+    }
 }
 
 /// A line of text put together on the spot.

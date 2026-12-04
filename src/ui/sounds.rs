@@ -6,32 +6,51 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIZE, STEEL};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_ICON_PLAY, NW_LABEL, NW_MONO};
+use crate::logic::sounds::SOUNDS;
 
-/// The sounds: what the row says, and the file on the image volume.
-pub const SOUNDS: [(&str, &str); 6] = [
-    ("ALARM", "packetA/audio/alarm_clock.wav"),
-    ("CALL", "packetA/audio/calling.wav"),
-    ("MESSAGE", "packetA/audio/sms.wav"),
-    ("LOW BATTERY", "packetA/audio/low_battery.wav"),
-    ("CHARGING", "packetA/audio/connect_charging.wav"),
-    ("TEST TONE", "packetA/audio/spkT.wav"),
-];
-
-/// The row after the sounds: record two seconds from the microphone and
-/// play them back. As a number it follows the sounds'; the one after it
-/// stands for playing the recording.
-pub const RECORD: usize = SOUNDS.len();
-pub const REPLAY: usize = RECORD + 1;
 const ROWS: usize = SOUNDS.len() + 1;
 
-/// The sounds that tell of something, as numbers in `SOUNDS`.
-pub const CALL: usize = 1;
-pub const MESSAGE: usize = 2;
-pub const LOW_BATTERY: usize = 3;
-pub const CHARGING: usize = 4;
+/// The screen itself (`ui::screen`).
+pub struct Sounds {
+    /// The sound on its way, if one is.
+    playing: Option<usize>,
+    changed: bool,
+}
+
+impl Sounds {
+    pub const fn new() -> Self {
+        Self { playing: None, changed: false }
+    }
+}
+
+impl Screen for Sounds {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Playing(playing)) => {
+                self.changed |= playing != self.playing;
+                self.playing = playing;
+                None
+            }
+            // The system plays it, or ends what plays.
+            Message::Tap { x, y } => tap_at(x, y).map(Wish::Sound),
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self.playing);
+    }
+}
 
 const LEFT: i32 = 72;
 const WIDTH: i32 = SIZE - 2 * LEFT;

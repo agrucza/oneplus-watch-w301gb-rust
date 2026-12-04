@@ -24,7 +24,8 @@ use crate::system::notice;
 use crate::system::power::PowerOff;
 use crate::system::sensors::Sensors;
 use crate::system::sound::Sound;
-use crate::ui::{alerts, sounds};
+use crate::logic::sounds;
+use crate::ui::alerts;
 
 /// Everything besides the display, once the hardware is up: the Apollo,
 /// Bluetooth, the buttons, the sensors and the log file. Each pass takes

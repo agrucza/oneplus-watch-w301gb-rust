@@ -2242,7 +2242,8 @@ mod wav {
 
 #[cfg(test)]
 mod sounds {
-    use crate::ui::sounds::{row_rect, tap_at, RECORD, SOUNDS};
+    use crate::logic::sounds::{RECORD, SOUNDS};
+    use crate::ui::sounds::{row_rect, tap_at};
     use crate::ui::theme::{C, SIZE};
 
     #[test]
@@ -2824,6 +2825,72 @@ mod music_page {
         let long = Row::new("A Very Long Name Of A Song That Goes On.mp3");
         assert_eq!(long.len as usize, NAME_SHOWN);
         assert_eq!(&Row::new("caf\u{e9}.mp3").name[..5], b"caf??");
+    }
+}
+
+/// The screens that show what they are told and little else, through
+/// `ui::screen`: sounds, pairing, the satellite receiver.
+#[cfg(test)]
+mod told_screens {
+    use crate::drivers::apollo::messages::Gps;
+    use crate::ui::gps::{Position, View as GpsView};
+    use crate::ui::pages::Page;
+    use crate::ui::pair::{devices_rect, search_rect, Pair, State as PairState, View as PairView};
+    use crate::ui::screen::{Message, Screen, Told, Wish};
+    use crate::ui::sounds::{row_rect, Sounds};
+
+    /// Whether the screen says its picture changed; asking takes that
+    /// away.
+    fn changed(screen: &mut impl Screen) -> bool {
+        let mut parts = 0;
+        screen.changed(&mut |_| parts += 1);
+        parts > 0
+    }
+
+    #[test]
+    fn sounds() {
+        let mut sounds = Sounds::new();
+        assert!(!changed(&mut sounds));
+        // A tap on a row asks for that sound, whether one plays or not.
+        let row = row_rect(2).center();
+        assert_eq!(sounds.on(Message::Tap { x: row.x, y: row.y }), Some(Wish::Sound(2)));
+        assert_eq!(sounds.on(Message::Tap { x: 227, y: 10 }), None);
+        // What plays is shown, and that is a change once.
+        assert_eq!(sounds.on(Message::Told(Told::Playing(Some(2)))), None);
+        assert!(changed(&mut sounds));
+        sounds.on(Message::Told(Told::Playing(Some(2))));
+        assert!(!changed(&mut sounds));
+        sounds.on(Message::Told(Told::Playing(None)));
+        assert!(changed(&mut sounds));
+    }
+
+    #[test]
+    fn pairing() {
+        let mut pair = Pair::new();
+        let ready = PairView { state: PairState::Ready, suffix: *b"1A2B" };
+        pair.on(Message::Told(Told::Pairing(ready)));
+        assert!(changed(&mut pair));
+        pair.on(Message::Told(Told::Pairing(ready)));
+        assert!(!changed(&mut pair));
+        // Its two buttons lead to the paired devices and to the search.
+        let (devices, search) = (devices_rect().center(), search_rect().center());
+        assert_eq!(pair.on(Message::Tap { x: devices.x, y: devices.y }), Some(Wish::Open(Page::Devices)));
+        assert_eq!(pair.on(Message::Tap { x: search.x, y: search.y }), Some(Wish::Open(Page::Search)));
+        assert_eq!(pair.on(Message::Tap { x: 227, y: 100 }), None);
+    }
+
+    #[test]
+    fn the_satellite_receiver() {
+        let mut position = Position::new();
+        // The seconds counting up are a change each time.
+        position.on(Message::Told(Told::Gps(GpsView { report: None, seconds: 1, stopped: false })));
+        assert!(changed(&mut position));
+        position.on(Message::Told(Told::Gps(GpsView { report: None, seconds: 1, stopped: false })));
+        assert!(!changed(&mut position));
+        position.on(Message::Told(Told::Gps(GpsView { report: Some(Gps::default()), seconds: 1, stopped: false })));
+        assert!(changed(&mut position));
+        // It has nothing to tap.
+        assert_eq!(position.on(Message::Tap { x: 227, y: 227 }), None);
     }
 }
 

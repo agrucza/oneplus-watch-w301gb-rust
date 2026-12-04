@@ -19,7 +19,7 @@ use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
-use crate::ui::screen::{Body, Message, Player, PlayerWish, Screen as _, Told, Track, Wish};
+use crate::ui::screen::{Body, Message, Player, PlayerWish, Screen, Told, Track, Wish};
 use crate::ui::settings::Settings;
 use crate::ui::{activity, alerts, call, compass, confirm, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, transfer};
 
@@ -229,7 +229,7 @@ enum PickFor {
 }
 
 /// The panel and what is currently shown on it.
-pub(crate) struct Screen {
+pub(crate) struct Display {
     panel: panel::Panel,
     visible: bool,
     /// What the user has set (`settings`): the brightness, the time until
@@ -257,12 +257,12 @@ pub(crate) struct Screen {
     /// microseconds.
     launcher_drawn: (u32, u32, u32),
     /// The sound the sounds page shows as playing.
-    sound_shown: Option<usize>,
+    sounds: sounds::Sounds,
     /// What the GPS page shows, and since when the receiver is wanted.
-    gps: gps::View,
+    gps: gps::Position,
     gps_since: Option<Instant>,
     /// What the pairing page shows.
-    pair: pair::View,
+    pair: pair::Pair,
     /// What the page of paired devices shows, which of them, and whether
     /// the question to remove it is up.
     devices: devices::View,
@@ -330,7 +330,7 @@ pub(crate) struct Screen {
     refresh_logged: bool,
 }
 
-impl Screen {
+impl Display {
     pub(crate) fn new(panel: panel::Panel) -> Self {
         start_cycle_counter();
         Self {
@@ -348,10 +348,10 @@ impl Screen {
             launcher: launcher::Launcher::new(shared::settings().recent),
             from_launcher: false,
             launcher_drawn: (0, u32::MAX, 0),
-            sound_shown: None,
-            gps: gps::View { report: None, seconds: 0, stopped: false },
+            sounds: sounds::Sounds::new(),
+            gps: gps::Position::new(),
             gps_since: None,
-            pair: pair::View { state: pair::State::Starting, suffix: [0; 4] },
+            pair: pair::Pair::new(),
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
             search: search::View { state: search::State::Starting, list: crate::logic::inquiry::List::new(), chosen: crate::logic::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
             search_changes: 0,
@@ -583,6 +583,16 @@ impl Screen {
                 delete(n);
             }
             Wish::Volume(step) => self.set(settings::Tap::Volume(step), log),
+            // The main task plays it, or ends what plays.
+            Wish::Sound(n) => shared::request_sound(n),
+            Wish::Open(page) => {
+                if page == Page::Devices {
+                    // From its first device, with no question up.
+                    self.device = 0;
+                    self.device_asking = false;
+                }
+                self.go_to(page, log);
+            }
         }
     }
 
@@ -739,12 +749,8 @@ impl Screen {
                         None => {}
                     }
                 } else if self.page == Page::Pair {
-                    if pair::devices_at(x, y) {
-                        self.device = 0;
-                        self.device_asking = false;
-                        self.go_to(Page::Devices, log);
-                    } else if pair::search_at(x, y) {
-                        self.go_to(Page::Search, log);
+                    if let Some(wish) = self.pair.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Music {
                     if let Some(wish) = self.music.on(Message::Tap { x, y }) {
@@ -787,9 +793,8 @@ impl Screen {
                         None => {}
                     }
                 } else if self.page == Page::Sounds {
-                    // The main task plays it, or ends what plays.
-                    if let Some(n) = sounds::tap_at(x, y) {
-                        shared::request_sound(n);
+                    if let Some(wish) = self.sounds.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Settings {
                     match menu::tap_at(x, y, self.scroll.moved()) {
@@ -1213,30 +1218,10 @@ impl Screen {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Gps {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                gps::draw(&mut canvas, &area, &self.gps);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.gps, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Music {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                self.music.draw(&mut canvas, &area);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.music, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Search {
             let changes = self.t.damage[page].take(back);
@@ -1265,17 +1250,7 @@ impl Screen {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Pair {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                pair::draw(&mut canvas, &area, &self.pair);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.pair, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Call {
             let changes = self.t.damage[page].take(back);
@@ -1307,17 +1282,7 @@ impl Screen {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Sounds {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                sounds::draw(&mut canvas, &area, self.sound_shown);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.sounds, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Compass {
             let changes = self.t.damage[page].take(back);
@@ -1644,6 +1609,37 @@ impl Screen {
     }
 }
 
+/// Tell a screen something, and take what that changed on its picture
+/// into `damage`, the list of what is to be repainted of it. True if
+/// anything changed.
+fn tell<S: Screen>(screen: &mut S, told: Told, damage: &mut Damage) -> bool {
+    screen.on(Message::Told(told));
+    let mut any = false;
+    screen.changed(&mut |part| {
+        damage.add(part);
+        any = true;
+    });
+    any
+}
+
+/// Repaint what has changed of `screen`, whose page is `page`, in that
+/// page's frame `back`, which holds its latest picture afterwards.
+/// Returns how many pixels were repainted, or `None` if nothing had
+/// changed.
+fn repaint<S: Screen>(panel: &mut panel::Panel, t: &mut Tracking, screen: &S, page: Page, back: usize) -> Option<u32> {
+    let changes = t.damage[page.index()].take(back);
+    if changes.is_empty() {
+        return None;
+    }
+    let mut canvas = panel.canvas(page.frames().0 + back);
+    for area in changes.rects(face::whole()) {
+        canvas.clip_to(&area);
+        screen.draw(&mut canvas, &area);
+    }
+    t.front[page.index()] = back;
+    Some(changes.area(face::whole()))
+}
+
 /// The display's own task: reads the touch controller, draws and presents.
 ///
 /// It waits only for the panel (its tearing pulse, a frame on its way) and
@@ -1651,7 +1647,7 @@ impl Screen {
 /// picture no longer has to wait for a pass through everything else, which
 /// took longer than the panel takes for a frame.
 #[embassy_executor::task]
-pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! {
+pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::Touch>) -> ! {
     let mut log = Log::get();
     let mut inbox = shared::Inbox::new();
     let mut gestures = Gestures::new();
@@ -1694,15 +1690,12 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
             let since = *screen.gps_since.get_or_insert_with(Instant::now);
             let report = if gps_wanted { state.readings.as_ref().and_then(|r| r.gps) } else { None };
             let view = gps::View { report, seconds: since.elapsed().as_secs() as u32, stopped: !gps_wanted };
-            if screen.visible && screen.gps != view {
-                screen.gps = view;
-                screen.t.damage[Page::Gps.index()].add(face::whole());
-                screen.changed = true;
+            if screen.visible {
+                screen.changed |= tell(&mut screen.gps, Told::Gps(view), &mut screen.t.damage[Page::Gps.index()]);
             }
         }
-        if screen.sound_shown != shared::playing() {
-            screen.sound_shown = shared::playing();
-            screen.t.damage[Page::Sounds.index()].add(face::whole());
+        // Told whatever is shown: its picture keeps while it is away.
+        if tell(&mut screen.sounds, Told::Playing(shared::playing()), &mut screen.t.damage[Page::Sounds.index()]) {
             screen.changed |= screen.page == Page::Sounds;
         }
         if screen.stays != state.stays {
@@ -1827,10 +1820,8 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
                 Stage::NotKept => pair::State::NotKept,
             };
             let view = pair::View { state, suffix: crate::services::pairing::suffix() };
-            if screen.visible && screen.pair != view {
-                screen.pair = view;
-                screen.t.damage[Page::Pair.index()].add(face::whole());
-                screen.changed = true;
+            if screen.visible {
+                screen.changed |= tell(&mut screen.pair, Told::Pairing(view), &mut screen.t.damage[Page::Pair.index()]);
             }
         }
         // The search for headphones runs while its page is shown.
@@ -1890,12 +1881,9 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
             };
             let track = |n: usize| player::track(n).map(|track| Track { name: music::Row::new(track.shown()), built_in: track.built_in });
             let now = Player { state, current: player::current() as u8, percent: player::percent(), count: player::count() as u8, changes: player::changes(), track: &track };
-            screen.music.on(Message::Told(Told::Player(&now)));
-            screen.music.on(Message::Told(Told::Volume(shared::settings().volume.min(settings::VOLUMES - 1))));
-            screen.music.changed(&mut |part| {
-                screen.t.damage[Page::Music.index()].add(part);
-                screen.changed = true;
-            });
+            let damage = &mut screen.t.damage[Page::Music.index()];
+            screen.changed |= tell(&mut screen.music, Told::Player(&now), damage);
+            screen.changed |= tell(&mut screen.music, Told::Volume(shared::settings().volume.min(settings::VOLUMES - 1)), damage);
         }
         if screen.page == Page::Devices {
             use crate::logic::pair_table::SLOTS;

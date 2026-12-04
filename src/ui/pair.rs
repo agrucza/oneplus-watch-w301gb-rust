@@ -6,6 +6,8 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::pages::Page;
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
@@ -38,6 +40,43 @@ pub struct View {
     /// The last four digits of the name the watch is found under; zeros
     /// while not known.
     pub suffix: [u8; 4],
+}
+
+/// The screen itself (`ui::screen`).
+pub struct Pair {
+    view: View,
+    changed: bool,
+}
+
+impl Pair {
+    pub const fn new() -> Self {
+        Self { view: View { state: State::Starting, suffix: [0; 4] }, changed: false }
+    }
+}
+
+impl Screen for Pair {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Pairing(view)) => {
+                self.changed |= view != self.view;
+                self.view = view;
+                None
+            }
+            Message::Tap { x, y } if devices_at(x, y) => Some(Wish::Open(Page::Devices)),
+            Message::Tap { x, y } if search_at(x, y) => Some(Wish::Open(Page::Search)),
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.view);
+    }
 }
 
 /// The name the watch is found under, as the stock firmware builds it.

@@ -20,7 +20,7 @@ use crate::system::card::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::files::settings_load;
 use crate::system::main_loop::main_loop;
 use crate::system::sensors::{Sensors, LIGHT_FIRST_READING};
-use crate::ui::display::{display_task, Screen};
+use crate::ui::display::{display_task, Display};
 
 /// Volume the update package and the installed image file live on.
 const IMAGE_VOLUME: usize = 1;
@@ -127,7 +127,7 @@ pub async fn run(spawner: Spawner, board: Board) {
             // touch controller goes with it (see `display_task`).
             let touch = touch::Touch::start(board.touch, &mut log).await;
             has_screen = true;
-            spawner.spawn(display_task(Screen::new(panel), Some(touch)).unwrap());
+            spawner.spawn(display_task(Display::new(panel), Some(touch)).unwrap());
         } else {
             let _ = writeln!(log.stamp(), "display: not started, no memory for the picture");
         }

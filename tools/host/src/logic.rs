@@ -24,6 +24,8 @@ pub mod inquiry;
 pub mod pair_table;
 #[path = "../../../src/logic/playlist.rs"]
 pub mod playlist;
+#[path = "../../../src/logic/sounds.rs"]
+pub mod sounds;
 #[path = "../../../src/logic/stay.rs"]
 pub mod stay;
 #[path = "../../../src/logic/transfer.rs"]

@@ -3,9 +3,8 @@
 //! the system, and draws itself. It touches no chip, no service and no
 //! other screen; so it builds and is tested on the PC as it is.
 //!
-//! This is the interface on trial. Two screens fulfil it so far (the
-//! music player's, `ui::music`, and the watch face, `ui::face`), and it
-//! holds only what those need: a message, a wish or a piece of data is
+//! Screens are moved to it one by one, and it holds only what the moved
+//! ones need: a message, a wish or a piece of data is
 //! added here when the screen that needs it moves. Not here yet: what a screen wants next
 //! with nothing happening (the second, frames, the Bluetooth link), which
 //! comes when the display task waits by it.
@@ -13,7 +12,8 @@
 use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
-use super::music;
+use super::pages::Page;
+use super::{gps, music, pair};
 use crate::logic::font::Paint;
 
 /// Everything a screen can be told.
@@ -38,6 +38,12 @@ pub enum Told<'a> {
     Body(Body),
     /// The steps a day the wearer has set as the goal.
     StepGoal(u32),
+    /// The sound that plays, as a number in `logic::sounds`.
+    Playing(Option<usize>),
+    /// How far a pairing is.
+    Pairing(pair::View),
+    /// What the satellite receiver reports.
+    Gps(gps::View),
 }
 
 /// What the watch knows of itself and its wearer right now.
@@ -79,6 +85,10 @@ pub enum Wish {
     Player(PlayerWish),
     /// The watch's volume setting to this step.
     Volume(u8),
+    /// Play this sound of `logic::sounds`, or end the one that plays.
+    Sound(usize),
+    /// Go to another screen.
+    Open(Page),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

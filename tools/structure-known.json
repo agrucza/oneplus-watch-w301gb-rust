@@ -35,7 +35,7 @@
   "src/bus/shared.rs -> ui": 3,
   "src/drivers/audio.rs -> services": 1,
   "src/system/battery.rs -> services": 2,
-  "src/system/battery.rs -> ui": 3,
+  "src/system/battery.rs -> ui": 2,
   "src/system/days.rs -> services": 1,
   "src/system/files.rs -> services": 1,
   "src/system/files.rs -> ui": 2,
@@ -50,7 +50,6 @@
   "src/system/power.rs -> ui": 1,
   "src/system/sensors.rs -> services": 1,
   "src/system/sound.rs -> services": 11,
-  "src/system/sound.rs -> ui": 1,
   "src/system/start.rs -> services": 2,
   "src/system/start.rs -> ui": 1,
   "src/ui/display.rs -> boot": 4,
@@ -71,7 +70,7 @@
   "src/services/pairing.rs": 656,
   "src/services/storage.rs": 862,
   "src/services/update/server.rs": 1234,
-  "src/ui/display.rs": 2034,
+  "src/ui/display.rs": 2022,
   "src/ui/settings.rs": 530
  }
 }
