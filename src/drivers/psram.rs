@@ -24,7 +24,7 @@
 use core::fmt::Write;
 use core::ptr::{read_volatile, write_volatile};
 
-use embassy_time::{Instant, Timer};
+use embassy_time::Timer;
 
 use crate::hal::fmc;
 use crate::hal::reg::modify;
@@ -150,61 +150,6 @@ pub fn quick_check(log: &mut Log) -> bool {
             got,
             pattern(i)
         );
-    }
-    bad == 0
-}
-
-/// Write and read back the whole memory (about 4 s; destroys its contents);
-/// the result goes to the log. Returns true if every word read back
-/// correctly.
-#[allow(dead_code)] // a diagnostic to call when the memory is in doubt
-pub fn full_test(log: &mut Log) -> bool {
-    let words = SIZE / 2;
-    let mem = BASE as *mut u16;
-    let start = Instant::now();
-    if !quick_check(log) {
-        return false;
-    }
-
-    let mut bad = 0u32;
-    let mut first_bad = None;
-    unsafe {
-        for i in 0..words {
-            write_volatile(mem.add(i), pattern(i));
-            if i & 0x3_FFFF == 0 {
-                crate::boot::watchdog::feed();
-            }
-        }
-        for i in 0..words {
-            let got = read_volatile(mem.add(i));
-            if got != pattern(i) {
-                bad += 1;
-                if first_bad.is_none() {
-                    first_bad = Some((i, got));
-                }
-            }
-            if i & 0x3_FFFF == 0 {
-                crate::boot::watchdog::feed();
-            }
-        }
-    }
-    let ms = start.elapsed().as_millis();
-    match first_bad {
-        None => {
-            let _ = writeln!(log.stamp(), "psram: all {} MB written and read back correctly in {} ms", SIZE >> 20, ms);
-        }
-        Some((i, got)) => {
-            let _ = writeln!(
-                log.stamp(),
-                "psram: {} of {} words wrong; first at {:#010x}: read {:#06x}, expected {:#06x} ({} ms)",
-                bad,
-                words,
-                BASE + 2 * i,
-                got,
-                pattern(i),
-                ms
-            );
-        }
     }
     bad == 0
 }

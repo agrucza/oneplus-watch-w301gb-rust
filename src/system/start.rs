@@ -16,7 +16,7 @@ use crate::hal::{clocks, sdmmc};
 use crate::log::Log;
 use crate::services::update::server::Server;
 use crate::services::{bluetooth, clock, factory, storage};
-use crate::system::card::{speed_up_card, time_file_write, time_read_ahead, EMMC_FOUR_LINES, EMMC_HIGH_SPEED, EMMC_TIMED_FILE, EMMC_TIMED_WRITE};
+use crate::system::card::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::files::settings_load;
 use crate::system::main_loop::main_loop;
 use crate::system::sensors::{Sensors, LIGHT_FIRST_READING};
@@ -83,24 +83,6 @@ pub async fn run(spawner: Spawner, board: Board) {
         let _ = log.flush();
         return;
     };
-    if !EMMC_TIMED_FILE.is_empty() {
-        time_read_ahead(image_partition, &mut log);
-        let _ = log.flush();
-    }
-    if EMMC_TIMED_WRITE != 0 {
-        // The same file twice: every sector on its own, then with
-        // consecutive sectors collected into one command.
-        storage::set_write_collecting(false);
-        let _ = writeln!(log.stamp(), "storage: write timing, one sector per command");
-        time_file_write(log_partition, &mut log);
-        storage::set_write_collecting(true);
-        let _ = writeln!(log.stamp(), "storage: write timing, consecutive sectors collected");
-        if !time_file_write(log_partition, &mut log) {
-            storage::set_write_collecting(false);
-            let _ = writeln!(log.stamp(), "storage: collecting writes switched off");
-        }
-        let _ = log.flush();
-    }
 
     // --- Bluetooth: become the watch the PC is paired with -----------------
     // If Bluetooth cannot be started there is no way to reach us, so fall
@@ -135,11 +117,6 @@ pub async fn run(spawner: Spawner, board: Board) {
         let _ = log.flush();
         let mut has_screen = false;
         psram::init().await;
-        if PSRAM_FULL_TEST {
-            // Before the display uses the memory: the test overwrites it all.
-            psram::full_test(&mut log);
-            let _ = log.flush();
-        }
         if psram::quick_check(&mut log) {
             let _ = writeln!(log.stamp(), "psram: ready");
             // The 2 MB at FRAMEBUFFER belong to the display alone.
@@ -246,7 +223,3 @@ fn rotate_log(partition: storage::Partition) -> Option<Result<u32, u8>> {
         Ok(len)
     }))
 }
-
-/// Diagnosis: write and read back the whole PSRAM at every start (about
-/// 4 s). On while the memory bus speed is being changed.
-const PSRAM_FULL_TEST: bool = false;

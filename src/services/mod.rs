@@ -9,7 +9,6 @@ pub mod music;
 pub mod pairing;
 pub mod search;
 pub mod progress;
-#[allow(dead_code)] // some read helpers have no caller at the moment
 pub mod storage;
 pub mod tone;
 pub mod update;

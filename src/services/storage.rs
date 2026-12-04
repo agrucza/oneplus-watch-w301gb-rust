@@ -40,40 +40,6 @@ impl fmt::Display for DeviceError {
 
 impl core::error::Error for DeviceError {}
 
-/// Diagnosis: how the filesystem crate writes. Sector writes in total, how
-/// many of them were to the sector right after the previous write, and the
-/// longest such run.
-pub struct WriteStats {
-    pub sectors: u32,
-    pub in_sequence: u32,
-    pub longest_run: u32,
-}
-
-static WRITES: [core::sync::atomic::AtomicU32; 5] = [const { core::sync::atomic::AtomicU32::new(0) }; 5];
-
-/// The write statistics since the last call; the call starts them afresh.
-pub fn take_write_stats() -> WriteStats {
-    use core::sync::atomic::Ordering::Relaxed;
-    let stats = WriteStats { sectors: WRITES[0].swap(0, Relaxed), in_sequence: WRITES[1].swap(0, Relaxed), longest_run: WRITES[2].swap(0, Relaxed) };
-    WRITES[3].store(0, Relaxed);
-    WRITES[4].store(u32::MAX - 1, Relaxed);
-    stats
-}
-
-fn note_write(sector: u32) {
-    use core::sync::atomic::Ordering::Relaxed;
-    WRITES[0].fetch_add(1, Relaxed);
-    let run = if sector == WRITES[4].load(Relaxed).wrapping_add(1) {
-        WRITES[1].fetch_add(1, Relaxed);
-        WRITES[3].load(Relaxed) + 1
-    } else {
-        1
-    };
-    WRITES[3].store(run, Relaxed);
-    WRITES[2].fetch_max(run, Relaxed);
-    WRITES[4].store(sector, Relaxed);
-}
-
 /// Sector writes collected to go out with one command.
 ///
 /// The filesystem crate writes one sector per call. Measured on a 256 KB
@@ -199,14 +165,8 @@ struct SharedCollected(core::cell::UnsafeCell<Collected>);
 // Safety: only touched from thread mode, by the one executor thread.
 unsafe impl Sync for SharedCollected {}
 static COLLECTED: SharedCollected = SharedCollected(core::cell::UnsafeCell::new(Collected { first: 0, count: 0, data: [0; COLLECT * 128] }));
-/// Diagnosis and safety valve: false sends every sector on its own.
+/// Safety valve: false sends every sector on its own.
 static COLLECT_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
-
-/// Switch collecting writes on or off; what is waiting goes out first.
-pub fn set_write_collecting(on: bool) {
-    let _ = flush_writes();
-    COLLECT_ON.store(on, core::sync::atomic::Ordering::Relaxed);
-}
 
 /// Send what is collected to the card.
 pub fn flush_writes() -> Result<(), DeviceError> {
@@ -298,14 +258,8 @@ struct SharedReadAhead(core::cell::UnsafeCell<ReadAhead>);
 unsafe impl Sync for SharedReadAhead {}
 static AHEAD: SharedReadAhead =
     SharedReadAhead(core::cell::UnsafeCell::new(ReadAhead { first: 0, count: 0, last: 0, data: [0; READ_AHEAD * 128] })); // all zero: takes no room in the image // all zero: takes no room in the image
-/// Diagnosis and safety valve: false switches reading ahead off.
+/// Safety valve: false switches reading ahead off.
 static AHEAD_ON: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
-
-/// Switch reading ahead on or off (off also forgets what was fetched).
-pub fn set_read_ahead(on: bool) {
-    AHEAD_ON.store(on, core::sync::atomic::Ordering::Relaxed);
-    forget_read_ahead();
-}
 
 /// Forget what was fetched ahead; called after every write.
 fn forget_read_ahead() {
@@ -392,7 +346,6 @@ pub enum FsKind {
 /// One entry of the card's partition table, plus what its boot sector says.
 #[derive(Clone, Copy, Debug)]
 pub struct Partition {
-    pub table_type: u8,
     pub start: u32,
     pub sectors: u32,
     pub kind: FsKind,
@@ -404,7 +357,6 @@ pub fn inspect(index: usize) -> Result<Partition, DeviceError> {
     let mut s = [0u8; 512];
     read_raw(0, &mut s)?;
     let e = &s[0x1BE + 16 * index..][..16];
-    let table_type = e[4];
     let start = u32::from_le_bytes([e[8], e[9], e[10], e[11]]);
     let sectors = u32::from_le_bytes([e[12], e[13], e[14], e[15]]);
 
@@ -427,7 +379,7 @@ pub fn inspect(index: usize) -> Result<Partition, DeviceError> {
             _ => FsKind::Fat32,
         }
     };
-    Ok(Partition { table_type, start, sectors, kind })
+    Ok(Partition { start, sectors, kind })
 }
 
 /// One partition of the eMMC as a block device for the filesystem crate.
@@ -495,7 +447,6 @@ impl BlockDevice for Emmc {
                 return Err(DeviceError::OutOfBounds);
             }
             forget_read_ahead();
-            note_write(sector);
             write_collected(sector, &block.contents)?;
         }
         Ok(())
@@ -532,28 +483,6 @@ impl TimeSource for FileClock {
             None => Timestamp { year_since_1970: 56, zero_indexed_month: 0, zero_indexed_day: 0, hours: 0, minutes: 0, seconds: 0 },
         }
     }
-}
-
-/// Why `read_file` failed: which step (1..=6), and whether the reason was
-/// simply "not found".
-pub struct ReadError {
-    pub step: u8,
-    pub not_found: bool,
-}
-
-/// Read the start of `/dir1/dir2/file` on `partition` into `buf`. Names are the
-/// short 8.3 names in upper case. Returns the number of bytes read.
-pub fn read_file(partition: Partition, dir1: &str, dir2: &str, file: &str, buf: &mut [u8]) -> Result<usize, ReadError> {
-    fn at<T>(step: u8, r: Result<T, embedded_sdmmc::Error<DeviceError>>) -> Result<T, ReadError> {
-        r.map_err(|e| ReadError { step, not_found: matches!(e, embedded_sdmmc::Error::NotFound) })
-    }
-    let manager = VolumeManager::new(Emmc { partition, writable: false }, FileClock);
-    let volume = at(1, manager.open_volume(VolumeIdx(0)))?;
-    let root = at(2, volume.open_root_dir())?;
-    let d1 = at(3, root.open_dir(dir1))?;
-    let d2 = at(4, d1.open_dir(dir2))?;
-    let f = at(5, d2.open_file_in_dir(file, Mode::ReadOnly))?;
-    at(6, f.read(buf))
 }
 
 /// The volume the firmware keeps its own files on (log, settings, day

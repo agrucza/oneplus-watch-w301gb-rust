@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The rules of the firmware's structure, checked (docs/system-design.md, section 11).
 
-Three rules are looked at in every file under src/:
+Four rules are looked at in every file under src/:
 
   layers   a file uses only the layers its own layer may use
   length   a file has at most LIMIT lines
   globals  a file outside the layers that may keep them has no `static`
+  hidden   no file tells the compiler to keep quiet about unused code
+           (`allow(dead_code)`, `allow(unused...)`)
 
 The tree does not keep these rules yet. What it breaks today is written
 down in tools/structure-known.json; the check fails when anything gets
@@ -58,6 +60,7 @@ GLOBALS_ALLOWED = {"bus", "boot", "log"}
 
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 USE = re.compile(r"\bcrate::([a-z_]+)")
+HIDDEN = re.compile(r"#!?\[allow\((?:dead_code|unused)")
 STATIC = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?static\s+(?:mut\s+)?[A-Z][A-Z0-9_]*\s*:", re.M)
 TOP_FILES = {"main.rs", "board.rs"}
 
@@ -73,7 +76,7 @@ def layer_of(path):
 
 
 def breaches():
-    found = {"layers": {}, "length": {}, "globals": {}}
+    found = {"layers": {}, "length": {}, "globals": {}, "hidden": {}}
     layers = {layer_of(p) for p in SRC.rglob("*.rs")}
     for path in sorted(SRC.rglob("*.rs")):
         name = str(path.relative_to(ROOT))
@@ -90,6 +93,9 @@ def breaches():
         lines = text.count("\n")
         if lines > LIMIT and name not in NOT_COUNTED:
             found["length"][name] = lines
+        hidden = len(HIDDEN.findall(text))
+        if hidden:
+            found["hidden"][name] = hidden
         if layer not in GLOBALS_ALLOWED and name not in NOT_COUNTED:
             count = len(STATIC.findall(code))
             if count:
@@ -105,7 +111,7 @@ def main():
             for key, value in items.items():
                 print(f"  {key}: {value}")
         return 0
-    known = json.loads(KNOWN.read_text()) if KNOWN.exists() else {"layers": {}, "length": {}, "globals": {}}
+    known = json.loads(KNOWN.read_text()) if KNOWN.exists() else {}
     worse, better = [], []
     for rule, items in now.items():
         for key, value in items.items():
