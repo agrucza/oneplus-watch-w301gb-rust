@@ -1,6 +1,6 @@
 //! The firmware's own source files, used as they are.
 
-#[path = "../../../src/ui/face.rs"]
+#[path = "../../../src/ui/face/mod.rs"]
 pub mod face;
 #[path = "../../../src/ui/motion.rs"]
 pub mod motion;

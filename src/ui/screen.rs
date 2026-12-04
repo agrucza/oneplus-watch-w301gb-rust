@@ -3,15 +3,16 @@
 //! the system, and draws itself. It touches no chip, no service and no
 //! other screen; so it builds and is tested on the PC as it is.
 //!
-//! This is the interface on trial. One screen fulfils it so far (the
-//! music player's, `ui::music`), and it holds only what that screen
-//! needs: a message, a wish or a piece of data is added here when the
-//! screen that needs it moves. Not here yet: what a screen wants next
+//! This is the interface on trial. Two screens fulfil it so far (the
+//! music player's, `ui::music`, and the watch face, `ui::face`), and it
+//! holds only what those need: a message, a wish or a piece of data is
+//! added here when the screen that needs it moves. Not here yet: what a screen wants next
 //! with nothing happening (the second, frames, the Bluetooth link), which
 //! comes when the display task waits by it.
 
 use embedded_graphics::primitives::Rectangle;
 
+use super::face::Time;
 use super::music;
 use crate::logic::font::Paint;
 
@@ -22,15 +23,32 @@ pub enum Message<'a> {
     /// A tap, and a finger resting, at a place.
     Tap { x: i32, y: i32 },
     LongPress { x: i32, y: i32 },
-    /// What the system knows that a screen may show, as it is now.
-    Data(&'a Data<'a>),
+    /// Something the system knows that a screen may show, as it is now.
+    Told(Told<'a>),
 }
 
-/// What the system knows that a screen may show.
-pub struct Data<'a> {
-    pub player: Player<'a>,
+/// What the system tells a screen about, one subject at a time. A screen
+/// takes the subjects it shows and lets the others pass.
+pub enum Told<'a> {
+    Player(&'a Player<'a>),
     /// The step of the watch's volume setting, from 0.
-    pub volume: u8,
+    Volume(u8),
+    /// The clock's time; `None` if the clock is not set.
+    Clock(Option<Time>),
+    Body(Body),
+    /// The steps a day the wearer has set as the goal.
+    StepGoal(u32),
+}
+
+/// What the watch knows of itself and its wearer right now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Body {
+    /// Battery charge in percent and whether power is connected.
+    pub battery: Option<(u8, bool)>,
+    /// Heart rate in beats a minute, if there is one to show.
+    pub heart: Option<u16>,
+    /// Steps today, as far as known.
+    pub steps: Option<u32>,
 }
 
 /// The music player as the system has it.
@@ -81,9 +99,9 @@ pub trait Screen {
     /// system for it, if anything.
     fn on(&mut self, message: Message) -> Option<Wish>;
 
-    /// True once after the picture has come to differ from what was
-    /// last drawn.
-    fn take_changed(&mut self) -> bool;
+    /// Hand over the parts of the picture that have come to differ since
+    /// this was last asked: each as a rectangle, given to `into`.
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle));
 
     /// Draw the picture as it is now. Only pixels inside `clip` are
     /// worked out.

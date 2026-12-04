@@ -693,7 +693,7 @@ mod power {
 
 #[cfg(test)]
 mod face {
-    use crate::ui::face::{draw, key, rect, whole, State, Time, ELEMENTS, SIZE};
+    use crate::ui::face::{draw, overlap, rect, whole, Face, State, Time, ELEMENTS, SIZE};
     use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
@@ -722,20 +722,37 @@ mod face {
 
     impl Paint for Touched {}
 
+    /// A picture with its colours.
+    #[derive(PartialEq)]
+    struct Picture(Vec<Rgb565>);
+
+    impl OriginDimensions for Picture {
+        fn size(&self) -> Size {
+            Size::new(SIZE as u32, SIZE as u32)
+        }
+    }
+
+    impl DrawTarget for Picture {
+        type Color = Rgb565;
+        type Error = core::convert::Infallible;
+        fn draw_iter<I: IntoIterator<Item = Pixel<Rgb565>>>(&mut self, pixels: I) -> Result<(), Self::Error> {
+            for Pixel(p, color) in pixels {
+                self.0[(p.y * SIZE + p.x) as usize] = color;
+            }
+            Ok(())
+        }
+    }
+
+    impl Paint for Picture {}
+
     fn states() -> Vec<State> {
         let mut all = Vec::new();
         for (hour, minute, second, weekday, day, month) in [(23, 42, 37, 2, 24, 11), (0, 0, 0, 1, 1, 1), (8, 8, 59, 3, 31, 5), (19, 51, 15, 7, 9, 9)] {
             for (battery, heart) in [(Some((62, false)), Some(62)), (Some((100, true)), Some(188)), (Some((0, false)), None), (None, None)] {
                 all.push(State {
                     time: Some(Time { year: 2026, month, day, weekday, hour, minute, second }),
-                    millis: 400,
-                    ticks: 12_345,
                     battery,
                     heart,
-                    measuring: heart.is_some(),
-                    bluetooth: true,
-                    worn: Some(true),
-                    temperature: Some(268),
                     steps: battery.map(|(percent, _)| percent as u32 * 123),
                     step_goal: 10_000,
                 });
@@ -795,16 +812,87 @@ mod face {
         }
     }
 
-    /// What an element shows depends on nothing but what its key covers:
-    /// two states with the same key must give the same picture. Checked
-    /// for the fields the face does not show at all.
+    /// The face as a screen (`ui::screen`): told a state, it names the
+    /// parts of its picture that changed, once.
+    fn told(face: &mut Face, state: &State) -> Vec<Rectangle> {
+        use crate::ui::screen::{Body, Message, Screen, Told};
+        assert!(face.on(Message::Told(Told::Clock(state.time))).is_none());
+        face.on(Message::Told(Told::Body(Body { battery: state.battery, heart: state.heart, steps: state.steps })));
+        face.on(Message::Told(Told::StepGoal(state.step_goal)));
+        let mut parts = Vec::new();
+        face.changed(&mut |part| parts.push(part));
+        parts
+    }
+
     #[test]
-    fn keys_ignore_what_the_face_does_not_show() {
-        let a = states()[0];
-        let b = State { millis: 900, ticks: 99, bluetooth: false, worn: None, temperature: None, measuring: false, ..a };
+    fn the_screen_names_what_changed_and_only_that() {
+        let first = states()[0];
+        let mut face = Face::new();
+        // At first everything is new: every element's rectangle.
+        let parts = told(&mut face, &first);
+        assert_eq!(parts.len(), ELEMENTS);
         for n in 0..ELEMENTS {
-            assert_eq!(key(n, &a), key(n, &b), "element {n}");
-            assert_eq!(rect(n, &a), rect(n, &b), "element {n}");
+            assert!(parts.contains(&rect(n, &first)), "element {n}");
+        }
+        // Told the same again, nothing has changed.
+        assert!(told(&mut face, &first).is_empty());
+        // The next second: one more tick lit, and the dot moved on. Not
+        // the digits, the arcs or the texts.
+        let time = first.time.unwrap();
+        let next = State { time: Some(Time { second: time.second + 1, ..time }), ..first };
+        let parts = told(&mut face, &next);
+        assert!((1..=3).contains(&parts.len()), "{} parts", parts.len());
+        let digits = Rectangle::new(Point::new(120, 130), Size::new(214, 170));
+        assert!(parts.iter().all(|part| !overlap(part, &digits)), "{parts:?}");
+        assert!(told(&mut face, &next).is_empty());
+        // More steps: the count beside the time, and the arc if its
+        // share of the goal moved.
+        let more = State { steps: next.steps.map(|steps| steps + 2_000), ..next };
+        let parts = told(&mut face, &more);
+        assert!((1..=2).contains(&parts.len()), "{} parts", parts.len());
+        // A goal that changes what share the steps are moves the arc.
+        let goal = State { step_goal: 6_000, ..more };
+        assert_eq!(told(&mut face, &goal).len(), 1);
+        // A tap asks for nothing.
+        use crate::ui::screen::{Message, Screen};
+        assert!(face.on(Message::Tap { x: 227, y: 227 }).is_none());
+        assert!(face.on(Message::Hidden).is_none());
+    }
+
+    /// The screen's whole picture is the elements' pictures, one over the
+    /// other in their order, on black: what the watch showed before the
+    /// face was a screen.
+    #[test]
+    fn the_screen_draws_what_its_elements_draw() {
+        use crate::ui::screen::Screen;
+        for state in states() {
+            let mut face = Face::new();
+            told(&mut face, &state);
+            let mut by_screen = Picture(vec![Rgb565::RED; (SIZE * SIZE) as usize]);
+            face.draw(&mut by_screen, &whole());
+            let mut by_elements = Picture(vec![Rgb565::BLACK; (SIZE * SIZE) as usize]);
+            for n in 0..ELEMENTS {
+                draw(&mut by_elements, &whole(), n, &state);
+            }
+            assert!(by_screen == by_elements);
+        }
+    }
+
+    /// What the screen draws into a part is what the elements that reach
+    /// into it draw, on a cleared background: nothing outside the part.
+    #[test]
+    fn the_screen_draws_inside_the_part_it_is_given() {
+        use crate::ui::screen::Screen;
+        let mut face = Face::new();
+        told(&mut face, &states()[0]);
+        for part in [Rectangle::new(Point::new(100, 100), Size::new(60, 40)), Rectangle::new(Point::new(0, 200), Size::new(454, 30)), whole()] {
+            let mut touched = Touched(vec![false; (SIZE * SIZE) as usize]);
+            face.draw(&mut touched, &part);
+            for (i, &hit) in touched.0.iter().enumerate() {
+                let p = Point::new(i as i32 % SIZE, i as i32 / SIZE);
+                assert!(!hit || part.contains(p), "drawn at {p:?}, outside {part:?}");
+            }
+            assert!(touched.0.iter().any(|&hit| hit));
         }
     }
 }
@@ -2745,7 +2833,7 @@ mod music_page {
 mod music_screen {
     use crate::ui::confirm::{no_rect, yes_rect};
     use crate::ui::music::{button_rect, volume_rect, Music, Row, State};
-    use crate::ui::screen::{Data, Message, Player, PlayerWish, Screen, Track, Wish};
+    use crate::ui::screen::{Message, Player, PlayerWish, Screen, Told, Track, Wish};
     use crate::ui::settings::VOLUMES;
 
     const NAMES: [&str; 5] = ["Stock.wav", "One.mp3", "Two.mp3", "Three.mp3", "Four.mp3"];
@@ -2757,8 +2845,17 @@ mod music_screen {
     }
 
     fn told(music: &mut Music, state: State, current: u8, percent: u8, volume: u8) {
-        let data = Data { player: Player { state, current, percent, count: NAMES.len() as u8, changes: 1, track: &track }, volume };
-        assert_eq!(music.on(Message::Data(&data)), None);
+        let player = Player { state, current, percent, count: NAMES.len() as u8, changes: 1, track: &track };
+        assert_eq!(music.on(Message::Told(Told::Player(&player))), None);
+        assert_eq!(music.on(Message::Told(Told::Volume(volume))), None);
+    }
+
+    /// Whether the screen says its picture changed; asking takes that
+    /// away.
+    fn changed(music: &mut Music) -> bool {
+        let mut parts = 0;
+        music.changed(&mut |_| parts += 1);
+        parts > 0
     }
 
     /// A tap on the row `row` of the three shown.
@@ -2769,25 +2866,25 @@ mod music_screen {
     #[test]
     fn it_shows_what_it_is_told_and_says_when_that_changed() {
         let mut music = Music::new();
-        assert!(!music.take_changed());
+        assert!(!changed(&mut music));
         told(&mut music, State::Stopped, 0, 0, 2);
-        assert!(music.take_changed());
-        assert!(!music.take_changed());
+        assert!(changed(&mut music));
+        assert!(!changed(&mut music));
         assert_eq!(music.view().count, 5);
         assert_eq!(music.view().rows, [Row::new("Stock.wav"), Row::new("One.mp3"), Row::new("Two.mp3")]);
         assert_eq!(music.view().volume, 2);
         // Told the same again, nothing has changed.
         told(&mut music, State::Stopped, 0, 0, 2);
-        assert!(!music.take_changed());
+        assert!(!changed(&mut music));
         // The track moving on is a change, and so is the volume.
         told(&mut music, State::Playing, 0, 40, 2);
-        assert!(music.take_changed());
+        assert!(changed(&mut music));
         assert_eq!((music.view().state, music.view().percent), (State::Playing, 40));
         told(&mut music, State::Playing, 0, 40, 3);
-        assert!(music.take_changed());
+        assert!(changed(&mut music));
         // Another track chosen: the rows follow, with one before it.
         told(&mut music, State::Playing, 3, 0, 3);
-        assert!(music.take_changed());
+        assert!(changed(&mut music));
         assert_eq!(music.view().first, 2);
         assert_eq!(music.view().rows, [Row::new("Two.mp3"), Row::new("Three.mp3"), Row::new("Four.mp3")]);
     }
@@ -2822,17 +2919,17 @@ mod music_screen {
         let (no, yes) = (no_rect().center(), yes_rect().center());
         let mut music = Music::new();
         told(&mut music, State::Stopped, 0, 0, 0);
-        music.take_changed();
+        changed(&mut music);
         // The track that came with the watch is not asked about.
         assert_eq!(music.on(Message::LongPress { x: 227, y: 80 }), None);
         told(&mut music, State::Stopped, 0, 0, 0);
         assert_eq!(music.view().asking, None);
-        assert!(!music.take_changed());
+        assert!(!changed(&mut music));
         // Another one is: the question comes up with its name.
         assert_eq!(music.on(Message::LongPress { x: 227, y: 80 + 42 }), None);
         told(&mut music, State::Stopped, 0, 0, 0);
         assert_eq!(music.view().asking, Some(Row::new("One.mp3")));
-        assert!(music.take_changed());
+        assert!(changed(&mut music));
         // "Keep" asks for nothing and takes the question away.
         assert_eq!(music.on(Message::Tap { x: no.x, y: no.y }), None);
         told(&mut music, State::Stopped, 0, 0, 0);
@@ -2854,8 +2951,8 @@ mod music_screen {
         // And goes away if the file it is about is gone.
         music.on(Message::LongPress { x: 227, y: 80 + 42 });
         let nothing = |_: usize| None;
-        let data = Data { player: Player { state: State::Stopped, current: 0, percent: 0, count: 0, changes: 2, track: &nothing }, volume: 0 };
-        music.on(Message::Data(&data));
+        let gone = Player { state: State::Stopped, current: 0, percent: 0, count: 0, changes: 2, track: &nothing };
+        music.on(Message::Told(Told::Player(&gone)));
         assert_eq!(music.view().asking, None);
         assert_eq!(music.on(Message::Tap { x: yes.x, y: yes.y }), None);
     }

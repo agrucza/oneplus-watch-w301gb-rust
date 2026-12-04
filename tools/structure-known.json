@@ -24,7 +24,6 @@
   "src/drivers/apollo/messages.rs": 1,
   "src/drivers/panel.rs": 1,
   "src/ui/controls.rs": 1,
-  "src/ui/face.rs": 2,
   "src/ui/launcher.rs": 2,
   "src/ui/picker.rs": 1,
   "src/ui/status.rs": 1
@@ -71,8 +70,7 @@
   "src/services/storage.rs": 862,
   "src/services/update/server.rs": 1234,
   "src/system/main_loop.rs": 544,
-  "src/ui/display.rs": 2094,
-  "src/ui/face.rs": 613,
+  "src/ui/display.rs": 2034,
   "src/ui/settings.rs": 530
  }
 }

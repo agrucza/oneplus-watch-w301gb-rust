@@ -19,9 +19,9 @@ use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
-use crate::ui::screen::{Data, Message, Player, PlayerWish, Screen as _, Track, Wish};
+use crate::ui::screen::{Body, Message, Player, PlayerWish, Screen as _, Told, Track, Wish};
 use crate::ui::settings::Settings;
-use crate::ui::{activity, alerts, call, compass, confirm, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, theme, transfer};
+use crate::ui::{activity, alerts, call, compass, confirm, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, transfer};
 
 // The pages share out exactly the frames the panel has.
 const _: () = assert!(pages::FRAMES == panel::FRAMES);
@@ -107,8 +107,8 @@ const DARK_WAIT: Duration = Duration::from_secs(10);
 // One brightness for each step the settings know.
 const _: () = assert!(settings::LEVELS as usize == BRIGHTNESS.len());
 
-/// How often the watch face is looked at for something that moved: about
-/// 15 times a second.
+/// How often the watch face is told the time, so that it shows a new
+/// second soon after the clock has it: about 15 times a second.
 const FACE_PERIOD: Duration = Duration::from_millis(66);
 
 /// The processor's cycle counter, for timing short stretches of code.
@@ -178,11 +178,9 @@ struct Pull {
 /// what is in a page's frames stays valid while the page is away, and
 /// coming back to a page means drawing only what changed meanwhile.
 struct Tracking {
-    /// What every element of the watch face showed when it was last
-    /// looked at (`face::key`).
-    face_keys: [Option<u32>; face::ELEMENTS],
-    /// Where every element of the watch face was when it was last drawn.
-    face_rects: [embedded_graphics::primitives::Rectangle; face::ELEMENTS],
+    /// The watch face (`ui::face`): here for its tables, which say what
+    /// each of its elements showed and where.
+    face: face::Face,
     /// The lines of the status page as they were last composed.
     lines: Option<[status::Line; status::LINES]>,
     /// For every page (`Page::index`): what has changed on its picture
@@ -208,8 +206,7 @@ impl Tracking {
 
     const fn new() -> Self {
         Self {
-            face_keys: [None; face::ELEMENTS],
-            face_rects: [embedded_graphics::primitives::Rectangle::zero(); face::ELEMENTS],
+            face: face::Face::new(),
             lines: None,
             damage: [const { Damage::new() }; Page::COUNT],
             front: [0; Page::COUNT],
@@ -312,22 +309,19 @@ pub(crate) struct Screen {
     pull: Option<Pull>,
     /// The bulky part of what the screen keeps track of (see `Tracking`).
     t: &'static mut Tracking,
-    /// When the watch face is next looked at.
-    next_frame: Instant,
-    /// The second the clock showed last, and when it was seen to begin.
-    clock_second: Option<u8>,
-    second_began: Instant,
+    /// When the watch face is next told the time.
+    face_told_next: Instant,
     /// Diagnosis: pictures drawn, time spent drawing and pixels repainted
     /// since the last log line, and when the next line is due.
     pictures: u32,
     drawing_us: u64,
     drawing_max_us: u64,
     pixels: u64,
-    /// Rectangles repainted and elements drawn into them (watch face).
+    /// Rectangles repainted (watch face).
     areas: u32,
-    draws: u32,
-    /// Processor cycles spent in each stage of drawing the watch face.
-    stages: [u64; 9],
+    /// Processor cycles spent on the watch face: finding what changed,
+    /// and drawing it.
+    stages: [u64; 2],
     stats_due: u64,
     /// The picture has changed since it was last sent to the panel.
     changed: bool,
@@ -381,16 +375,13 @@ impl Screen {
             stays: false,
             pull: None,
             t: Tracking::take(),
-            next_frame: Instant::now(),
-            clock_second: None,
-            second_began: Instant::now(),
+            face_told_next: Instant::now(),
             pictures: 0,
             drawing_us: 0,
             drawing_max_us: 0,
             pixels: 0,
             areas: 0,
-            draws: 0,
-            stages: [0; 9],
+            stages: [0; 2],
             stats_due: 30,
             changed: false,
             drawn_for: None,
@@ -540,6 +531,42 @@ impl Screen {
             let _ = writeln!(log.stamp(), "display: the panel did not take the command");
         }
         self.drawn_for = None;
+    }
+
+    /// Tell the watch face the time and what the watch knows of its
+    /// wearer, and take what that changed on its picture into the list
+    /// of what is to be repainted.
+    fn tell_face(&mut self, readings: Option<&Readings>, measuring_heart: bool) {
+        let mut stage = cycles();
+        let time = clock::now().map(|t| face::Time { year: t.year, month: t.month, day: t.day, weekday: t.weekday, hour: t.hour, minute: t.minute, second: t.second });
+        // While a measurement by hand runs, what it says right now;
+        // otherwise, with the Apollo's monitoring on, the latest value
+        // it called valid.
+        let heart = readings.and_then(|r| {
+            if measuring_heart {
+                r.heart_bpm
+            } else if self.settings.heart_monitor != settings::HeartMonitor::Off {
+                r.heart_last
+            } else {
+                None
+            }
+        });
+        let body = Body {
+            battery: readings.and_then(|r| r.battery).map(|(percent, _, power)| (percent.min(100) as u8, power)),
+            heart: heart.map(|bpm| bpm.min(999) as u16),
+            steps: readings.and_then(|r| r.steps),
+        };
+        let face = &mut self.t.face;
+        face.on(Message::Told(Told::Clock(time)));
+        face.on(Message::Told(Told::Body(body)));
+        face.on(Message::Told(Told::StepGoal(self.settings.step_goal)));
+        let (damage, mut any) = (&mut self.t.damage[Page::Face.index()], false);
+        face.changed(&mut |part| {
+            damage.add(part);
+            any = true;
+        });
+        self.changed |= any;
+        self.stages[0] += lap(&mut stage);
     }
 
     /// Do what a screen asks of the system (`screen::Wish`).
@@ -1089,19 +1116,14 @@ impl Screen {
         if self.page == Page::Picker && self.picker.as_mut().is_some_and(|(picker, _)| picker.tick(now.as_millis())) {
             self.wheels_turned();
         }
-        // The watch face moves: it is looked at again every `FACE_PERIOD`.
-        let frame_due = self.page == Page::Face && now >= self.next_frame;
-        // Off the watch face a change is brought to the second frame at
-        // once. The watch face is drawn again shortly anyway, and that
-        // picture brings the second frame up to date as well.
-        let catch_up = self.page != Page::Face && self.t.damage[self.page.index()].pending(self.back_slot(self.page));
+        // A change is brought to the page's second frame at once.
+        let catch_up = self.t.damage[self.page.index()].pending(self.back_slot(self.page));
         // The page was changed without a move: its picture is not on the
         // screen yet.
         let not_shown = self.on_screen != Some(self.front_frame(self.page));
-        if !self.visible || !(new_second || self.changed || frame_due || catch_up || not_shown) {
+        if !self.visible || !(new_second || self.changed || catch_up || not_shown) {
             return;
         }
-        self.next_frame = now + FACE_PERIOD;
         self.panel.settle().await;
         if let Some((started, pixels)) = self.draw(now, new_second, readings, lux, bluetooth_connected, measuring_heart, log) {
             self.present(started, pixels, uptime_s, log).await;
@@ -1143,96 +1165,23 @@ impl Screen {
         let started = Instant::now();
         let worn = self.wear.update(readings.and_then(|r| r.wear).map(|w| w.on_wrist), self.visible_since);
         if self.page == Page::Face {
-            // What every element shows now; those whose key differs from
-            // what is on the screen have changed.
-            // The clock counts whole seconds; the part of a second comes
-            // from when it was last seen to step.
-            let time = clock::now();
-            let second = time.map(|t| t.second);
-            if second != self.clock_second {
-                self.clock_second = second;
-                self.second_began = now;
-            }
-            let state = face::State {
-                millis: now.duration_since(self.second_began).as_millis().min(999) as u16,
-                ticks: now.as_millis() as u32,
-                time: time.map(|t| face::Time {
-                    year: t.year,
-                    month: t.month,
-                    day: t.day,
-                    weekday: t.weekday,
-                    hour: t.hour,
-                    minute: t.minute,
-                    second: t.second,
-                }),
-                battery: readings.and_then(|r| r.battery).map(|(percent, _, power)| (percent.min(100) as u8, power)),
-                // While a measurement by hand runs, what it says right
-                // now; otherwise, with the Apollo's monitoring on, the
-                // latest value it called valid.
-                heart: readings
-                    .and_then(|r| {
-                        if measuring_heart {
-                            r.heart_bpm
-                        } else if self.settings.heart_monitor != settings::HeartMonitor::Off {
-                            r.heart_last
-                        } else {
-                            None
-                        }
-                    })
-                    .map(|bpm| bpm.min(999) as u16),
-                measuring: measuring_heart,
-                bluetooth: bluetooth_connected,
-                worn,
-                temperature: readings.and_then(|r| r.temperatures).map(|t| (t[0] * 10.0) as i16),
-                steps: readings.and_then(|r| r.steps),
-                step_goal: self.settings.step_goal,
-            };
-            let mut stage = cycles();
-            for n in 0..face::ELEMENTS {
-                let key = Some(face::key(n, &state));
-                if self.t.face_keys[n] != key {
-                    // Where it was and where it is now: an element may
-                    // have moved.
-                    let rect = face::rect(n, &state);
-                    let old = self.t.face_rects[n];
-                    if self.t.face_keys[n].is_some() && face::overlap(&old, &rect) {
-                        // Moved a little: one rectangle round both places
-                        // is cheaper to repaint than two that overlap.
-                        self.t.damage[page].add(face::around(&old, &rect));
-                    } else {
-                        if self.t.face_keys[n].is_some() {
-                            self.t.damage[page].add(old);
-                        }
-                        self.t.damage[page].add(rect);
-                    }
-                    self.t.face_keys[n] = key;
-                    self.t.face_rects[n] = rect;
-                }
-            }
+            // Told once more, so that what is drawn is the face as it is
+            // at this moment (a page move draws it without the display
+            // task having looked after it); then what changed on it is
+            // repainted.
+            self.tell_face(readings, measuring_heart);
             let changes = self.t.damage[page].take(back);
-            self.stages[0] += lap(&mut stage); // comparing, listing changes
             if changes.is_empty() {
                 return None;
             }
-            // Repaint each changed rectangle: background, then every
-            // element that reaches into it, cut off at its edge.
+            let mut stage = cycles();
             let mut canvas = self.panel.canvas(frame);
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
-                let clipped = &mut canvas;
-                theme::clear(clipped, &area);
+                self.t.face.draw(&mut canvas, &area);
                 self.areas += 1;
-                self.stages[1] += lap(&mut stage); // background
-                for n in 0..face::ELEMENTS {
-                    if face::overlap(&self.t.face_rects[n], &area) {
-                        self.stages[2] += lap(&mut stage); // finding what overlaps
-                        face::draw(clipped, &area, n, &state);
-                        self.draws += 1;
-                        self.stages[3 + face::kind(n)] += lap(&mut stage);
-                    }
-                }
-                self.stages[2] += lap(&mut stage);
             }
+            self.stages[1] += lap(&mut stage);
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));
         }
@@ -1657,14 +1606,13 @@ impl Screen {
             self.stats_due = uptime_s + 30;
             let _ = writeln!(
                 log.stamp(),
-                "display: a picture every {} ms ({} in 30 s); {} us of each is drawing, {} us at most; a picture on average: {} pixels in {} rectangles, {} elements drawn",
+                "display: a picture every {} ms ({} in 30 s); {} us of each is drawing, {} us at most; a picture on average: {} pixels in {} rectangles",
                 30_000 / self.pictures.max(1),
                 self.pictures,
                 self.drawing_us / self.pictures.max(1) as u64,
                 self.drawing_max_us,
                 self.pixels / self.pictures.max(1) as u64,
-                self.areas / self.pictures.max(1),
-                self.draws / self.pictures.max(1)
+                self.areas / self.pictures.max(1)
             );
             let _ = writeln!(log.stamp(), "stack: {} of {} bytes used at most", crate::boot::stack::most_used(), crate::boot::stack::SIZE);
             let _ = writeln!(log.stamp(), "display: {} frames in which the display controller ran short of pixels", crate::hal::dsi::take_starved());
@@ -1675,21 +1623,9 @@ impl Screen {
             }
             // Processor cycles at 120 a microsecond.
             let us = |cycles: u64| cycles / 120 / self.pictures.max(1) as u64;
-            let _ = writeln!(
-                log.stamp(),
-                "display: drawing by stage, us a picture: comparing {}, background {}, finding overlaps {}; drawing rings {}, digits {}, text {}, dials {}, marks {}, bars {}",
-                us(self.stages[0]),
-                us(self.stages[1]),
-                us(self.stages[2]),
-                us(self.stages[3]),
-                us(self.stages[4]),
-                us(self.stages[5]),
-                us(self.stages[6]),
-                us(self.stages[7]),
-                us(self.stages[8])
-            );
-            self.stages = [0; 9];
-            (self.pictures, self.drawing_us, self.drawing_max_us, self.pixels, self.areas, self.draws) = (0, 0, 0, 0, 0, 0);
+            let _ = writeln!(log.stamp(), "display: the watch face, us a picture: finding what changed {}, drawing it {}", us(self.stages[0]), us(self.stages[1]));
+            self.stages = [0; 2];
+            (self.pictures, self.drawing_us, self.drawing_max_us, self.pixels, self.areas) = (0, 0, 0, 0, 0);
         }
     }
 
@@ -1933,6 +1869,12 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
         if screen.page != Page::Search {
             crate::services::tone::clear();
         }
+        // The watch face is looked after `FACE_PERIOD` apart while it
+        // is shown.
+        if screen.page == Page::Face && screen.visible && Instant::now() >= screen.face_told_next {
+            screen.face_told_next = Instant::now() + FACE_PERIOD;
+            screen.tell_face(state.readings.as_ref(), state.measuring_heart);
+        }
         if screen.page != Page::Music {
             screen.music.on(Message::Hidden);
         }
@@ -1947,15 +1889,13 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
                 State::NoHeadphones => music::State::NoHeadphones,
             };
             let track = |n: usize| player::track(n).map(|track| Track { name: music::Row::new(track.shown()), built_in: track.built_in });
-            let data = Data {
-                player: Player { state, current: player::current() as u8, percent: player::percent(), count: player::count() as u8, changes: player::changes(), track: &track },
-                volume: shared::settings().volume.min(settings::VOLUMES - 1),
-            };
-            screen.music.on(Message::Data(&data));
-            if screen.music.take_changed() {
-                screen.t.damage[Page::Music.index()].add(face::whole());
+            let now = Player { state, current: player::current() as u8, percent: player::percent(), count: player::count() as u8, changes: player::changes(), track: &track };
+            screen.music.on(Message::Told(Told::Player(&now)));
+            screen.music.on(Message::Told(Told::Volume(shared::settings().volume.min(settings::VOLUMES - 1))));
+            screen.music.changed(&mut |part| {
+                screen.t.damage[Page::Music.index()].add(part);
                 screen.changed = true;
-            }
+            });
         }
         if screen.page == Page::Devices {
             use crate::logic::pair_table::SLOTS;

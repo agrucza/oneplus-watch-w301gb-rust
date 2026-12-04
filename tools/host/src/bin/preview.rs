@@ -59,14 +59,8 @@ fn main() {
     let ms: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(37_400);
     let state = face::State {
         time: Some(face::Time { year: 2026, month: 11, day: 24, weekday: 2, hour: 23, minute: 42, second: (ms / 1000 % 60) as u8 }),
-        millis: (ms % 1000) as u16,
-        ticks: ms,
         battery: Some((62, false)),
         heart: Some(62),
-        measuring: true,
-        bluetooth: true,
-        worn: Some(true),
-        temperature: Some(268),
         steps: Some(6_412),
         step_goal: 10_000,
     };

@@ -12,7 +12,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
-use super::screen::{Data, Message, PlayerWish, Screen, Wish};
+use super::screen::{Message, Player, PlayerWish, Screen, Told, Wish};
 use super::settings;
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
@@ -107,20 +107,18 @@ impl Music {
         &self.view
     }
 
-    /// Take in the player and the volume as they are now.
-    fn told(&mut self, data: &Data) {
-        let player = &data.player;
+    /// Take in the player as it is now.
+    fn told(&mut self, player: &Player) {
         // The file asked about may be gone.
         let asking = self.asking.and_then(player.track).map(|track| track.name);
         if asking.is_none() {
             self.asking = None;
         }
         let view = &mut self.view;
-        if view.state == player.state && view.current == player.current && view.percent == player.percent && self.changes == player.changes && view.asking == asking && view.volume == data.volume {
+        if view.state == player.state && view.current == player.current && view.percent == player.percent && self.changes == player.changes && view.asking == asking {
             return;
         }
         view.asking = asking;
-        view.volume = data.volume;
         // The names only when the list or the place in it changed.
         if self.changes != player.changes || view.current != player.current {
             let first = first_shown(player.count as usize, player.current as usize);
@@ -188,15 +186,24 @@ impl Screen for Music {
                 self.long_press(x, y);
                 None
             }
-            Message::Data(data) => {
-                self.told(data);
+            Message::Told(Told::Player(player)) => {
+                self.told(player);
                 None
             }
+            Message::Told(Told::Volume(step)) => {
+                self.changed |= self.view.volume != step;
+                self.view.volume = step;
+                None
+            }
+            Message::Told(_) => None,
         }
     }
 
-    fn take_changed(&mut self) -> bool {
-        core::mem::take(&mut self.changed)
+    /// The screen is drawn as a whole.
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
     }
 
     fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
