@@ -281,15 +281,8 @@ pub(crate) struct Display {
     call_back: Page,
     /// The Bluetooth transfer the transfer page shows.
     transfer: Option<(crate::logic::transfer::Transfer, u8)>,
-    /// The compass's report as the compass page shows it, and when it
-    /// was last taken over.
-    compass: Option<compass::View>,
-    /// What the activity page shows.
-    activity: activity::View,
-    /// The heading the dial has got to on its way after the reports, and
-    /// when it was last carried on.
-    compass_heading: f32,
-    compass_at: Instant,
+    compass: compass::Compass,
+    activity: activity::Activity,
     /// The page for setting a time, while it is open, and what for; and
     /// the page it was opened from, to go back to.
     picker: Option<(picker::Picker, PickFor)>,
@@ -361,10 +354,8 @@ impl Display {
             transfer_screen: transfer::TransferScreen::new(),
             call_back: Page::Face,
             transfer: None,
-            compass: None,
-            activity: activity::View { day: None, step_goal: 0, past: [None; 7] },
-            compass_heading: 0.0,
-            compass_at: Instant::now(),
+            compass: compass::Compass::new(),
+            activity: activity::Activity::new(),
             picker: None,
             picker_from: Page::Above,
             scroll: menu::Scroll::new(menu::window(), menu::longest(), 0),
@@ -924,38 +915,6 @@ impl Display {
         }
     }
 
-    /// Carry the compass page on after the compass's latest report: the
-    /// dial follows the heading with a short delay (`compass::follow`).
-    /// Drawn again when what the page
-    /// shows has changed, seven times a second at most.
-    fn compass_report(&mut self, report: Option<crate::drivers::apollo::messages::Compass>) {
-        let Some(report) = report else {
-            if self.compass.take().is_some() {
-                self.t.damage[Page::Compass.index()].add(face::whole());
-                self.changed |= self.page == Page::Compass;
-            }
-            return;
-        };
-        let passed = self.compass_at.elapsed();
-        if self.compass.is_some() && passed < Duration::from_millis(150) {
-            return;
-        }
-        self.compass_at = Instant::now();
-        if self.compass.is_none() {
-            // The first report: the dial starts where it says.
-            self.compass_heading = report.heading;
-        } else {
-            self.compass_heading = compass::follow(self.compass_heading, report.heading, passed.as_millis() as u32);
-        }
-        let view = compass::View { degrees: compass::whole_degrees(self.compass_heading), calibrated: report.accuracy != 0 };
-        if self.compass != Some(view) {
-            self.compass = Some(view);
-            // The dial turns as a whole.
-            self.t.damage[Page::Compass.index()].add(face::whole());
-            self.changed |= self.page == Page::Compass;
-        }
-    }
-
     /// A wheel of the page for setting a time has moved.
     fn wheels_turned(&mut self) {
         self.t.damage[Page::Picker.index()].add(picker::wheels_rect());
@@ -1093,9 +1052,7 @@ impl Display {
                 [before[1], before[2], before[3], before[4], before[5], before[6], today]
             },
         };
-        if activity != self.activity {
-            self.activity = activity;
-            self.t.damage[Page::Activity.index()].add(face::whole());
+        if tell(&mut self.activity, Told::Activity(activity), &mut self.t.damage[Page::Activity.index()]) {
             self.changed |= self.page == Page::Activity;
         }
         // The settings list let go runs on by itself.
@@ -1196,17 +1153,7 @@ impl Display {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Activity {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                activity::draw(&mut canvas, &area, &self.activity);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.activity, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Gps {
             return repaint(&mut self.panel, self.t, &self.gps, self.page, back).map(|pixels| (started, pixels));
@@ -1233,17 +1180,7 @@ impl Display {
             return repaint(&mut self.panel, self.t, &self.sounds, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Compass {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                compass::draw(&mut canvas, &area, self.compass);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.compass, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Settings {
             let changes = self.t.damage[page].take(back);
@@ -1625,7 +1562,12 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         shared::set_visible(screen.visible);
         // The compass runs while its page is to be seen.
         shared::set_compass(screen.visible && screen.page == Page::Compass);
-        screen.compass_report(state.readings.as_ref().and_then(|r| r.compass));
+        // Told whatever is shown: the dial is where it should be when
+        // the page is opened.
+        let heading = state.readings.as_ref().and_then(|r| r.compass).map(|report| compass::Heading { degrees: report.heading, calibrated: report.accuracy != 0 });
+        if tell(&mut screen.compass, Told::Compass { report: heading, now_ms: Instant::now().as_millis() }, &mut screen.t.damage[Page::Compass.index()]) {
+            screen.changed |= screen.page == Page::Compass;
+        }
         // The satellite receiver runs from the opening of its page until
         // the page is left, through a dark display too: a wrist going
         // down must not throw away minutes of searching. `GPS_RUNS` ends

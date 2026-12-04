@@ -14,9 +14,42 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, C, CHROME, GREEN, STEEL, STEEL_2};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_NUMBER};
+
+/// The screen itself (`ui::screen`).
+pub struct Activity {
+    view: View,
+    changed: bool,
+}
+
+impl Activity {
+    pub const fn new() -> Self {
+        Self { view: View { day: None, step_goal: 0, past: [None; 7] }, changed: false }
+    }
+}
+
+impl Screen for Activity {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        if let Message::Told(Told::Activity(view)) = message {
+            self.changed |= view != self.view;
+            self.view = view;
+        }
+        None
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.view);
+    }
+}
 
 /// What the page shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

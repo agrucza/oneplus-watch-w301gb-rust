@@ -12,6 +12,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle, Triangle};
 
 use super::face::{direction, ring_segment};
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, STEEL_2};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
@@ -32,6 +33,78 @@ pub struct View {
     pub degrees: u16,
     /// The chip's driver calls itself calibrated.
     pub calibrated: bool,
+}
+
+/// The compass's report as the system has it
+/// (`ui::screen::Told::Compass`).
+#[derive(Clone, Copy)]
+pub struct Heading {
+    /// Degrees clockwise from north, 0 up to 360.
+    pub degrees: f32,
+    /// The chip's driver calls itself calibrated.
+    pub calibrated: bool,
+}
+
+/// How long at least lies between two steps of the dial: it is drawn
+/// again seven times a second at most.
+const STEP_MS: u64 = 150;
+
+/// The screen itself (`ui::screen`).
+pub struct Compass {
+    /// What is shown; `None` before the compass's first report.
+    view: Option<View>,
+    /// Where the dial stands on its way to the reported heading, and
+    /// when it was last carried on, in ms.
+    heading: f32,
+    at_ms: u64,
+    changed: bool,
+}
+
+impl Compass {
+    pub const fn new() -> Self {
+        Self { view: None, heading: 0.0, at_ms: 0, changed: false }
+    }
+
+    /// Carry the dial on after the compass's latest report: it follows
+    /// the heading with a short delay (`follow`).
+    fn told(&mut self, report: Option<Heading>, now_ms: u64) {
+        let Some(report) = report else {
+            self.changed |= self.view.take().is_some();
+            return;
+        };
+        let passed = now_ms.saturating_sub(self.at_ms);
+        if self.view.is_some() && passed < STEP_MS {
+            return;
+        }
+        self.at_ms = now_ms;
+        // The first report: the dial starts where it says.
+        self.heading = if self.view.is_none() { report.degrees } else { follow(self.heading, report.degrees, passed.min(u32::MAX as u64) as u32) };
+        let view = View { degrees: whole_degrees(self.heading), calibrated: report.calibrated };
+        if self.view != Some(view) {
+            self.view = Some(view);
+            self.changed = true;
+        }
+    }
+}
+
+impl Screen for Compass {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        if let Message::Told(Told::Compass { report, now_ms }) = message {
+            self.told(report, now_ms);
+        }
+        None
+    }
+
+    /// The dial turns as a whole.
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self.view);
+    }
 }
 
 /// The shown heading after `passed_ms` more, on its way from `shown` to

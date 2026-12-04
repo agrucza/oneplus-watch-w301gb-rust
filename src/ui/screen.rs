@@ -13,7 +13,7 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{call, devices, gps, music, pair, search};
+use super::{activity, call, compass, devices, gps, music, pair, search};
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
 
@@ -55,6 +55,11 @@ pub enum Told<'a> {
     Search(&'a search::Now<'a>),
     /// The paired devices.
     Devices(&'a devices::Paired<'a>),
+    /// The compass's latest report, if it has made one, and the time
+    /// in ms since the start.
+    Compass { report: Option<compass::Heading>, now_ms: u64 },
+    /// The day's counts so far, the goal, and the last seven days.
+    Activity(activity::View),
 }
 
 /// What the watch knows of itself and its wearer right now.

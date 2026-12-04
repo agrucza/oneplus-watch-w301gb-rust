@@ -3015,6 +3015,38 @@ mod told_screens {
     }
 
     #[test]
+    fn the_compass_follows_with_a_delay() {
+        use crate::ui::compass::{Compass, Heading};
+        let mut compass = Compass::new();
+        let told = |compass: &mut Compass, degrees: f32, now_ms: u64| {
+            compass.on(Message::Told(Told::Compass { report: Some(Heading { degrees, calibrated: true }), now_ms }));
+        };
+        // The first report: the dial starts where it says.
+        told(&mut compass, 90.0, 1_000);
+        assert!(changed(&mut compass));
+        // A report sooner than its step is not taken.
+        told(&mut compass, 180.0, 1_100);
+        assert!(!changed(&mut compass));
+        // Then the dial moves towards it, part of the way each step,
+        // and stands when it has got there.
+        told(&mut compass, 180.0, 1_150);
+        assert!(changed(&mut compass));
+        let mut steps = 1;
+        for step in 2..40 {
+            told(&mut compass, 180.0, 1_000 + step * 150);
+            if changed(&mut compass) {
+                steps = step;
+            }
+        }
+        assert!((2..39).contains(&steps), "still moving after {steps} steps");
+        // Without a report the page says so, once.
+        compass.on(Message::Told(Told::Compass { report: None, now_ms: 10_000 }));
+        assert!(changed(&mut compass));
+        compass.on(Message::Told(Told::Compass { report: None, now_ms: 10_200 }));
+        assert!(!changed(&mut compass));
+    }
+
+    #[test]
     fn the_satellite_receiver() {
         let mut position = Position::new();
         // The seconds counting up are a change each time.
