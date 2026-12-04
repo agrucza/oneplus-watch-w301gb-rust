@@ -7,19 +7,21 @@ use core::fmt::Write;
 use embassy_time::{Duration, Instant};
 
 use crate::bus::shared;
-use crate::drivers::apollo::messages::KeyEvent;
 use crate::drivers::cypress::Link;
-use crate::drivers::{apollo, audio, buttons};
+use crate::drivers::{apollo, buttons};
 use crate::log::Log;
 use crate::services::update::server::{Activity, Server};
 use crate::services::{bluetooth, clock, storage};
-use crate::ui::controls::{Action, Bindings, Button, Hold, Press, Taps};
+use crate::ui::controls::{Action, Button, Press};
 use crate::system::battery::Battery;
 use crate::system::days::Days;
 use crate::system::files::settings_save;
 use crate::system::heart::Heart;
+use crate::system::input::Input;
 use crate::system::notice;
+use crate::system::power::PowerOff;
 use crate::system::sensors::Sensors;
+use crate::system::sound::Sound;
 use crate::ui::{alerts, sounds};
 
 /// Whether the Bluetooth link sleeps and the processor may stop while it
@@ -51,14 +53,7 @@ const STOP_WAIT: Duration = Duration::from_secs(5);
 /// display is dark and nothing is.
 const BUSY_WAIT: Duration = Duration::from_millis(20);
 const QUIET_WAIT: Duration = Duration::from_millis(200);
-/// How often the watch vibrates for a call that comes in: two pulses
-/// of 0.4 s each time.
-const RING_EVERY: Duration = Duration::from_secs(2);
 
-/// How long after the message to the Apollo the STM32 switches itself
-/// off: time for the Apollo's acknowledgement (31 ms when measured) and
-/// for the log file.
-const POWER_OFF_MS: u64 = 500;
 /// A Bluetooth chip that is down is switched off and on this long after
 /// the last try, and after a few tries in vain less often.
 const CHIP_RETRY: Duration = Duration::from_secs(30);
@@ -89,26 +84,11 @@ pub(crate) async fn main_loop(
     let mut log = Log::get();
     let mut last_save = Instant::now();
     let mut heart = Heart::new();
-    // A sound for something that happened, to be played on the next pass.
-    let mut event_sound: Option<usize> = None;
-    // The recording, to be played back on the next pass.
-    let mut replay: Option<usize> = None;
-    // A sound is on its way to headphones (`services::tone`).
-    let mut to_headphones = false;
-    // A phone call's sound on the watch: whether bringing it up was
-    // tried since the phone handed it over, and the volume step set.
-    let mut voice_tried = false;
-    // A call that comes in is being rung for, and when the watch last
-    // vibrated for it.
-    let mut ringing = false;
-    let mut ring_vibrated: Option<Instant> = None;
-    let mut voice_level: Option<u8> = None;
+    let mut sound = Sound::new();
     let mut battery = Battery::new();
     let mut days = Days::load(&mut log);
-    let bindings = Bindings::new();
-    let (mut hold, mut taps) = (Hold::new(), Taps::new());
-    // When the STM32 switches itself off, after the Apollo was asked to.
-    let mut power_off_at: Option<u64> = None;
+    let mut input = Input::new();
+    let mut power_off = PowerOff::new();
     // How often the loop went round, for the log.
     let (mut passes, mut passes_since) = (0u32, Instant::now());
     // The Bluetooth chip could not be set up again: since when (the last
@@ -175,10 +155,9 @@ pub(crate) async fn main_loop(
 
         // Buttons: the upper one is ours, the lower one comes through the
         // Apollo. Up to two presses can come out of one pass.
-        let now_ms = Instant::now().as_millis();
+        let now = Instant::now();
         let mut presses: [Option<(Button, Press)>; 3] = [None; 3];
-        let _ = buttons.poll(&mut log);
-        presses[0] = hold.feed(buttons.upper_pressed(), now_ms).map(|press| (Button::Upper, press));
+        presses[0] = input.upper(&mut buttons, now, &mut log);
         // A transfer offered over Bluetooth is accepted by the upper
         // button too, here in the main task: that needs neither the touch
         // controller nor the display, nor the task that draws.
@@ -204,33 +183,9 @@ pub(crate) async fn main_loop(
                 apollo.time_changed();
             }
         }
-        let lower = apollo.as_mut().and_then(|a| a.take_key());
-        // Short presses are counted from the press and release reports;
-        // the Apollo's own "clicked" comes 300 ms late and not for every
-        // press (see `messages::KeyEvent`).
-        let lower_presses = apollo.as_mut().map_or(0, |a| a.take_short_presses());
-        // Short presses of the lower button are told apart as click and
-        // double click here; long ones the Apollo reports.
-        for _ in 0..lower_presses {
-            if let Some(press) = taps.pressed(now_ms, bindings.waits_for_double(Button::Lower)) {
-                presses[1] = Some((Button::Lower, press));
-            }
-        }
-        if let (None, Some(press)) = (presses[1], taps.tick(now_ms)) {
-            presses[1] = Some((Button::Lower, press));
-        }
-        presses[2] = match lower {
-            Some(KeyEvent::LongPressed) => Some((Button::Lower, Press::Long)),
-            Some(KeyEvent::VeryLongPressed) => Some((Button::Lower, Press::VeryLong)),
-            _ => None,
-        };
-        // Feedback through the vibration motor: one short pulse for a
-        // short press of the lower button.
-        if let (Some(apollo), true) = (apollo.as_mut(), lower_presses > 0) {
-            apollo.vibrate(200, 0, 1, &mut log).await;
-        }
+        [presses[1], presses[2]] = input.lower(apollo.as_mut(), now, &mut log).await;
         for (button, press) in presses.into_iter().flatten() {
-            let action = bindings.action(button, press);
+            let action = input.action(button, press);
             let _ = writeln!(log.stamp(), "button: {:?} {:?} -> {:?}", button, press, action);
             match action {
                 Action::Nothing => {}
@@ -254,234 +209,9 @@ pub(crate) async fn main_loop(
         if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::services::storage::files()) {
             settings_save(partition, &settings, &mut log);
         }
-        // A call that comes in: the watch rings and vibrates until it
-        // is answered or gone, except in the quiet hours (the user's
-        // decisions). The ring is the watch's own sound for a call,
-        // started again whenever it has played out, and like every
-        // sound for something that happens it obeys the setting for
-        // those and goes to headphones if they are connected; music
-        // that plays is stopped for it. Stopping the ring is what ends
-        // it: the sound is cut and the motor told to stop.
-        {
-            let settings = shared::settings();
-            let quiet_hours = clock::now().is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-            let ring = server.calls.incoming() && !quiet_hours;
-            if ring {
-                if !ringing {
-                    let _ = writeln!(log.stamp(), "call: ringing");
-                    if server.music.active() {
-                        crate::services::music::command(crate::services::music::Command::Stop);
-                    }
-                }
-                if ring_vibrated.is_none_or(|at| at.elapsed() >= RING_EVERY) {
-                    if let Some(apollo) = apollo.as_mut() {
-                        apollo.vibrate(400, 200, 2, &mut log).await;
-                    }
-                    ring_vibrated = Some(Instant::now());
-                }
-                if event_sound.is_none() {
-                    event_sound = Some(sounds::CALL);
-                }
-            } else if ringing {
-                let _ = writeln!(log.stamp(), "call: no longer ringing");
-                event_sound = None;
-                if to_headphones {
-                    server.tone.cut();
-                } else if sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing() && !audio.in_voice()) {
-                    audio::cut();
-                }
-                if let Some(apollo) = apollo.as_mut() {
-                    apollo.stop_vibration(&mut log).await;
-                }
-                ring_vibrated = None;
-            }
-            ringing = ring;
-        }
-        // Sound. A tap on the sounds page while one plays ends that one,
-        // otherwise it starts the sound tapped. Something that happened
-        // (`event_sound`) plays its sound if that is switched on, nothing
-        // else is playing and it is not the quiet hours. The samples are
-        // the player task's business; when it is through, everything is
-        // switched off.
-        {
-            let settings = shared::settings();
-            let tapped = shared::take_sound();
-            let quiet_hours = clock::now().is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-            let happened = event_sound.take().filter(|_| settings.event_sounds && !quiet_hours);
-            // The button on the page of headphones plays the message's sound.
-            let tapped = tapped.or(crate::services::tone::take_asked().then_some(sounds::MESSAGE));
-            // A sound on its way to headphones has ended.
-            if to_headphones && !server.tone.playing() {
-                to_headphones = false;
-                shared::set_playing(None);
-            }
-            let playing = to_headphones || sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
-            let start = match (tapped, playing) {
-                (Some(_), true) => {
-                    if to_headphones {
-                        server.tone.cut();
-                    } else {
-                        audio::cut();
-                    }
-                    None
-                }
-                (Some(n), false) => Some(n),
-                (None, false) => replay.take().or(happened),
-                (None, true) => None,
-            };
-            // With headphones connected a sound file goes to them (the
-            // user's decision), the headphones' own volume set by the
-            // watch's volume setting; one the
-            // chip cannot be given, and the recording, to the speaker.
-            let start = match start {
-                Some(n) if n < sounds::SOUNDS.len() && crate::services::search::connected() && !server.music.active() => {
-                    let volume = crate::services::tone::HEADPHONES[settings.volume.min(3) as usize];
-                    if server.tone.start(&mut link, sensors.image, sounds::SOUNDS[n].1, volume, crate::services::search::remote().0, &mut log).await {
-                        to_headphones = true;
-                        shared::set_playing(Some(n));
-                        None
-                    } else {
-                        Some(n)
-                    }
-                }
-                other => other,
-            };
-            if let Some(n) = start {
-                match (sensors.audio.as_mut(), crate::services::storage::files()) {
-                    (Some((audio, awake)), Some(files)) => {
-                        // The codec's mixer value: from the stock speaker
-                        // test's own, in steps of 6 dB up to 4 dB below full.
-                        let volume = audio::VOLUME_QUIET + 12 * settings.volume.min(3) as u32;
-                        let started = if n == sounds::RECORD {
-                            audio.record(awake, &mut sensors.bus, sensors.image, files, &mut log).await
-                        } else {
-                            let sound = if n == sounds::REPLAY { audio::Sound::Recording } else { audio::Sound::File(sounds::SOUNDS[n % sounds::SOUNDS.len()].1) };
-                            audio.start(awake, &mut sensors.bus, sensors.image, files, sound, volume, &mut log).await
-                        };
-                        if started {
-                            // The recording's row shows both its halves.
-                            shared::set_playing(Some(n.min(sounds::RECORD)));
-                        }
-                    }
-                    _ => {
-                        let _ = writeln!(log.stamp(), "sound: not on this board revision");
-                    }
-                }
-                let _ = log.flush();
-            }
-        }
-        // A phone call's sound: codec and amplifier are brought up when
-        // the phone hands it to the watch, and taken down when it takes
-        // it back or the call is over. A watch sound that is playing
-        // is cut first; none starts while the call's sound is here.
-        {
-            use crate::services::calls::{set_sound, Sound};
-            let wanted = server.calls.voice();
-            if wanted.is_none() {
-                voice_tried = false;
-                voice_level = None;
-            }
-            if let (Some((audio, awake)), Some(files)) = (sensors.audio.as_mut(), crate::services::storage::files()) {
-                match wanted {
-                    Some((wide, level)) if !audio.in_voice() && !voice_tried => {
-                        if audio.playing() {
-                            audio::cut();
-                        } else {
-                            voice_tried = true;
-                            let up = audio.voice(awake, &mut sensors.bus, sensors.image, files, wide, level, &mut log).await;
-                            voice_level = up.then_some(level);
-                            set_sound(if up { Sound::On } else { Sound::Failed });
-                            let _ = log.flush();
-                        }
-                    }
-                    Some((_, level)) if audio.in_voice() && voice_level != Some(level) => {
-                        audio.voice_level(level, &mut log);
-                        voice_level = Some(level);
-                    }
-                    None if audio.in_voice() => {
-                        audio.stop(awake, &mut sensors.bus, &mut log);
-                        let _ = log.flush();
-                    }
-                    _ => {}
-                }
-            }
-            if wanted.is_none() {
-                set_sound(Sound::Off);
-            }
-        }
-        if let Some(outcome) = audio::finished() {
-            if let Some((audio, awake)) = sensors.audio.as_mut() {
-                if outcome.recorded {
-                    let _ = writeln!(
-                        log.stamp(),
-                        "sound: {} samples recorded, samples lost {} times, largest {} and on average {} of 32768{}{}",
-                        outcome.sent,
-                        outcome.dry,
-                        outcome.peak,
-                        outcome.level,
-                        if outcome.cut { "; cut short on request" } else { "" },
-                        if outcome.failed { "; it FAILED (nothing came from the codec)" } else { "" }
-                    );
-                    // What was recorded is played back next.
-                    if !outcome.failed && !outcome.cut {
-                        replay = Some(sounds::REPLAY);
-                        crate::hal::wake::nudge();
-                    }
-                } else {
-                    let _ = writeln!(
-                        log.stamp(),
-                        "sound: {} samples sent, the port ran dry {} times{}{}",
-                        outcome.sent,
-                        outcome.dry,
-                        if outcome.cut { "; cut short on request" } else { "" },
-                        if outcome.failed { "; it FAILED (no clock from the codec, or the file)" } else { "" }
-                    );
-                }
-                audio.stop(awake, &mut sensors.bus, &mut log);
-            }
-            shared::set_playing(None);
-            let _ = log.flush();
-        }
+        sound.tend(&mut server, &mut link, &mut sensors, apollo.as_mut(), &mut log).await;
         let sounding = sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
-        let empty_off = battery.take_empty_off();
-        if shared::take_power_off() || empty_off {
-            let sent = match apollo.as_mut() {
-                Some(apollo) => {
-                    let _ = log.flush();
-                    if empty_off {
-                        apollo.power_off_empty(&mut log).await
-                    } else {
-                        apollo.power_off(&mut log).await
-                    }
-                }
-                None => false,
-            };
-            if sent {
-                let _ = writeln!(log.stamp(), "power: the Apollo was asked to switch the watch off{}", if empty_off { ", the battery being empty" } else { "" });
-                // The Apollo acknowledges and then goes to sleep; the
-                // STM32 follows a moment later (below).
-                power_off_at = Some(now_ms + POWER_OFF_MS);
-            } else {
-                // Without the Apollo asleep nothing would start the watch
-                // again: stay on.
-                let _ = writeln!(log.stamp(), "power: the Apollo did not take the message; staying on");
-                if !empty_off {
-                    shared::send(shared::Event::Act(Action::PowerMenu));
-                }
-            }
-            let _ = log.flush();
-        }
-        if power_off_at.is_some_and(|at| now_ms >= at) {
-            // What sounds is taken down first: the amplifier muted and
-            // powered down, the supplies off.
-            if let Some((audio, awake)) = sensors.audio.as_mut() {
-                audio.stop(awake, &mut sensors.bus, &mut log);
-            }
-            crate::services::update::server::settle(&mut log);
-            let _ = writeln!(log.stamp(), "power: entering the STM32's Shutdown mode");
-            let _ = log.flush();
-            crate::hal::power::shutdown();
-        }
+        power_off.tend(battery.take_empty_off(), apollo.as_mut(), &mut sensors, now, &mut log).await;
         // What the display task needs to know, and what happened for it.
         if has_screen {
             shared::set_state(shared::State {
@@ -521,18 +251,18 @@ pub(crate) async fn main_loop(
                 // rest (`messages::heart_monitor`).
                 if apollo.take_move_reminder() {
                     notice::tell(apollo, alerts::Kind::Move, &settings, &mut log).await;
-                    event_sound = Some(sounds::MESSAGE);
+                    sound.event(sounds::MESSAGE);
                 }
                 if apollo.take_goal_reached() {
                     notice::tell(apollo, alerts::Kind::GoalReached, &settings, &mut log).await;
-                    event_sound = Some(sounds::MESSAGE);
+                    sound.event(sounds::MESSAGE);
                 }
                 if apollo.take_heart_warning().is_some() {
                     notice::tell(apollo, alerts::Kind::HighHeart, &settings, &mut log).await;
-                    event_sound = Some(sounds::MESSAGE);
+                    sound.event(sounds::MESSAGE);
                 }
-                if let Some(sound) = battery.tend(apollo, &settings, &mut log).await {
-                    event_sound = Some(sound);
+                if let Some(sound_for_it) = battery.tend(apollo, &settings, &mut log).await {
+                    sound.event(sound_for_it);
                 }
             }
         }
@@ -545,14 +275,13 @@ pub(crate) async fn main_loop(
             && !shared::visible()
             && !buttons.upper_pressed()
             && buttons.settled()
-            && !taps.waiting()
-            && power_off_at.is_none()
+            && !input.waiting()
+            && !power_off.pending()
             && !battery.empty_pending()
             && !sounding
-            && !ringing
+            && !sound.ringing()
             // A sound that waits to be started is started by the next pass.
-            && event_sound.is_none()
-            && replay.is_none()
+            && !sound.waiting()
             && !server.transferring();
         // The Bluetooth link sleeps and the processor may stop, the way
         // the stock app does it (its routines at 0x080969B6 and
@@ -565,7 +294,7 @@ pub(crate) async fn main_loop(
         // music or a sound goes to headphones: the chip then asks for
         // more every fraction of a second, and the link would be closed
         // and opened again and again between two of its requests.
-        if quiet && !server.connected && !server.music.streaming() && !to_headphones {
+        if quiet && !server.connected && !server.music.streaming() && !sound.to_headphones() {
             quiet_since.get_or_insert(Instant::now());
         } else {
             quiet_since = None;
