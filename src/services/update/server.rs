@@ -30,7 +30,7 @@
 //! "AT^W301OFFER=GET,<volume>:<path>" puts the question with the name
 //! on it, and only a request by exactly that name is served. The two
 //! files that hold the keys of the paired devices are asked about by a
-//! question of their own (`progress::holds_keys`).
+//! question of their own (`logic::transfer::holds_keys`).
 //!
 //! Staying in Rust: every boot first books the return to the stock firmware
 //! (see `boot::ticket`). Once a PC has completed the handshake - proof that this
@@ -72,7 +72,7 @@ use embassy_time::{Duration, Instant, Timer};
 use crate::drivers::cypress::{self, Link};
 use crate::services::clock;
 use crate::log::Log;
-use crate::services::progress::{self, Transfer};
+use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, services::progress};
 use crate::logic::stay::{self, Mark};
 use crate::boot::ticket;
 use crate::services::update::package::{crc32_update, Package, PACKAGE_HEADER};
@@ -180,7 +180,7 @@ pub struct Server {
     /// The file an offer names ("<volume>:<path>") and its length: the
     /// one the wearer is asked about, and after a yes the only one that
     /// is sent.
-    offered_name: ([u8; progress::NAME_MAX], usize),
+    offered_name: ([u8; NAME_MAX], usize),
     /// An accepted transfer is on the display and has not begun: until
     /// when it stays there.
     awaited: Option<Instant>,
@@ -268,7 +268,7 @@ impl Server {
             state: State::Commands,
             receiving_since: Instant::now(),
             accepted: None,
-            offered_name: ([0; progress::NAME_MAX], 0),
+            offered_name: ([0; NAME_MAX], 0),
             awaited: None,
             package: None,
             ready_image: None,
@@ -498,7 +498,7 @@ impl Server {
     /// Whether the wearer accepted shortly before that the file `what`
     /// goes to the PC: the yes was to a file by exactly this name.
     fn take_accepted_file(&mut self, what: &str) -> bool {
-        let kind = if progress::holds_keys(what) { Transfer::OfferedKeys } else { Transfer::OfferedGet };
+        let kind = if holds_keys(what) { Transfer::OfferedKeys } else { Transfer::OfferedGet };
         let (name, length) = self.offered_name;
         self.take_accepted(kind) && name[..length] == *what.as_bytes()
     }
@@ -700,7 +700,7 @@ impl Server {
                     // wearer is shown the name.
                     let name = text.split_once("OFFER=GET,").map(|(_, name)| name.trim_end());
                     let what = if let Some(name) = name {
-                        if progress::holds_keys(name) {
+                        if holds_keys(name) {
                             Transfer::OfferedKeys
                         } else {
                             Transfer::OfferedGet
@@ -724,12 +724,12 @@ impl Server {
                     };
                     // A file without a name, or with one too long or
                     // too odd to show, is not asked about.
-                    let showable = |name: &str| !name.is_empty() && name.len() <= progress::NAME_MAX && name.bytes().all(|b| (0x21..0x7F).contains(&b));
+                    let showable = |name: &str| !name.is_empty() && name.len() <= NAME_MAX && name.bytes().all(|b| (0x21..0x7F).contains(&b));
                     if text.contains("OFFER=GET") && !name.is_some_and(showable) {
                         let _ = writeln!(log.stamp(), "bluetooth: a file is asked for without a name that can be shown: denied");
                         answer = b"ERROR DENIED\r\n";
                     } else {
-                        self.offered_name = ([0; progress::NAME_MAX], 0);
+                        self.offered_name = ([0; NAME_MAX], 0);
                         if let Some(name) = name {
                             self.offered_name.0[..name.len()].copy_from_slice(name.as_bytes());
                             self.offered_name.1 = name.len();

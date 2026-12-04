@@ -15,4 +15,5 @@ pub mod inquiry;
 pub mod pair_table;
 pub mod playlist;
 pub mod stay;
+pub mod transfer;
 pub mod wav;

@@ -953,7 +953,7 @@ struct Screen {
     call: Option<call::View>,
     call_back: Page,
     /// The Bluetooth transfer the transfer page shows.
-    transfer: Option<(crate::services::progress::Transfer, u8)>,
+    transfer: Option<(crate::logic::transfer::Transfer, u8)>,
     /// The compass's report as the compass page shows it, and when it
     /// was last taken over.
     compass: Option<compass::View>,
@@ -2027,7 +2027,7 @@ impl Screen {
             if changes.is_empty() {
                 return None;
             }
-            let (kind, percent) = self.transfer.unwrap_or((crate::services::progress::Transfer::Sending, 100));
+            let (kind, percent) = self.transfer.unwrap_or((crate::logic::transfer::Transfer::Sending, 100));
             let mut canvas = self.panel.canvas(frame);
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
@@ -2718,7 +2718,7 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
                 if let Some((ended, _)) = screen.transfer.take().filter(|_| screen.page == Page::Transfer) {
                     // After the question about a pairing the pairing page
                     // again, which says how it went; else the face.
-                    let back = if ended == crate::services::progress::Transfer::OfferedPairing { Page::Pair } else { Page::Face };
+                    let back = if ended == crate::logic::transfer::Transfer::OfferedPairing { Page::Pair } else { Page::Face };
                     screen.go_to(back, &mut log);
                     screen.active_at = Instant::now();
                 }
@@ -2727,7 +2727,7 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         // New devices can find the watch while the pairing page is
         // shown, and while a device that asked there is put to the
         // wearer.
-        let asked = crate::services::progress::now().is_some_and(|(what, _)| what == crate::services::progress::Transfer::OfferedPairing);
+        let asked = crate::services::progress::now().is_some_and(|(what, _)| what == crate::logic::transfer::Transfer::OfferedPairing);
         crate::services::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
         // The chip may pair only while one of the two pages that pair
         // is shown, or that question (`services::pairing`).
@@ -3048,9 +3048,7 @@ async fn main_loop(
     // This start has run long enough to count as settled.
     let mut settled = false;
     // The question over Bluetooth the motor last pulsed for.
-    let mut question_felt: Option<crate::services::progress::Transfer> = None;
-    // The transfer or question the display task was last told of.
-    let mut transfer_told: Option<crate::services::progress::Transfer> = None;
+    let mut question_felt: Option<crate::logic::transfer::Transfer> = None;
     // The storage chip's trouble as last written to the log.
     let mut card_trouble = ((0u32, 0u32, 0u32), (0u32, 0u32));
     // Since when it has been quiet with nobody connected, and how many
@@ -3113,14 +3111,6 @@ async fn main_loop(
             let _ = writeln!(log.stamp(), "button: the offered transfer is accepted");
             crate::services::progress::decide(true);
             presses[0] = None;
-        }
-        // The display task looks up a transfer or question by itself,
-        // and while dark only every `DARK_WAIT`: it is told at once
-        // when one begins or ends.
-        let transfer_now = crate::services::progress::now().map(|(what, _)| what);
-        if transfer_now != transfer_told {
-            transfer_told = transfer_now;
-            shared::nudge();
         }
         // A question that comes up over Bluetooth is felt: it waits
         // 30 s at most, and the wearer may not be looking. Once for

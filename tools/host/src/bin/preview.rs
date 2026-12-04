@@ -77,7 +77,7 @@ fn main() {
             let set = w301_host::app::settings::Settings { brightness: Some(2), display_off_s: 30, raise_to_wake: false, quiet: true, move_reminder: true, ..w301_host::app::settings::Settings::START };
             w301_host::app::settings::draw(&mut frame, &whole, &set)
         }
-        Some("waiting") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Waiting, 0, 0, ([0; 36], 0)),
+        Some("waiting") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Waiting, 0, 0, ([0; 36], 0)),
         Some("gps") | Some("gps-fix") => {
             use w301_host::drivers::apollo::messages::Gps;
             let fix = args.get(2).map(|s| s.as_str()) == Some("gps-fix");
@@ -86,7 +86,7 @@ fn main() {
             let report = Gps { fix, used: if fix { 6 } else { 0 }, in_view: 8, strongest, lat_e7: 560_000_000, lon_e7: 30_000_000, speed_dmh: 12, utc: 0, ttff_ms: if fix { 187_000 } else { 0 } };
             w301_host::app::gps::draw(&mut frame, &whole, &w301_host::app::gps::View { report: Some(report), seconds: 73, stopped: false });
         }
-        Some("pairing") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::OfferedPairing, 0, 482_913, ([0; 36], 0)),
+        Some("pairing") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::OfferedPairing, 0, 482_913, ([0; 36], 0)),
         Some("devices") | Some("devices-ask") => {
             let asking = args.get(2).map(|s| s.as_str()) == Some("devices-ask");
             let mut name = [0u8; 32];
@@ -140,7 +140,7 @@ fn main() {
         }
         Some("pair") => w301_host::app::pair::draw(&mut frame, &whole, &w301_host::app::pair::View { state: w301_host::app::pair::State::Ready, suffix: *b"1A2B" }),
         Some(which @ ("offer" | "offer-get" | "offer-keys" | "offer-list" | "offer-stock" | "offer-test" | "offer-time")) => {
-            use w301_host::services::progress::{Transfer, NAME_MAX};
+            use w301_host::logic::transfer::{Transfer, NAME_MAX};
             let (kind, file): (Transfer, &[u8]) = match which {
                 "offer-get" => (Transfer::OfferedGet, b"3:log/rust.log"),
                 "offer-keys" => (Transfer::OfferedKeys, b"2:bluethooth_pair.cfg"),
@@ -154,7 +154,7 @@ fn main() {
             name.0[..file.len()].copy_from_slice(file);
             w301_host::app::transfer::draw(&mut frame, &whole, kind, 0, 0, name)
         }
-        Some("transfer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::services::progress::Transfer::Receiving, 42, 0, ([0; 36], 0)),
+        Some("transfer") => w301_host::app::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Receiving, 42, 0, ([0; 36], 0)),
         Some("sounds") => w301_host::app::sounds::draw(&mut frame, &whole, Some(2)),
         Some("compass") => {
             let view = w301_host::app::compass::View { degrees: 291, calibrated: true };

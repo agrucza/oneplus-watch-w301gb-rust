@@ -2178,7 +2178,7 @@ mod sounds {
 mod transfer {
     use crate::app::confirm::{answer_at, no_rect, yes_rect};
     use crate::app::transfer::{cancel_at, cancel_rect, question};
-    use crate::services::progress::{self, Transfer};
+    use crate::logic::transfer::{holds_keys, Progress, Transfer, NAME_MAX};
 
     #[test]
     fn the_button_is_hit_in_its_middle_and_nowhere_near_the_top() {
@@ -2190,7 +2190,7 @@ mod transfer {
         assert_eq!(answer_at(no.x, no.y), Some(false));
         assert_eq!(answer_at(227, 100), None);
         // Every offer has its question, a transfer under way has none.
-        let none = ([0u8; progress::NAME_MAX], 0u8);
+        let none = ([0u8; NAME_MAX], 0u8);
         for offer in [
             Transfer::Offered,
             Transfer::OfferedGet,
@@ -2223,13 +2223,12 @@ mod transfer {
         // No question's lines are wider than the display's middle.
         for offer in [Transfer::OfferedKeys, Transfer::OfferedList, Transfer::OfferedStock, Transfer::OfferedTest, Transfer::OfferedTime, Transfer::OfferedGet] {
             let q = question(offer, 0, none).unwrap();
-            assert!(q.detail.iter().all(|line| line.len() <= progress::NAME_MAX), "{:?}", offer);
+            assert!(q.detail.iter().all(|line| line.len() <= NAME_MAX), "{:?}", offer);
         }
     }
 
     #[test]
     fn the_files_with_the_keys_are_told_by_their_names() {
-        use progress::holds_keys;
         // The stock firmware's pairing file and the second copy,
         // however the path is spelt.
         for keys in ["2:bluethooth_pair.cfg", "2:BLUETHOOTH_PAIR.CFG", "2:/bluethooth_pair.cfg", "2:BLUETH~1.CFG", "3:log/PAIRS.BAK", "3:LOG/pairs.bak", "3:log\\PAIRS.BAK", "0:x/Bluethooth_pair.cfg"] {
@@ -2240,45 +2239,21 @@ mod transfer {
         }
     }
 
-    /// One test for the shared state, which is the same for all.
     #[test]
-    fn a_transfer_is_told_from_its_beginning_to_its_end() {
-        assert_eq!(progress::now(), None);
-        progress::begin(Transfer::Receiving);
-        assert_eq!(progress::now(), Some((Transfer::Receiving, 0)));
-        progress::at(335_000, 670_000);
-        assert_eq!(progress::now(), Some((Transfer::Receiving, 50)));
-        assert!(!progress::cancelled());
-        progress::cancel();
-        assert!(progress::cancelled());
-        progress::end();
-        assert_eq!(progress::now(), None);
-        // The next one begins without the last one's request to end.
-        progress::begin(Transfer::Sending);
-        assert!(!progress::cancelled());
-        assert_eq!(progress::now(), Some((Transfer::Sending, 0)));
-        progress::at(10, 0);
-        assert_eq!(progress::now(), Some((Transfer::Sending, 100)));
-        progress::end();
-        // An offer has no answer until one is given, and the next one
-        // begins without the last one's.
+    fn a_transfer_says_how_far_it_is_and_a_question_keeps_its_name() {
+        let receiving = Progress::begun(Transfer::Receiving);
+        assert_eq!((receiving.what, receiving.percent), (Transfer::Receiving, 0));
+        assert_eq!(receiving.at(335_000, 670_000).percent, 50);
+        // Nothing to send counts as through.
+        assert_eq!(Progress::begun(Transfer::Sending).at(10, 0).percent, 100);
         // A file's name is kept with its question, cut to what is
-        // shown, and gone with the next question.
-        progress::begin_named(Transfer::OfferedGet, b"3:log/rust.log");
-        let (name, length) = progress::name();
+        // shown; a question without a file has none.
+        let (name, length) = Progress::named(Transfer::OfferedGet, b"3:log/rust.log").name();
         assert_eq!(&name[..length as usize], b"3:log/rust.log");
-        progress::begin_named(Transfer::OfferedGet, &[b'a'; 60]);
-        assert_eq!(progress::name().1 as usize, progress::NAME_MAX);
-        progress::begin(Transfer::Offered);
-        assert_eq!(progress::decision(), None);
-        progress::decide(false);
-        assert_eq!(progress::decision(), Some(false));
-        progress::begin(Transfer::Offered);
-        assert_eq!(progress::name().1, 0);
-        assert_eq!(progress::decision(), None);
-        progress::decide(true);
-        assert_eq!(progress::decision(), Some(true));
-        progress::end();
+        assert_eq!(Progress::named(Transfer::OfferedGet, &[b'a'; 60]).name().1 as usize, NAME_MAX);
+        assert_eq!(Progress::begun(Transfer::Offered).name().1, 0);
+        assert_eq!(Progress::pairing(482_913).number, 482_913);
+        assert_eq!(Progress::pairing(482_913).what, Transfer::OfferedPairing);
     }
 }
 

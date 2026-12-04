@@ -9,7 +9,7 @@ use embedded_graphics::primitives::Rectangle;
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_TITLE};
-pub use crate::services::progress::NAME_MAX;
+pub use crate::logic::transfer::NAME_MAX;
 
 /// What is asked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

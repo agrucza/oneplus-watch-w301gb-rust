@@ -15,14 +15,12 @@
 //!
 //! Numbers stay out of the log.
 
-use core::cell::RefCell;
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::Instant;
 
+use crate::bus;
 use crate::drivers::cypress::Link;
 use crate::logic::call::{self, Call, Seen, Stage, NUMBER_MAX};
 use crate::log::Log;
@@ -51,12 +49,20 @@ pub enum Sound {
     Failed,
 }
 
-static STAGE: AtomicU8 = AtomicU8::new(0);
-static SOUND_HERE: AtomicBool = AtomicBool::new(false);
-/// When the call came on, in seconds since the start.
-static SINCE: AtomicU32 = AtomicU32::new(0);
-static NUMBER: Mutex<CriticalSectionRawMutex, RefCell<([u8; NUMBER_MAX], u8)>> = Mutex::new(RefCell::new(([0; NUMBER_MAX], 0)));
-static SOUND: AtomicU8 = AtomicU8::new(0);
+/// What is told about the call: a state on the bus, so the display
+/// task is woken when a call comes in, changes or ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    stage: Stage,
+    /// When the call came on, in seconds since the start.
+    since: u32,
+    number: [u8; NUMBER_MAX],
+    number_len: u8,
+    sound_here: bool,
+    sound: Sound,
+}
+
+static TOLD: bus::State<Told, 1> = bus::State::new(Told { stage: Stage::None, since: 0, number: [0; NUMBER_MAX], number_len: 0, sound_here: false, sound: Sound::Off });
 /// What the wearer asked for on the call's page.
 static ANSWER: AtomicBool = AtomicBool::new(false);
 static HANG_UP: AtomicBool = AtomicBool::new(false);
@@ -65,24 +71,25 @@ static CHIP_FRESH: AtomicBool = AtomicBool::new(false);
 
 /// The call there is, if any (the display task).
 pub fn now() -> Option<Now> {
-    let stage = match STAGE.load(Ordering::Relaxed) {
-        1 => Stage::Incoming,
-        2 => Stage::Active,
-        _ => return None,
-    };
-    let (number, number_len) = NUMBER.lock(|number| *number.borrow());
-    let seconds = if stage == Stage::Active { (Instant::now().as_secs() as u32).saturating_sub(SINCE.load(Ordering::Relaxed)) } else { 0 };
-    let sound = match SOUND.load(Ordering::Relaxed) {
-        1 => Sound::On,
-        2 => Sound::Failed,
-        _ => Sound::Off,
-    };
-    Some(Now { stage, seconds, number, number_len, sound_here: SOUND_HERE.load(Ordering::Relaxed), sound })
+    let told = TOLD.get();
+    if told.stage == Stage::None {
+        return None;
+    }
+    let seconds = if told.stage == Stage::Active { (Instant::now().as_secs() as u32).saturating_sub(told.since) } else { 0 };
+    Some(Now { stage: told.stage, seconds, number: told.number, number_len: told.number_len, sound_here: told.sound_here, sound: told.sound })
+}
+
+/// For the task that shows the call: a reader that is woken when what
+/// is told about it changes.
+pub fn watch() -> Option<bus::Watcher<Told, 1>> {
+    TOLD.watch()
 }
 
 /// Say what became of the call's sound on the watch (the main loop).
 pub fn set_sound(sound: Sound) {
-    if SOUND.swap(sound as u8, Ordering::Relaxed) != sound as u8 {
+    let told = TOLD.get();
+    if told.sound != sound {
+        TOLD.set(Told { sound, ..told });
         crate::hal::wake::nudge();
     }
 }
@@ -128,12 +135,9 @@ impl Calls {
 
     /// Hand what changed to the display task.
     fn publish(&self, before: &Call) {
-        if self.call.stage != before.stage && self.call.stage == Stage::Active {
-            SINCE.store(Instant::now().as_secs() as u32, Ordering::Relaxed);
-        }
-        NUMBER.lock(|number| *number.borrow_mut() = (self.call.number, self.call.number_len));
-        SOUND_HERE.store(self.call.sound_here, Ordering::Relaxed);
-        STAGE.store(self.call.stage as u8, Ordering::Relaxed);
+        let told = TOLD.get();
+        let since = if self.call.stage != before.stage && self.call.stage == Stage::Active { Instant::now().as_secs() as u32 } else { told.since };
+        TOLD.set(Told { stage: self.call.stage, since, number: self.call.number, number_len: self.call.number_len, sound_here: self.call.sound_here, sound: told.sound });
         if self.call != *before {
             crate::hal::wake::nudge();
         }
