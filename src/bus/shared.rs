@@ -46,6 +46,9 @@ pub struct State {
     pub heart_stopped: Option<crate::logic::heart::Stop>,
     /// A reset comes back to this firmware (`Server::staying`).
     pub stays: bool,
+    /// The clock's time was restored after a loss of power and has not
+    /// been set since.
+    pub clock_restored: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -70,6 +73,7 @@ static STATE: bus::State<State, 1> = bus::State::new(State {
     measuring_heart: false,
     heart_stopped: None,
     stays: false,
+    clock_restored: false,
 });
 static EVENTS: bus::Commands<Event, 8> = bus::Commands::new();
 /// Light readings in lux, apart from the other events.

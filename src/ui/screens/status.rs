@@ -27,6 +27,9 @@ pub use crate::ui::theme::whole;
 /// What the page shows.
 pub struct Status {
     pub time: Option<Time>,
+    /// The time was restored after a loss of power and not set since: it
+    /// is behind by an unknown time.
+    pub time_restored: bool,
     pub uptime_s: u64,
     /// Percent, millivolts, USB power present.
     pub battery: Option<(u32, f32, bool)>,
@@ -225,6 +228,11 @@ pub fn compose(s: &Status) -> [Line; LINES] {
     const DAYS: [&str; 7] = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
     let mut time = Writer::new();
     match s.time {
+        // A restored time says so in the weekday's and the year's place,
+        // for which there is no other room on the line.
+        Some(t) if s.time_restored => {
+            let _ = write!(time, "RESTORED {:02}-{:02}  {:02}:{:02}:{:02}", t.month, t.day, t.hour, t.minute, t.second);
+        }
         Some(t) => {
             let day = DAYS[(t.weekday as usize + 6) % 7];
             let _ = write!(time, "{} {:04}-{:02}-{:02}  {:02}:{:02}:{:02}", day, t.year, t.month, t.day, t.hour, t.minute, t.second);
@@ -337,7 +345,7 @@ pub fn compose(s: &Status) -> [Line; LINES] {
     }
 
     [
-        time.line(0, CHROME),
+        time.line(0, if s.time.is_some() && s.time_restored { YELLOW } else { CHROME }),
         battery.line(1, battery_color),
         temperatures.line(2, BONE),
         pressure.line(3, BONE),

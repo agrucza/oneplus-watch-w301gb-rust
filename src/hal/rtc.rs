@@ -26,6 +26,11 @@ const RTC_CALR: *const u32 = 0x4000_283C as *const u32;
 /// Backup register 3: the stock app keeps the time zone here (see
 /// `time_zone`).
 const RTC_BKP3R: *mut u32 = 0x4000_285C as *mut u32;
+/// Backup register 8: this firmware's mark that the clock's time was
+/// restored from the file and has not been set since (see `restored`).
+/// The stock firmware uses registers 1 to 3.
+const RTC_BKP8R: *mut u32 = 0x4000_2870 as *mut u32;
+const RESTORED: u32 = 0x5253_5452;
 const PWR_CR1: *mut u32 = 0x4000_7000 as *mut u32;
 
 const APB1ENR1_RTCAPBEN: u32 = 1 << 10;
@@ -220,6 +225,21 @@ pub fn set_time_zone(minutes: i16) {
     unsafe {
         modify(PWR_CR1, 0, PWR_CR1_DBP); // allow writes to the backup domain
         write_volatile(RTC_BKP3R, minutes as u16 as u32);
+    }
+}
+
+/// Whether the clock's time is one that was restored after a loss of
+/// power, and so behind by an unknown time. The mark lives in the backup
+/// domain: it outlasts a reset and goes with the power, as the time does.
+pub fn restored() -> bool {
+    unsafe { read_volatile(RTC_BKP8R) == RESTORED }
+}
+
+/// Say whether the clock's time is a restored one (`restored`).
+pub fn set_restored(restored: bool) {
+    unsafe {
+        modify(PWR_CR1, 0, PWR_CR1_DBP); // allow writes to the backup domain
+        write_volatile(RTC_BKP8R, if restored { RESTORED } else { 0 });
     }
 }
 

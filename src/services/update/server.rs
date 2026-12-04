@@ -246,9 +246,10 @@ fn mark_write(files: Partition, mark: Mark) -> bool {
 
 /// This start has settled, or the firmware is left in an orderly way:
 /// it no longer counts among the starts in a row that did not
-/// (`logic::stay`).
+/// (`logic::stay`). The clock's time is saved at the same moments.
 pub fn settle(log: &mut Log) {
     kept::settle_token();
+    clock::save(log);
     let Some(files) = crate::services::storage::files() else {
         return;
     };

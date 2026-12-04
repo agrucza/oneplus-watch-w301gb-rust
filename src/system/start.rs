@@ -61,6 +61,7 @@ pub async fn run(spawner: Spawner, board: Board) {
     faults::write_last_fault(&mut log);
     clocks::log_state(&mut log);
     clock::start(&mut log);
+    clock::restore(&mut log);
     if let Err(step) = log.flush() {
         let _ = ticket::report(ticket::STAGE_LOG, step);
         return;

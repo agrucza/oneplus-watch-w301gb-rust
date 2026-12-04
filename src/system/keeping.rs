@@ -9,11 +9,16 @@ use embassy_time::{Duration, Instant};
 
 use crate::bus::shared;
 use crate::log::Log;
-use crate::services::storage;
+use crate::services::{clock, storage};
+
+/// The clock's time is saved this often while the watch runs.
+const CLOCK_SAVE_EVERY: Duration = Duration::from_secs(600);
 
 pub(crate) struct Keeping {
     /// When the log was last written out.
     pub(crate) last_save: Instant,
+    /// When the clock's time was last saved by the ten minutes' rule.
+    clock_saved: Instant,
     /// This start has run long enough to count as settled.
     pub(crate) settled: bool,
     /// The storage chip's trouble as last written to the log.
@@ -25,7 +30,18 @@ pub(crate) struct Keeping {
 
 impl Keeping {
     pub(crate) fn new() -> Self {
-        Self { last_save: Instant::now(), settled: false, card_trouble: ((0, 0, 0), (0, 0)), passes: 0, passes_since: Instant::now() }
+        Self { last_save: Instant::now(), clock_saved: Instant::now(), settled: false, card_trouble: ((0, 0, 0), (0, 0)), passes: 0, passes_since: Instant::now() }
+    }
+
+    /// Save the clock's time when ten minutes have passed since it was
+    /// last saved here (`clock::save`). Looked at on every pass, awake
+    /// or with the link asleep, but not while a package streams in,
+    /// where the sender is waiting for us.
+    pub(crate) fn save_clock_when_due(&mut self, log: &mut Log) {
+        if self.clock_saved.elapsed() >= CLOCK_SAVE_EVERY {
+            self.clock_saved = Instant::now();
+            clock::save(log);
+        }
     }
 
     /// On every pass that did not end in a wait for the link to wake.

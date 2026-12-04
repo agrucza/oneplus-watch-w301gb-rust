@@ -269,6 +269,7 @@ impl LinkCare {
                     keep.settled = true;
                     crate::services::update::server::settle(log);
                 }
+                keep.save_clock_when_due(log);
                 // The log is written out now and then, awake.
                 if log.pending() && keep.last_save.elapsed() > Duration::from_secs(120) {
                     let _ = log.flush();

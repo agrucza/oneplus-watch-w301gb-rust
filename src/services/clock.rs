@@ -4,6 +4,13 @@
 //! `hal::rtc`). It is set from the PC with `tools/ota.sh time`, which sends
 //! `AT^W301TIME=YYYY-MM-DD HH:MM:SS +HHMM`; the last part is the time zone
 //! and may be left out, the zone then stays as it is.
+//!
+//! The time is saved in a file beside the settings (`save`): every ten
+//! minutes, when it is set, and when the firmware is left in an orderly
+//! way. A start after a loss of power, which finds the clock unset, takes
+//! the time from there (`restore`). That time is behind by up to ten
+//! minutes and by however long the watch was off, so it is marked as
+//! restored until the clock is set (`restored`).
 
 use core::fmt::{self, Write};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +18,23 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::hal::rtc;
 pub use crate::hal::rtc::DateTime;
 use crate::log::Log;
+use crate::logic::clock_file;
+use crate::services::storage;
+
+/// The file with the saved time, beside the settings.
+const SAVE_DIR: &str = "LOG";
+const SAVE_FILE: &str = "RUST.CLK";
+
+struct Cursor<'a>(&'a mut [u8], usize);
+
+impl core::fmt::Write for Cursor<'_> {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let n = s.len().min(self.0.len() - self.1);
+        self.0[self.1..self.1 + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.1 += n;
+        Ok(())
+    }
+}
 
 /// Set when the clock or the time zone was changed; see `take_changed`.
 static CHANGED: AtomicBool = AtomicBool::new(false);
@@ -77,15 +101,6 @@ pub fn now() -> Option<DateTime> {
 /// this firmware started, and the clock's calibration register. Returns
 /// how many bytes of `out` were written.
 pub fn report(out: &mut [u8]) -> usize {
-    struct Cursor<'a>(&'a mut [u8], usize);
-    impl core::fmt::Write for Cursor<'_> {
-        fn write_str(&mut self, s: &str) -> core::fmt::Result {
-            let n = s.len().min(self.0.len() - self.1);
-            self.0[self.1..self.1 + n].copy_from_slice(&s.as_bytes()[..n]);
-            self.1 += n;
-            Ok(())
-        }
-    }
     let mut w = Cursor(out, 0);
     let up_ms = embassy_time::Instant::now().as_millis();
     let _ = match rtc::now_ms() {
@@ -172,6 +187,9 @@ pub fn set_from_text(text: &str, log: &mut Log) -> bool {
     };
     let before = rtc::now();
     let taken = rtc::set(&t);
+    if taken {
+        rtc::set_restored(false);
+    }
     CHANGED.store(true, Ordering::Relaxed);
     let _ = write!(log.stamp(), "clock: {} {} {}", if taken { "set to" } else { "could NOT be set to" }, t.weekday_name(), t);
     match before {
@@ -183,4 +201,74 @@ pub fn set_from_text(text: &str, log: &mut Log) -> bool {
         }
     }
     taken
+}
+
+/// Whether the time is one restored after a loss of power and not set
+/// since: behind by an unknown time.
+pub fn restored() -> bool {
+    rtc::restored()
+}
+
+/// Save the time and the time zone to their file. Nothing to save while
+/// the clock is not set. True if they are stored; only a failure is
+/// logged. Not folded into its callers, whose stack frames it would
+/// enlarge for good.
+#[inline(never)]
+pub fn save(log: &mut Log) -> bool {
+    let (Some(t), Some(files)) = (rtc::now(), storage::files()) else {
+        return false;
+    };
+    let mut time = [0u8; clock_file::TIME_LEN];
+    let _ = write!(Cursor(&mut time, 0), "{}", t);
+    let mut text = [0u8; clock_file::FILE_SIZE];
+    let n = clock_file::text(core::str::from_utf8(&time).unwrap_or(""), rtc::time_zone(), &mut text);
+    let written = (|| {
+        // The file has to exist before it can be rewritten.
+        storage::append(files, SAVE_DIR, SAVE_FILE, &[]).map_err(|_| 1u8)?;
+        let mut writer = storage::FileWriter::rewrite(files, &[SAVE_DIR], SAVE_FILE).map_err(|_| 2u8)?;
+        writer.write(&text[..n]).map_err(|()| 3u8)?;
+        writer.finish().map_err(|()| 4u8)
+    })();
+    if let Err(step) = written {
+        let _ = writeln!(log.stamp(), "clock: the time could NOT be saved (step {})", step);
+    }
+    written.is_ok()
+}
+
+/// At a start that finds the clock unset, as after a loss of power: set
+/// it to the time last saved, with its time zone, and mark it as
+/// restored. Without a file that is whole the clock stays unset.
+#[inline(never)]
+pub fn restore(log: &mut Log) {
+    if rtc::now().is_some() {
+        return;
+    }
+    let Some(files) = storage::files() else {
+        return;
+    };
+    let mut text = [0u8; clock_file::FILE_SIZE];
+    let saved = match storage::read_tail(files, SAVE_DIR, SAVE_FILE, &mut text) {
+        Ok((_, n)) => clock_file::parse(&text[..n]).and_then(|(time, zone)| Some((parse(time)?, zone))),
+        Err(step) => {
+            let _ = writeln!(log.stamp(), "clock: no saved time to restore (step {})", step);
+            return;
+        }
+    };
+    let Some((t, zone)) = saved else {
+        let _ = writeln!(log.stamp(), "clock: the saved time is not whole; the clock stays unset");
+        return;
+    };
+    rtc::set_time_zone(zone);
+    let taken = rtc::set(&t);
+    if taken {
+        rtc::set_restored(true);
+    }
+    let _ = writeln!(
+        log.stamp(),
+        "clock: {} the time last saved, {} {}, zone {} min; it is behind by the time since then",
+        if taken { "restored to" } else { "could NOT be set to" },
+        t.weekday_name(),
+        t,
+        zone
+    );
 }

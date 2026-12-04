@@ -1185,6 +1185,7 @@ mod heart {
         use crate::ui::screens::status::{compose, text_of, Status};
         let lines = compose(&Status {
             time: None,
+            time_restored: false,
             uptime_s: 0,
             battery: None,
             minutes_left: None,
@@ -3082,6 +3083,7 @@ mod told_screens {
         use crate::ui::screens::status::{line_rect, Board, Status, LINES};
         let status = Status {
             time: None,
+            time_restored: false,
             uptime_s: 100,
             battery: Some((62, 3900.0, false)),
             minutes_left: None,
@@ -3611,5 +3613,87 @@ mod call_page {
         assert_eq!(tap_at(end.x, end.y, &view), Some(Tap::HangUp));
         assert_eq!(tap_at(yes.x, yes.y, &view), None);
         assert_eq!(tap_at(227, 120, &view), None);
+    }
+}
+
+/// `logic::clock_file`: the file the clock's time is saved in.
+#[cfg(test)]
+mod clock_file {
+    use crate::logic::clock_file::{parse, text, FILE_SIZE};
+
+    fn file(time: &str, zone: i16) -> Vec<u8> {
+        let mut out = [0u8; FILE_SIZE];
+        let n = text(time, zone, &mut out);
+        out[..n].to_vec()
+    }
+
+    #[test]
+    fn what_is_saved_is_read_back() {
+        let saved = file("2026-12-04 08:56:10", 60);
+        assert!(saved.ends_with(b"\n"));
+        assert_eq!(parse(&saved), Some(("2026-12-04 08:56:10", 60)));
+        // A zone behind GMT, and the widest there are.
+        assert_eq!(parse(&file("2031-01-31 23:59:59", -330)), Some(("2031-01-31 23:59:59", -330)));
+        assert_eq!(parse(&file("2026-12-04 08:56:10", 840)), Some(("2026-12-04 08:56:10", 840)));
+        assert_eq!(parse(&file("2026-12-04 08:56:10", -840)), Some(("2026-12-04 08:56:10", -840)));
+    }
+
+    #[test]
+    fn a_file_that_is_not_whole_is_not_taken() {
+        let saved = file("2026-12-04 08:56:10", 60);
+        // Cut short, as by a loss of power while it was written.
+        for cut in 0..saved.len() - 1 {
+            assert_eq!(parse(&saved[..cut]), None, "cut at {cut}");
+        }
+        // One character changed, anywhere but the line's end.
+        for at in 0..saved.len() - 1 {
+            let mut changed = saved.clone();
+            changed[at] = if changed[at] == b'1' { b'2' } else { b'1' };
+            assert_eq!(parse(&changed), None, "changed at {at}");
+        }
+        assert_eq!(parse(b""), None);
+        // A zone no place on earth has, and a time of the wrong length.
+        assert_eq!(parse(&file("2026-12-04 08:56:10", 900)), None);
+        assert!(file("2026-12-04 08:56", 60).is_empty());
+    }
+}
+
+/// The status page's line with date and time.
+#[cfg(test)]
+mod status_time {
+    use crate::ui::screens::face::Time;
+    use crate::ui::screens::status::{compose, text_of, Status};
+
+    fn line(time: Option<Time>, time_restored: bool) -> String {
+        let lines = compose(&Status {
+            time,
+            time_restored,
+            uptime_s: 0,
+            battery: None,
+            minutes_left: None,
+            charge_fault: false,
+            temperatures: None,
+            barometer: None,
+            heart_bpm: None,
+            heart_last: None,
+            lux: None,
+            bluetooth_connected: false,
+            worn: None,
+            measuring_heart: false,
+            heart_status: None,
+            heart_stopped: None,
+            brightness_step: None,
+            brightness: 0,
+        });
+        text_of(&lines[0]).to_string()
+    }
+
+    #[test]
+    fn a_restored_time_says_so() {
+        let time = Some(Time { year: 2026, month: 12, day: 4, weekday: 5, hour: 8, minute: 56, second: 10 });
+        assert_eq!(line(time, false), "FRI 2026-12-04  08:56:10");
+        assert_eq!(line(time, true), "RESTORED 12-04  08:56:10");
+        // Without a time there is nothing that could be restored.
+        assert_eq!(line(None, true), line(None, false));
     }
 }

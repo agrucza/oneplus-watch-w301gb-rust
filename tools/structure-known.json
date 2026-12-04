@@ -72,6 +72,6 @@
   "src/services/music.rs": 684,
   "src/services/pairing.rs": 656,
   "src/services/storage.rs": 862,
-  "src/services/update/server.rs": 1234
+  "src/services/update/server.rs": 1235
  }
 }

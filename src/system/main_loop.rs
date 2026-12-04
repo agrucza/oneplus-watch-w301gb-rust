@@ -92,6 +92,7 @@ pub(crate) async fn main_loop(
             }
         }
         if clock::take_changed() {
+            clock::save(&mut log);
             if let Some(apollo) = apollo.as_mut() {
                 apollo.time_changed();
             }
@@ -134,6 +135,7 @@ pub(crate) async fn main_loop(
                 measuring_heart: heart.measuring(),
                 heart_stopped: heart.stopped(),
                 stays: server.staying(),
+                clock_restored: clock::restored(),
             });
             if let Some(lux) = lux {
                 shared::send(shared::Event::Light(lux));
@@ -200,6 +202,9 @@ pub(crate) async fn main_loop(
             continue;
         }
         keep.tend(&mut log);
+        if !server.transferring() {
+            keep.save_clock_when_due(&mut log);
+        }
         care.ask_alive(&mut link, &mut server, &mut log).await;
         let activity = server.step(&mut link, care.wait(quiet), &mut log).await;
         care.heard(activity, &mut link, &mut server, &mut log).await;

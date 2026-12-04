@@ -10,6 +10,8 @@ pub mod settings;
 pub mod brightness;
 #[path = "../../../src/logic/call.rs"]
 pub mod call;
+#[path = "../../../src/logic/clock_file.rs"]
+pub mod clock_file;
 #[path = "../../../src/logic/crc8.rs"]
 pub mod crc8;
 #[path = "../../../src/logic/damage.rs"]

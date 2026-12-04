@@ -2520,11 +2520,34 @@ cause "brown-out pin", BDCR 0x00008103, "clock: not set", the build
 found as reached and booked again at 2.2 s). The clock and the time
 zone are unset after such a start.
 
+**The time is saved and restored** (the user's decisions of
+2026-12-04: our own file, every ten minutes, a restored time marked).
+`services::clock::save` writes the local time and the time zone to
+`3:log/rust.clk` (one line with a check sum, `logic::clock_file`):
+every ten minutes while the watch runs, awake or with the Bluetooth
+link asleep, though not while a package streams in; when the time is
+set; and wherever the firmware is left in an orderly way (restart,
+power off, an update's install). A start that finds the clock unset
+sets it from the file (`clock::restore`) and marks the time as
+restored in backup register 8, where the mark outlasts a reset and
+goes with the power as the time does. Such a time is behind by up to
+ten minutes and by however long the watch was off. The status page
+then shows `RESTORED MM-DD  HH:MM:SS` in yellow in place of the
+weekday and the year; setting the clock over Bluetooth takes the mark
+away. A file cut short by a loss of power fails its check and the
+clock stays unset. The stock firmware's `0:rtcData.txt` is not
+touched. Measured: the time set at 09:17:52, the power cut with the
+lower button, and the next start (reset cause "brown-out pin", "clock:
+not set") logged "restored to the time last saved, Fri 2026-12-04
+09:17:52, zone 60 min" and gave the Apollo that time; the status page
+showed the RESTORED line (seen by the user). Not seen: the mark taken
+away by setting the clock; the save after ten minutes.
+
 Remaining:
 1. Daylight saving changes: nothing switches the zone by itself.
 2. Alarm and wake-up timer, when low power is done.
-3. `0:rtcData.txt` is not written; the stock app restores a stale time
-   from it if the backup domain is ever lost.
+3. `0:rtcData.txt` is not written; the stock app, when it runs after a
+   loss of power, restores a stale time from it.
 
 ### 3.13 Log UART (item 14) - S, optional
 

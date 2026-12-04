@@ -239,6 +239,7 @@ impl Display {
                 minute: t.minute,
                 second: t.second,
             }),
+            time_restored: shared::state().clock_restored,
             uptime_s,
             battery: readings.and_then(|r| r.battery),
             minutes_left: crate::services::runtime::minutes_left(),

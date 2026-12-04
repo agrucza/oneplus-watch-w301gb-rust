@@ -6,6 +6,7 @@ pub mod alert;
 pub mod apps;
 pub mod brightness;
 pub mod call;
+pub mod clock_file;
 pub mod crc8;
 pub mod damage;
 pub mod days;
