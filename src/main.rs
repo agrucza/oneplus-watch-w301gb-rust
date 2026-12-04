@@ -11,11 +11,13 @@
 //!      the next reset makes the bootloader re-install the stock app from
 //!      eMMC;
 //!   2. start the watchdog, so a hang also ends in that reset;
-//!   3. run the application (`app`).
+//!   3. bring the hardware up and run (`system::start`).
 //!
 //! Layers, each using only the ones before it: `boot` (start, faults, the
 //! way back), `hal` (the STM32 where the HAL has gaps), `drivers` (one
-//! module per chip), `services` (what the firmware does with them), `app`.
+//! module per chip), `services` (being taken apart), `bus` (the messages),
+//! and on top `system` (everything that is not on the display) and `ui`
+//! (everything that is), which use each other only through the bus.
 //! Beside them, used by all: `logic` (rules and formats without hardware)
 //! and `log` (the log's buffer). `board` is the one place that assigns
 //! pins. `tools/structure.py` checks this; `docs/system-design.md` says
@@ -24,7 +26,6 @@
 #![no_std]
 #![no_main]
 
-mod app;
 mod board;
 mod boot;
 mod bus;
@@ -33,6 +34,8 @@ mod hal;
 mod log;
 mod logic;
 mod services;
+mod system;
+mod ui;
 
 use cortex_m::peripheral::SCB;
 use defmt_rtt as _; // log transport; harmless without a probe attached
@@ -96,7 +99,7 @@ async fn main(spawner: Spawner) {
 
     // 3. The application.
     spawner.spawn(watchdog_feeder().unwrap());
-    app::run(spawner, board::Board::new(p)).await;
+    system::start::run(spawner, board::Board::new(p)).await;
     Timer::after_millis(100).await;
 
     SCB::sys_reset();

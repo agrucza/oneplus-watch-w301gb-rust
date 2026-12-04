@@ -28,9 +28,9 @@ use embassy_sync::blocking_mutex::Mutex;
 
 use crate::bus;
 
-use super::alerts::Alert;
-use super::controls::Action;
-use super::settings::Settings;
+use crate::ui::alerts::Alert;
+use crate::ui::controls::Action;
+use crate::ui::settings::Settings;
 use crate::drivers::apollo::messages::{Readings, WristGesture};
 
 #[derive(Clone, Copy, PartialEq)]

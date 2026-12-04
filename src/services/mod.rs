@@ -5,7 +5,6 @@ pub mod runtime;
 pub mod calls;
 pub mod clock;
 pub mod factory;
-pub mod gestures;
 pub mod music;
 pub mod pairing;
 pub mod search;

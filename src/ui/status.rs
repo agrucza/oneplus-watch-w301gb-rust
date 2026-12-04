@@ -48,7 +48,7 @@ pub struct Status {
     pub lux: Option<u32>,
     pub bluetooth_connected: bool,
     /// Whether the watch is on the wrist, as it should be shown (see
-    /// `app::WearView`).
+    /// `display::WearView`).
     pub worn: Option<bool>,
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,

@@ -16,7 +16,9 @@
 //!
 //! This module holds the kinds themselves. What is said with them
 //! is declared where the firmware's vocabulary is kept; while the tree
-//! is being taken apart that is still `app::shared`.
+//! is being taken apart that is `bus::shared`.
+
+pub mod shared;
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;

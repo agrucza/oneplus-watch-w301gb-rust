@@ -5,15 +5,15 @@
 //! that will do.
 
 pub mod drivers;
-pub mod app;
+pub mod ui;
 pub mod logic;
 pub mod services;
 
-/// `services::gestures`: what the finger's reports are turned into.
+/// `ui::gestures`: what the finger's reports are turned into.
 #[cfg(test)]
 mod gestures {
     use crate::drivers::touch::TouchEvent::{Down, Up};
-    use crate::services::gestures::{Direction, Gesture, Gestures};
+    use crate::ui::gestures::{Direction, Gesture, Gestures};
     use embassy_time::{Duration, Instant};
 
     fn at(ms: u64) -> Instant {
@@ -229,10 +229,10 @@ mod gestures {
     }
 }
 
-/// `app::motion`: how far a finger's movement carries a change of page.
+/// `ui::motion`: how far a finger's movement carries a change of page.
 #[cfg(test)]
 mod motion {
-    use crate::app::motion::Motion;
+    use crate::ui::motion::Motion;
 
     #[test]
     fn pages_go_by_x() {
@@ -288,11 +288,11 @@ mod motion {
     }
 }
 
-/// `app::motion`, the pictures of a move: what the screen shows, built
+/// `ui::motion`, the pictures of a move: what the screen shows, built
 /// from the pieces as the display controller would show them.
 #[cfg(test)]
 mod pieces {
-    use crate::app::motion::{Motion, Piece};
+    use crate::ui::motion::{Motion, Piece};
 
     const S: i32 = 454;
     const MOTIONS: [Motion; 8] = [
@@ -386,12 +386,12 @@ mod pieces {
     }
 }
 
-/// `app::pages`: which gesture leads from which page to which.
+/// `ui::pages`: which gesture leads from which page to which.
 #[cfg(test)]
 mod pages {
-    use crate::app::motion::Motion;
-    use crate::app::pages::{drag, long_press, tap, Page};
-    use crate::services::gestures::Direction::{self, Down, Left, Right, Up};
+    use crate::ui::motion::Motion;
+    use crate::ui::pages::{drag, long_press, tap, Page};
+    use crate::ui::gestures::Direction::{self, Down, Left, Right, Up};
 
     const PAGES: [Page; 20] = [Page::Activity, Page::Music, Page::Search, Page::Devices, Page::Pair, Page::Gps, Page::Transfer, Page::Face, Page::Launcher, Page::Status, Page::Above, Page::Below, Page::Faces, Page::Cards, Page::Power, Page::Picker, Page::Settings, Page::Compass, Page::Sounds, Page::Call];
     const DIRECTIONS: [Direction; 4] = [Left, Right, Up, Down];
@@ -439,7 +439,7 @@ mod pages {
     /// one, and together they are exactly the frames there are.
     #[test]
     fn frames_are_shared_out() {
-        use crate::app::pages::FRAMES;
+        use crate::ui::pages::FRAMES;
         let mut owner = [None; FRAMES];
         let mut numbers = [false; Page::COUNT];
         for page in PAGES {
@@ -526,11 +526,11 @@ mod touch_report {
     }
 }
 
-/// `app::controls`: what the buttons do.
+/// `ui::controls`: what the buttons do.
 #[cfg(test)]
 mod controls {
-    use crate::app::controls::{Action, Bindings, Button, Hold, Press, Taps, DOUBLE_MS, LONG_MS, VERY_LONG_MS};
-    use crate::app::pages::Page;
+    use crate::ui::controls::{Action, Bindings, Button, Hold, Press, Taps, DOUBLE_MS, LONG_MS, VERY_LONG_MS};
+    use crate::ui::pages::Page;
 
     #[test]
     fn the_table_at_start() {
@@ -646,10 +646,10 @@ mod controls {
     }
 }
 
-/// `app::power`: the rows of the power page.
+/// `ui::power`: the rows of the power page.
 #[cfg(test)]
 mod power {
-    use crate::app::power::{choice_at, row_rect, Choice, CHOICES};
+    use crate::ui::power::{choice_at, row_rect, Choice, CHOICES};
     use embedded_graphics::prelude::*;
 
     #[test]
@@ -693,7 +693,7 @@ mod power {
 
 #[cfg(test)]
 mod face {
-    use crate::app::face::{draw, key, rect, whole, State, Time, ELEMENTS, SIZE};
+    use crate::ui::face::{draw, key, rect, whole, State, Time, ELEMENTS, SIZE};
     use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
@@ -813,8 +813,8 @@ mod face {
 /// picture is not seen.
 #[cfg(test)]
 mod round {
-    use crate::app::theme::{C, SIZE};
-    use crate::app::{power, status};
+    use crate::ui::theme::{C, SIZE};
+    use crate::ui::{power, status};
     use embedded_graphics::primitives::Rectangle;
 
     fn on_the_glass(r: &Rectangle) -> bool {
@@ -840,8 +840,8 @@ mod round {
 
 #[cfg(test)]
 mod settings {
-    use crate::app::settings::{brightness_rect, display_off_rect, switch_rect, tap_at, within, HeartMonitor, Settings, Tap, FILE_SIZE, LEVELS, SWITCHES, TIMEOUTS};
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::settings::{brightness_rect, display_off_rect, switch_rect, tap_at, within, HeartMonitor, Settings, Tap, FILE_SIZE, LEVELS, SWITCHES, TIMEOUTS};
+    use crate::ui::theme::{C, SIZE};
 
     fn r_right(r: embedded_graphics::primitives::Rectangle) -> i32 {
         r.top_left.x + r.size.width as i32
@@ -862,15 +862,15 @@ mod settings {
                         move_time: (8 * 60 + 30, 18 * 60),
                         step_goal: 12_000,
                         heart_monitor: HeartMonitor::ALL[switches as usize % 3],
-                        heart_alert: crate::app::settings::HEART_ALERTS[switches as usize % 7],
+                        heart_alert: crate::ui::settings::HEART_ALERTS[switches as usize % 7],
                         volume: switches % 4,
                         event_sounds: switches & 8 != 0,
                         body: {
-                            use crate::app::settings::Body;
+                            use crate::ui::settings::Body;
                             [Body::NOT_SET, Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) }, Body { male: Some(false), born: None, weight_kg: None, height_cm: Some(100) }][(switches as usize / 3) % 3]
                         },
                         recent: {
-                            use crate::app::launcher::APPS;
+                            use crate::ui::launcher::APPS;
                             [[None; 3], [Some(APPS[3]), None, None], [Some(APPS[7]), Some(APPS[0]), Some(APPS[5])]][switches as usize % 3]
                         },
                     });
@@ -1004,8 +1004,8 @@ mod settings {
 
 #[cfg(test)]
 mod alerts {
-    use crate::app::alerts::{card_rect, Alert, Alerts, Kind, SHOWN};
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::alerts::{card_rect, Alert, Alerts, Kind, SHOWN};
+    use crate::ui::theme::{C, SIZE};
 
     #[test]
     fn the_newest_alert_is_first_and_the_oldest_drops_out() {
@@ -1093,7 +1093,7 @@ mod heart {
 
     /// The status page's HEART row (row 7), as text.
     fn row(measuring: bool, status: Option<u32>, bpm: Option<u32>, stopped: Option<Stop>, last: Option<u32>) -> String {
-        use crate::app::status::{compose, text_of, Status};
+        use crate::ui::status::{compose, text_of, Status};
         let lines = compose(&Status {
             time: None,
             uptime_s: 0,
@@ -1261,8 +1261,8 @@ mod stay {
 
 #[cfg(test)]
 mod picker {
-    use crate::app::picker::{button_rect, wheels_rect, Outcome, Picker, PITCH};
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::picker::{button_rect, wheels_rect, Outcome, Picker, PITCH};
+    use crate::ui::theme::{C, SIZE};
 
     /// Turn a wheel `dy` pixels down in steps of 20 ms, the last
     /// `fast` pixels of the way within the final 40 ms, and let go.
@@ -1412,7 +1412,7 @@ mod picker {
 
 #[cfg(test)]
 mod apollo_messages {
-    use crate::app::compass::{follow, name, whole_degrees};
+    use crate::ui::compass::{follow, name, whole_degrees};
     use crate::drivers::apollo_messages::{compass, heart_monitor, heart_rate, Day, Readings, COMPASS, DAILY, HEART};
 
     /// The summary of the day's activity as it arrived on the watch
@@ -1540,8 +1540,8 @@ mod apollo_messages {
 
 #[cfg(test)]
 mod body {
-    use crate::app::picker::{button_rect, Outcome, Picker};
-    use crate::app::settings::{Body, Settings, Tap, FILE_SIZE};
+    use crate::ui::picker::{button_rect, Outcome, Picker};
+    use crate::ui::settings::{Body, Settings, Tap, FILE_SIZE};
     use crate::drivers::apollo::messages;
 
     #[test]
@@ -1583,7 +1583,7 @@ mod body {
 
     #[test]
     fn the_largest_file_fits() {
-        use crate::app::launcher::App;
+        use crate::ui::launcher::App;
         let settings = Settings {
             brightness: Some(3),
             display_off_s: 60,
@@ -1633,8 +1633,8 @@ mod body {
 
 #[cfg(test)]
 mod days {
-    use crate::app::activity::past_rect;
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::activity::past_rect;
+    use crate::ui::theme::{C, SIZE};
     use crate::logic::days::{fetch_due, Date, History, Total, FILE_SIZE, KEPT};
 
     fn date(day: u8) -> Date {
@@ -1762,8 +1762,8 @@ mod goal {
 
 #[cfg(test)]
 mod activity {
-    use crate::app::activity::{hour_rect, Day, View};
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::activity::{hour_rect, Day, View};
+    use crate::ui::theme::{C, SIZE};
     use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
@@ -1812,12 +1812,12 @@ mod activity {
 
     #[test]
     fn any_day_can_be_drawn() {
-        let whole = crate::app::theme::whole();
+        let whole = crate::ui::theme::whole();
         for day in [None, Some(Day { steps: 0, distance_m: 0, energy: 0, floors: 0, exercise_minutes: 0, active_hours: 0 }), Some(Day { steps: u32::MAX, distance_m: u32::MAX, energy: u16::MAX, floors: u16::MAX, exercise_minutes: u16::MAX, active_hours: u32::MAX })] {
             for step_goal in [0, 6_000, 15_000] {
                 let mut frame = Glass;
                 for past in [[None; 7], [Some((7, u32::MAX)); 7], [Some((0, 0)); 7]] {
-                    crate::app::activity::draw(&mut frame, &whole, &View { day, step_goal, past });
+                    crate::ui::activity::draw(&mut frame, &whole, &View { day, step_goal, past });
                 }
             }
         }
@@ -1855,8 +1855,8 @@ mod scaled_text {
 
 #[cfg(test)]
 mod launcher {
-    use crate::app::launcher::{App, Launcher, APPS, UNIT};
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::launcher::{App, Launcher, APPS, UNIT};
+    use crate::ui::theme::{C, SIZE};
 
     /// Drag the list by `dy` (up is negative), slowly, let go and wait
     /// until it has come to rest.
@@ -1990,9 +1990,9 @@ mod launcher {
 
 #[cfg(test)]
 mod menu {
-    use crate::app::menu::{longest, tap_at, window, Hit, Row, Scroll, ROW, ROWS};
-    use crate::app::settings::Tap;
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::menu::{longest, tap_at, window, Hit, Row, Scroll, ROW, ROWS};
+    use crate::ui::settings::Tap;
+    use crate::ui::theme::{C, SIZE};
 
     /// Drag the list by `dy` (up is negative) in ten steps of `step_ms`
     /// and let go. Returns when the finger lifted.
@@ -2154,8 +2154,8 @@ mod wav {
 
 #[cfg(test)]
 mod sounds {
-    use crate::app::sounds::{row_rect, tap_at, RECORD, SOUNDS};
-    use crate::app::theme::{C, SIZE};
+    use crate::ui::sounds::{row_rect, tap_at, RECORD, SOUNDS};
+    use crate::ui::theme::{C, SIZE};
 
     #[test]
     fn a_tap_on_a_row_names_its_sound_and_the_rows_are_on_the_glass() {
@@ -2176,8 +2176,8 @@ mod sounds {
 
 #[cfg(test)]
 mod transfer {
-    use crate::app::confirm::{answer_at, no_rect, yes_rect};
-    use crate::app::transfer::{cancel_at, cancel_rect, question};
+    use crate::ui::confirm::{answer_at, no_rect, yes_rect};
+    use crate::ui::transfer::{cancel_at, cancel_rect, question};
     use crate::logic::transfer::{holds_keys, Progress, Transfer, NAME_MAX};
 
     #[test]
@@ -2259,7 +2259,7 @@ mod transfer {
 
 #[cfg(test)]
 mod gps {
-    use crate::app::gps::degrees;
+    use crate::ui::gps::degrees;
     use crate::drivers::apollo::messages::{gps, gps_time, Gps};
 
     fn varint(field: u8, mut value: u64, into: &mut Vec<u8>) {
@@ -2683,10 +2683,10 @@ mod music_titles {
     }
 }
 
-/// `app::music`: the player's page.
+/// `ui::music`: the player's page.
 #[cfg(test)]
 mod music_page {
-    use crate::app::music::*;
+    use crate::ui::music::*;
 
     fn view(count: u8, current: u8) -> View {
         View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS], asking: None, volume: 1, volumes: 4 }
@@ -2725,7 +2725,7 @@ mod music_page {
         let mut asking = view(10, 5);
         asking.asking = Some(Row::new("Song.mp3"));
         assert_eq!(tap_at(227, 80, &asking), None);
-        let (no, yes) = (crate::app::confirm::no_rect().center(), crate::app::confirm::yes_rect().center());
+        let (no, yes) = (crate::ui::confirm::no_rect().center(), crate::ui::confirm::yes_rect().center());
         assert_eq!(tap_at(no.x, no.y, &asking), Some(Tap::Answer(false)));
         assert_eq!(tap_at(yes.x, yes.y, &asking), Some(Tap::Answer(true)));
     }
@@ -2739,10 +2739,10 @@ mod music_page {
     }
 }
 
-/// `app::devices`: the audio button of a paired device.
+/// `ui::devices`: the audio button of a paired device.
 #[cfg(test)]
 mod devices_page {
-    use crate::app::devices::*;
+    use crate::ui::devices::*;
 
     fn view(audio: Audio) -> View {
         View { count: 3, index: 0, kind: 2, address: [1, 2, 3, 4, 5, 6], serial: false, asking: false, unsaved: false, name: [b'a'; 32], name_len: 4, audio }
@@ -2763,10 +2763,10 @@ mod devices_page {
     }
 }
 
-/// `app::alerts`: the Apollo's charge-fault bits.
+/// `ui::alerts`: the Apollo's charge-fault bits.
 #[cfg(test)]
 mod charge_fault {
-    use crate::app::alerts::Fault;
+    use crate::ui::alerts::Fault;
 
     #[test]
     fn each_bit_is_its_cause_and_the_top_bit_none() {
@@ -2990,11 +2990,11 @@ mod call {
     }
 }
 
-/// `app::call`: the call page.
+/// `ui::call`: the call page.
 #[cfg(test)]
 mod call_page {
-    use crate::app::call::*;
-    use crate::app::confirm;
+    use crate::ui::call::*;
+    use crate::ui::confirm;
 
     #[test]
     fn the_time() {

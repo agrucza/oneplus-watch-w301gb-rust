@@ -44,10 +44,11 @@ MAY_USE = {
     "drivers": {"hal", "boot"},
     "bus": set(),
     "system": {"bus", "drivers", "hal", "boot"},
+    # Of the drivers, the display task alone holds the panel and the touch
+    # controller; a screen draws through `logic::font::Paint`.
     "ui": {"bus"},
-    # The two layers being taken apart: what they were meant to keep.
+    # The layer being taken apart: what it was meant to keep.
     "services": {"bus", "drivers", "hal", "boot"},
-    "app": {"bus", "services", "drivers", "hal", "boot", "system", "ui"},
     # Start-up and the board's pin list hand every chip to its owner.
     "top": None,
 }
@@ -67,7 +68,7 @@ def layer_of(path):
         name = parts[0]
         if name in TOP_FILES:
             return "top"
-        return name[:-3]  # src/app.rs belongs to `app`, src/log.rs to `log`
+        return name[:-3]  # src/log.rs is the layer `log`
     return parts[0]
 
 

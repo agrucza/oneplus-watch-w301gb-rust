@@ -780,7 +780,7 @@ pub struct Readings {
     pub battery: Option<(u32, f32, bool)>,
     /// What the Apollo finds wrong with charging, one bit a cause
     /// (field 7 of the battery message; the bits are named in
-    /// `app::alerts::Fault`). 0 while nothing is.
+    /// `ui::alerts::Fault`). 0 while nothing is.
     pub charge_fault: u8,
     /// Three temperature sensors, degrees Celsius.
     pub temperatures: Option<[f32; 3]>,

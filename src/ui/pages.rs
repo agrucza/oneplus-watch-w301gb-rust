@@ -3,7 +3,7 @@
 //! 3.1.
 
 use super::motion::Motion;
-use crate::services::gestures::Direction;
+use crate::ui::gestures::Direction;
 
 /// What the screen shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
