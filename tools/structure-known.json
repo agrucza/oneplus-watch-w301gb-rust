@@ -17,7 +17,7 @@
   "src/services/storage.rs": 14,
   "src/services/tone.rs": 3,
   "src/system/start.rs": 1,
-  "src/ui/display.rs": 2
+  "src/ui/display/mod.rs": 2
  },
  "hidden": {
   "src/boot/ticket.rs": 1,
@@ -47,10 +47,18 @@
   "src/system/sound.rs -> services": 11,
   "src/system/start.rs -> services": 2,
   "src/system/start.rs -> ui": 1,
-  "src/ui/display.rs -> boot": 4,
-  "src/ui/display.rs -> drivers": 3,
-  "src/ui/display.rs -> hal": 5,
-  "src/ui/display.rs -> services": 50,
+  "src/ui/display/input.rs -> hal": 1,
+  "src/ui/display/mod.rs -> boot": 1,
+  "src/ui/display/mod.rs -> drivers": 2,
+  "src/ui/display/mod.rs -> services": 1,
+  "src/ui/display/picture.rs -> boot": 2,
+  "src/ui/display/picture.rs -> drivers": 1,
+  "src/ui/display/picture.rs -> hal": 3,
+  "src/ui/display/picture.rs -> services": 1,
+  "src/ui/display/task.rs -> boot": 1,
+  "src/ui/display/task.rs -> hal": 1,
+  "src/ui/display/task.rs -> services": 36,
+  "src/ui/display/wishes.rs -> services": 12,
   "src/ui/gestures.rs -> drivers": 1,
   "src/ui/screens/gps.rs -> drivers": 1
  },
@@ -64,7 +72,6 @@
   "src/services/music.rs": 684,
   "src/services/pairing.rs": 656,
   "src/services/storage.rs": 862,
-  "src/services/update/server.rs": 1234,
-  "src/ui/display.rs": 1814
+  "src/services/update/server.rs": 1234
  }
 }

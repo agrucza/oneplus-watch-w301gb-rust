@@ -306,7 +306,7 @@ src/
     log.rs
     diagnostics.rs
   ui/
-    display.rs          the display task
+    display/            the display task: the loop, input, wishes, picture, light
     screen.rs           the interface
     widgets/  dialogs/  overlays/
     screens/
