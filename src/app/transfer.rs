@@ -9,8 +9,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 use crate::services::progress::Transfer;
 
 const BAR: Rectangle = Rectangle::new(Point::new(87, 226), Size::new(280, 14));

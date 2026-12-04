@@ -25,9 +25,9 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
-use crate::services::log::Log;
+use crate::log::Log;
 use crate::services::storage::{FileReader, Partition};
-use crate::services::wav;
+use crate::logic::wav;
 
 /// The most bytes of sound in one piece.
 const PIECE: usize = 0x1400;

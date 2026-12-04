@@ -799,7 +799,7 @@ pub struct Readings {
     /// 0x0806CB8A). 0 while the Apollo has no result yet.
     pub heart_bpm: Option<u32>,
     /// What the latest heart report says of itself (field 25): 0
-    /// nothing yet, 1 valid, 2 failed, 3 not worn (`services::heart`).
+    /// nothing yet, 1 valid, 2 failed, 3 not worn (`logic::heart`).
     pub heart_status: Option<u32>,
     /// How many heart reports in a row, up to the latest, said "failed".
     pub heart_failed: u32,
@@ -965,8 +965,8 @@ impl Readings {
                     let bpm = n(2).unwrap_or(0);
                     self.heart_bpm = Some(bpm);
                     self.heart_status = n(25);
-                    self.heart_failed = if n(25) == Some(crate::services::heart::FAILED) { self.heart_failed + 1 } else { 0 };
-                    if n(25) == Some(crate::services::heart::VALID) && n(4).unwrap_or(0) >= 3 && (40..=220).contains(&bpm) {
+                    self.heart_failed = if n(25) == Some(crate::logic::heart::FAILED) { self.heart_failed + 1 } else { 0 };
+                    if n(25) == Some(crate::logic::heart::VALID) && n(4).unwrap_or(0) >= 3 && (40..=220).contains(&bpm) {
                         self.heart_last = Some(bpm);
                     }
                 }

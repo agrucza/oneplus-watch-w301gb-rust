@@ -34,8 +34,8 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
-use crate::services::log::Log;
-use crate::services::playlist::{self, List, PIECE};
+use crate::log::Log;
+use crate::logic::playlist::{self, List, PIECE};
 use crate::services::storage::{self, FileReader, Partition};
 
 /// Without a request for this long while playing, the music is given

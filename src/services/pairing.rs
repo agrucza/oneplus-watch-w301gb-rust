@@ -29,10 +29,10 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
-use crate::services::pair_table::{self, Refused, Table, FILE_LEN, RECORD_LEN, SLOTS};
+use crate::logic::pair_table::{self, Refused, Table, FILE_LEN, RECORD_LEN, SLOTS};
 use crate::services::storage::{self, FileReader, FileWriter};
 use crate::services::factory;
-use crate::services::log::Log;
+use crate::log::Log;
 use crate::services::progress::{self, Transfer};
 
 /// How long the wearer has for the answer. The other side gives up

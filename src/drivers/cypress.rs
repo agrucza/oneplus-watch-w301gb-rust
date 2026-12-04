@@ -31,7 +31,7 @@ use embassy_stm32::{bind_interrupts, dma, peripherals, Peri};
 use embassy_futures::select::{select, Either};
 use embassy_time::{with_timeout, Duration, Instant, Timer};
 
-use crate::services::log::Log;
+use crate::log::Log;
 
 bind_interrupts!(struct Irqs {
     USART3 => usart::InterruptHandler<peripherals::USART3>;
@@ -74,7 +74,7 @@ pub const CMD_SET_LOCAL_NAME: u16 = 0x0012;
 /// Search for devices that can be found: `[1]` starts it, `[0]` ends
 /// it (the stock app's 0x0802B050 and 0x0802B062).
 pub const CMD_INQUIRY: u16 = 0x0007;
-/// A device the search found (`services::inquiry`), and the search's end.
+/// A device the search found (`logic::inquiry`), and the search's end.
 pub const EVT_INQUIRY_RESULT: u16 = 0x0006;
 pub const EVT_INQUIRY_COMPLETE: u16 = 0x0007;
 /// Connect to an audio device: its address as the search reported it,

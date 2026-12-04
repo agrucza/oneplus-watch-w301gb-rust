@@ -556,6 +556,28 @@ pub fn read_file(partition: Partition, dir1: &str, dir2: &str, file: &str, buf: 
     at(6, f.read(buf))
 }
 
+/// The volume the firmware keeps its own files on (log, settings, day
+/// totals, marks): set once at start, `None` before.
+static FILES: embassy_sync::blocking_mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, core::cell::Cell<Option<Partition>>> =
+    embassy_sync::blocking_mutex::Mutex::new(core::cell::Cell::new(None));
+
+/// Say which volume the firmware's own files live on.
+pub fn set_files(partition: Partition) {
+    FILES.lock(|files| files.set(Some(partition)));
+}
+
+/// The volume the firmware's own files live on, once `set_files` has said.
+pub fn files() -> Option<Partition> {
+    FILES.lock(|files| files.get())
+}
+
+/// Where the log's text goes (`crate::log::Sink`): appended to
+/// `/LOG/RUST.LOG` on the files volume. On failure the step of `append`;
+/// 0 = no volume set.
+pub fn keep_log(text: &[u8]) -> Result<(), u8> {
+    append(files().ok_or(0)?, "LOG", "RUST.LOG", text)
+}
+
 /// Append `data` to `/dir/file` on `partition`, creating the file if needed.
 /// On failure returns the step: 2 volume, 3 root, 4 directory, 5 open,
 /// 6 write, 7 close.

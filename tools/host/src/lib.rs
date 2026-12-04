@@ -6,6 +6,7 @@
 
 pub mod drivers;
 pub mod app;
+pub mod logic;
 pub mod services;
 
 /// `services::gestures`: what the finger's reports are turned into.
@@ -693,7 +694,7 @@ mod power {
 #[cfg(test)]
 mod face {
     use crate::app::face::{draw, key, rect, whole, State, Time, ELEMENTS, SIZE};
-    use crate::services::font::Paint;
+    use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
     use embedded_graphics::primitives::Rectangle;
@@ -1032,7 +1033,7 @@ mod alerts {
 #[cfg(test)]
 mod heart {
     use crate::drivers::apollo_messages::{heart_warning, Readings, HEART};
-    use crate::services::heart::{stop_due, Stop, FAILED, LONGEST_S, NOT_WORN, VALID};
+    use crate::logic::heart::{stop_due, Stop, FAILED, LONGEST_S, NOT_WORN, VALID};
 
     #[test]
     fn a_measurement_ends_when_not_worn_and_after_two_minutes() {
@@ -1065,7 +1066,7 @@ mod heart {
 
     #[test]
     fn failed_is_shown_only_when_it_lasts() {
-        use crate::services::heart::{shown, FAILED_SHOWN_AFTER};
+        use crate::logic::heart::{shown, FAILED_SHOWN_AFTER};
         let failed: &[u8] = &[0x40, 3, 0xC8, 0x01, 2];
         let valid: &[u8] = &[0x10, 72, 0x20, 5, 0x40, 3, 0xC8, 0x01, 1];
         let mut readings = Readings::default();
@@ -1161,8 +1162,8 @@ mod heart {
 
 #[cfg(test)]
 mod stay {
-    use crate::services::fault::{Fault, HARD_FAULT, LEN, PANIC};
-    use crate::services::stay::{at_start, Mark, Start, FILE_SIZE, UNSETTLED_MOST};
+    use crate::logic::fault::{Fault, HARD_FAULT, LEN, PANIC};
+    use crate::logic::stay::{at_start, Mark, Start, FILE_SIZE, UNSETTLED_MOST};
 
     #[test]
     fn only_a_build_a_pc_has_reached_stays() {
@@ -1209,7 +1210,7 @@ mod stay {
 
     #[test]
     fn the_first_moments_of_a_start_stay_only_with_this_builds_token() {
-        use crate::services::stay::{early, Token, TOKEN_LEN};
+        use crate::logic::stay::{early, Token, TOKEN_LEN};
         // No token, or another build's: the stock firmware, as always.
         assert_eq!(early(None, 7), (false, None));
         assert_eq!(early(Some(Token { build: 6, early: 0 }), 7), (false, None));
@@ -1245,7 +1246,7 @@ mod stay {
         (hard.pc, hard.lr) = (0x0802_1234, 0x0803_5679);
         assert_eq!(Fault::decode(&hard.encode()), Some(hard));
         // The note of a hang: where, and how long unfed.
-        let mut hung = Fault::new(crate::services::fault::WATCHDOG);
+        let mut hung = Fault::new(crate::logic::fault::WATCHDOG);
         (hung.pc, hung.lr, hung.line) = (0x0804_4321, 0x0804_0001, 15);
         assert_eq!(Fault::decode(&hung.encode()), Some(hung));
         // Memory that holds something else, or a record with a bit
@@ -1634,7 +1635,7 @@ mod body {
 mod days {
     use crate::app::activity::past_rect;
     use crate::app::theme::{C, SIZE};
-    use crate::services::days::{fetch_due, Date, History, Total, FILE_SIZE, KEPT};
+    use crate::logic::days::{fetch_due, Date, History, Total, FILE_SIZE, KEPT};
 
     fn date(day: u8) -> Date {
         // November 2026: the 1st is a Sunday.
@@ -1763,7 +1764,7 @@ mod goal {
 mod activity {
     use crate::app::activity::{hour_rect, Day, View};
     use crate::app::theme::{C, SIZE};
-    use crate::services::font::Paint;
+    use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
 
@@ -1825,8 +1826,8 @@ mod activity {
 
 #[cfg(test)]
 mod scaled_text {
-    use crate::services::font::{scaled, scaled_size, SCALED_MAX};
-    use crate::services::font_data::NW_TITLE;
+    use crate::logic::font::{scaled, scaled_size, SCALED_MAX};
+    use crate::logic::font_data::NW_TITLE;
 
     #[test]
     fn a_smaller_character_keeps_its_weight() {
@@ -2102,7 +2103,7 @@ mod menu {
 
 #[cfg(test)]
 mod wav {
-    use crate::services::wav::{parse, Wav};
+    use crate::logic::wav::{parse, Wav};
 
     fn bytes(hex: &str) -> Vec<u8> {
         (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
@@ -2375,11 +2376,11 @@ mod gps {
     }
 }
 
-/// `services::pair_table`: the table of paired devices. Made-up devices
+/// `logic::pair_table`: the table of paired devices. Made-up devices
 /// throughout.
 #[cfg(test)]
 mod pair_table {
-    use crate::services::pair_table::*;
+    use crate::logic::pair_table::*;
 
     fn made(id: u16, last: u8) -> [u8; RECORD_LEN] {
         let mut r = [0x5A; RECORD_LEN];
@@ -2498,10 +2499,10 @@ mod pair_table {
     }
 }
 
-/// `services::inquiry`: a found device's report and the list of them.
+/// `logic::inquiry`: a found device's report and the list of them.
 #[cfg(test)]
 mod inquiry {
-    use crate::services::inquiry::*;
+    use crate::logic::inquiry::*;
 
     fn report(last: u8, class: [u8; 3], fields: &[u8]) -> Vec<u8> {
         let mut r = vec![last, 0, 0, 0, 0, 2];
@@ -2587,10 +2588,10 @@ mod inquiry {
     }
 }
 
-/// `services::playlist`: the music files and the pieces a file is sent in.
+/// `logic::playlist`: the music files and the pieces a file is sent in.
 #[cfg(test)]
 mod playlist {
-    use crate::services::playlist::*;
+    use crate::logic::playlist::*;
 
     #[test]
     fn what_is_a_music_file() {
@@ -2634,10 +2635,10 @@ mod playlist {
     }
 }
 
-/// `services::playlist`: files sent from the PC, their short names and titles.
+/// `logic::playlist`: files sent from the PC, their short names and titles.
 #[cfg(test)]
 mod music_titles {
-    use crate::services::playlist::*;
+    use crate::logic::playlist::*;
 
     #[test]
     fn which_titles_are_taken() {
@@ -2885,10 +2886,10 @@ mod runtime {
     }
 }
 
-/// `services::call`: a phone call as the Bluetooth chip reports it.
+/// `logic::call`: a phone call as the Bluetooth chip reports it.
 #[cfg(test)]
 mod call {
-    use crate::services::call::*;
+    use crate::logic::call::*;
 
     const HANDLE: [u8; 2] = [2, 0];
     fn indicator(i: u8, v: u8) -> [u8; 8] {

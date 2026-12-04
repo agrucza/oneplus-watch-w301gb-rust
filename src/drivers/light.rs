@@ -30,7 +30,7 @@ use embassy_stm32::i2c::{I2c, Master};
 use embassy_stm32::mode::Blocking;
 use embassy_time::Timer;
 
-use crate::services::log::Log;
+use crate::log::Log;
 
 pub type Bus = I2c<'static, Blocking, Master>;
 

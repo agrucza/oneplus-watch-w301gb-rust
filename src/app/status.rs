@@ -18,8 +18,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::theme::{self, BONE, C, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
 pub use super::theme::whole;
 
@@ -53,10 +53,10 @@ pub struct Status {
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,
     /// What the Apollo's latest heart report says of itself
-    /// (`services::heart`).
+    /// (`logic::heart`).
     pub heart_status: Option<u32>,
     /// The last measurement ended by itself a moment ago, and why.
-    pub heart_stopped: Option<crate::services::heart::Stop>,
+    pub heart_stopped: Option<crate::logic::heart::Stop>,
     /// Fixed brightness step, 1-based, and the number of steps; `None`
     /// while the brightness follows the light.
     pub brightness_step: Option<(usize, usize)>,
@@ -255,7 +255,7 @@ pub fn compose(s: &Status) -> [Line; LINES] {
     let mut heart = Writer::new();
     let heart_color = if s.measuring_heart || s.heart_stopped.is_some() { YELLOW } else { BONE };
     {
-        use crate::services::heart::{Stop, FAILED, NOT_WORN};
+        use crate::logic::heart::{Stop, FAILED, NOT_WORN};
         let _ = match (s.measuring_heart, s.heart_stopped) {
             (true, _) => match (s.heart_status, s.heart_bpm) {
                 (Some(NOT_WORN), _) => write!(heart, "not worn"),

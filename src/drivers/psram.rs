@@ -28,7 +28,7 @@ use embassy_time::{Instant, Timer};
 
 use crate::hal::fmc;
 use crate::hal::reg::modify;
-use crate::services::log::Log;
+use crate::log::Log;
 
 pub const BASE: usize = 0x6000_0000;
 pub const SIZE: usize = 16 * 1024 * 1024;

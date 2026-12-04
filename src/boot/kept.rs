@@ -5,16 +5,16 @@
 //! anew. A loss of power wipes it.
 //!
 //! - The first 64 bytes: a fault's record (`faults`).
-//! - The next 16: the token that this build stays (`services::stay`).
+//! - The next 16: the token that this build stays (`logic::stay`).
 //! - From byte 128, 64 bytes: where the firmware stood when it stopped
 //!   feeding the watchdog (`hang`), in the form of a fault's record.
 
-use crate::services::stay::{Token, TOKEN_LEN};
+use crate::logic::stay::{Token, TOKEN_LEN};
 
 const START: usize = 0x2009_FF00;
-pub const FAULT: *mut [u8; crate::services::fault::LEN] = START as *mut _;
+pub const FAULT: *mut [u8; crate::logic::fault::LEN] = START as *mut _;
 const TOKEN: *mut [u8; TOKEN_LEN] = (START + 0x40) as *mut _;
-pub const HUNG: *mut [u8; crate::services::fault::LEN] = (START + 0x80) as *mut _;
+pub const HUNG: *mut [u8; crate::logic::fault::LEN] = (START + 0x80) as *mut _;
 
 /// The token as it stands, if there is one.
 pub fn token() -> Option<Token> {

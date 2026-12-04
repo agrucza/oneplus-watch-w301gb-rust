@@ -9,9 +9,9 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
-use crate::services::inquiry::{Found, List};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
+use crate::logic::inquiry::{Found, List};
 
 /// How far the search is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

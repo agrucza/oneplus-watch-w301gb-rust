@@ -6,7 +6,7 @@
 //! Drawing can be limited to a rectangle (`clip_to`), which is how only
 //! the changed parts of a picture are repainted.
 //!
-//! Text from a `services::font::Font` is blended in by the blitter, one
+//! Text from a `logic::font::Font` is blended in by the blitter, one
 //! character an operation.
 //!
 //! Filled rectangles above a certain size go through the chip's hardware
@@ -29,7 +29,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use crate::drivers::panel::{Frame, HEIGHT, WIDTH};
-use crate::services::font::{self, Paint};
+use crate::logic::font::{self, Paint};
 
 /// Rectangles of at least this many pixels are filled by the blitter.
 const BLITTER_FROM: u32 = 320;

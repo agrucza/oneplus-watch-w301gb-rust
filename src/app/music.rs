@@ -8,8 +8,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
 /// How far the player is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

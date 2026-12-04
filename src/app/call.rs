@@ -7,8 +7,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::confirm;
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 
 /// The longest number shown.
 pub const NUMBER_MAX: usize = 20;

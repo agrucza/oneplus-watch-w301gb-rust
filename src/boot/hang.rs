@@ -20,7 +20,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use embassy_time::Instant;
 
 use crate::boot::{kept, watchdog};
-use crate::services::fault::{self, Fault};
+use crate::logic::fault::{self, Fault};
 
 /// Unfed for this long, the place is noted. The watchdog resets after
 /// 20 s (`main`), and the task that feeds it does so every 2 s.

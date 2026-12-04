@@ -10,7 +10,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::hal::rtc;
 pub use crate::hal::rtc::DateTime;
-use crate::services::log::Log;
+use crate::log::Log;
 
 /// Set when the clock or the time zone was changed; see `take_changed`.
 static CHANGED: AtomicBool = AtomicBool::new(false);

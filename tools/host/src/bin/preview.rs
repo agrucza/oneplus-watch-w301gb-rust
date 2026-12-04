@@ -11,7 +11,7 @@
 use w301_host::app::face;
 use w301_host::app::pages::Page;
 use w301_host::app::panels;
-use w301_host::services;
+use w301_host::logic;
 
 use embedded_graphics::pixelcolor::raw::RawU16;
 use embedded_graphics::pixelcolor::Rgb565;
@@ -36,7 +36,7 @@ impl DrawTarget for Frame {
     }
 }
 
-impl services::font::Paint for Frame {
+impl logic::font::Paint for Frame {
     /// Blended over what is in the picture, as the watch's blitter does.
     fn coverage(&mut self, clip: &Rectangle, x: i32, y: i32, width: u16, height: u16, coverage: &[u8], color: Rgb565) {
         let area = Rectangle::new(Point::new(x, y), Size::new(width as u32, height as u32)).intersection(clip).intersection(&Rectangle::new(Point::zero(), Size::new(N as u32, N as u32)));
@@ -96,7 +96,7 @@ fn main() {
         }
         Some("search") | Some("search-ended") | Some("search-connected") => {
             use w301_host::app::search::{Kept, State, View};
-            use w301_host::services::inquiry::{parse, List};
+            use w301_host::logic::inquiry::{parse, List};
             let mut list = List::new();
             for (n, name) in ["WH-1000XM4", "Kitchen Speaker", "", "Living Room TV", "[TV] Samsung 7 Series (55)"].iter().enumerate() {
                 let mut report = vec![n as u8, 0, 0, 0, 0, 0, 0x04, 0x04, 0x24, 0xD0 - 8 * n as u8];

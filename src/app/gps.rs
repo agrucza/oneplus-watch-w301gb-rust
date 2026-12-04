@@ -9,8 +9,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BONE, CHROME, CYAN, GREEN, STEEL, STEEL_2, YELLOW};
 use crate::drivers::apollo::messages::Gps;
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
 
 /// What the page shows.
 #[derive(Clone, Copy, PartialEq, Debug)]

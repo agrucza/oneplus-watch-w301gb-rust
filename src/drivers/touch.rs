@@ -44,7 +44,7 @@ use embassy_stm32::{peripherals, Peri};
 use embassy_time::{Duration, Instant, Timer};
 
 use super::touch_report;
-use crate::services::log::Log;
+use crate::log::Log;
 
 const ADDRESS: u8 = 0x24;
 /// The longest report the stock app accepts.

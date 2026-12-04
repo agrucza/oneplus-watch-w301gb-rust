@@ -23,6 +23,7 @@
 //! previous firmware back - no Bluetooth, eMMC or filesystem code required.
 
 use crate::boot::flash;
+use crate::logic::crc8::crc8;
 
 const PAGE_ADDR: u32 = 0x0801_9000;
 const PAGE_NUMBER: u8 = 0x19;
@@ -53,19 +54,6 @@ pub enum Source {
     System = 2,
     /// `1:ota/stm32/stm32_app.bin` (where the stock OTA stages a new image).
     Ota = 3,
-}
-
-/// crc8, poly 0x31, init 0, MSB first (bootloader `0x08009A84`; the Apollo
-/// link uses the same one).
-pub fn crc8(data: &[u8]) -> u8 {
-    let mut crc = 0u8;
-    for &b in data {
-        crc ^= b;
-        for _ in 0..8 {
-            crc = if crc & 0x80 != 0 { (crc << 1) ^ 0x31 } else { crc << 1 };
-        }
-    }
-    crc
 }
 
 fn slot_addr(slot: usize) -> u32 {
@@ -237,7 +225,7 @@ pub fn stayed_at_start() -> bool {
 
 /// The first booking of a start, before anything that could go wrong:
 /// the stock firmware, or, with `stay`, this image again
-/// (`services::stay::early`).
+/// (`logic::stay::early`).
 pub fn book_at_start(stay: bool) -> Result<bool, flash::Error> {
     STAYED_AT_START.store(stay, core::sync::atomic::Ordering::Relaxed);
     let byte = 0x80 | STAGE_BOOTED << 4;

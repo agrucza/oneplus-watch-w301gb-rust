@@ -14,7 +14,7 @@ use embassy_stm32::gpio::{Input, Pull};
 use embassy_stm32::{peripherals, Peri};
 use embassy_time::Instant;
 
-use crate::services::log::Log;
+use crate::log::Log;
 
 pub struct Buttons {
     upper: Input<'static>,

@@ -14,8 +14,8 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{Line, PrimitiveStyle, Rectangle};
 
-use crate::services::font::{Font, Paint};
-use crate::services::font_data::{NW_LABEL, NW_TITLE};
+use crate::logic::font::{Font, Paint};
+use crate::logic::font_data::{NW_LABEL, NW_TITLE};
 
 /// The picture is `SIZE` x `SIZE`, round, centred on (`C`, `C`).
 pub const SIZE: i32 = 454;

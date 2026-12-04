@@ -13,8 +13,8 @@ use embedded_graphics::primitives::{PrimitiveStyle, Rectangle, Triangle};
 
 use super::face::{direction, ring_segment};
 use super::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, STEEL_2};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 
 // Angles are tenths of a degree, clockwise from twelve o'clock.
 /// The dial's ticks: outer radius, inner radius of those every 30

@@ -24,8 +24,8 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::Instant;
 
 use crate::drivers::cypress::Link;
-use crate::services::call::{self, Call, Seen, Stage, NUMBER_MAX};
-use crate::services::log::Log;
+use crate::logic::call::{self, Call, Seen, Stage, NUMBER_MAX};
+use crate::log::Log;
 
 /// The call, for the display task.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

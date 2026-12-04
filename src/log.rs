@@ -1,10 +1,15 @@
-//! Text log that ends up in `3:log/rust.log` on the eMMC, where the
-//! Bluetooth file transfer can fetch it.
+//! The firmware's text log: the buffer every layer writes into.
 //!
 //! There is one log for the whole firmware. `Log` is a handle to it: get
 //! one with `Log::get()` wherever something is worth writing down. Lines
-//! are collected in RAM and written out with `flush`. Flush before any step
-//! that might hang: what is still in RAM is lost on reset.
+//! are collected in RAM and handed on with `flush` to whoever keeps them
+//! (`Log::start` is told; today the storage layer, which appends them to
+//! `3:log/rust.log`, where the Bluetooth file transfer can fetch it).
+//! Flush before any step that might hang: what is still in RAM is lost on
+//! reset.
+//!
+//! This module stands below every layer and uses none of them, so that a
+//! driver can write a line without knowing where lines end up.
 //!
 //! Only code running in tasks may log, not interrupt handlers: everything
 //! here runs on the one executor thread and never waits, so a line cannot
@@ -18,7 +23,9 @@ use cortex_m::peripheral::scb::VectActive;
 use cortex_m::peripheral::SCB;
 use embassy_time::Instant;
 
-use crate::services::storage::{self, Partition};
+/// Takes the collected text for keeping. On failure a step number, which
+/// `flush` passes on; the text is then kept for the next try.
+pub type Sink = fn(&[u8]) -> Result<(), u8>;
 
 const CAPACITY: usize = 32 * 1024;
 
@@ -26,8 +33,8 @@ struct Buffer {
     text: [u8; CAPACITY],
     len: usize,
     dropped: bool,
-    /// Where `flush` writes; `None` until `Log::start`.
-    partition: Option<Partition>,
+    /// Where `flush` hands the text; `None` until `Log::start`.
+    sink: Option<Sink>,
 }
 
 struct Shared(UnsafeCell<Buffer>);
@@ -36,7 +43,7 @@ struct Shared(UnsafeCell<Buffer>);
 unsafe impl Sync for Shared {}
 
 static SHARED: Shared =
-    Shared(UnsafeCell::new(Buffer { text: [0; CAPACITY], len: 0, dropped: false, partition: None }));
+    Shared(UnsafeCell::new(Buffer { text: [0; CAPACITY], len: 0, dropped: false, sink: None }));
 
 /// The log buffer, or `None` when called from an interrupt handler.
 fn buffer() -> Option<&'static mut Buffer> {
@@ -53,10 +60,10 @@ fn buffer() -> Option<&'static mut Buffer> {
 pub struct Log;
 
 impl Log {
-    /// Set the volume the log file lives on and return a handle.
-    pub fn start(partition: Partition) -> Self {
+    /// Say where `flush` hands the text, and return a handle.
+    pub fn start(sink: Sink) -> Self {
         if let Some(b) = buffer() {
-            b.partition = Some(partition);
+            b.sink = Some(sink);
         }
         Log
     }
@@ -64,11 +71,6 @@ impl Log {
     /// A handle to the log, for code that was not handed one.
     pub fn get() -> Self {
         Log
-    }
-
-    /// The volume the log file lives on, once `start` has set it.
-    pub fn partition(&self) -> Option<Partition> {
-        buffer().and_then(|b| b.partition)
     }
 
     /// True if there is text that `flush` has not written out yet.
@@ -95,12 +97,12 @@ impl Log {
         }
     }
 
-    /// Append everything collected so far to `/LOG/RUST.LOG`. On failure
-    /// returns the step (see `storage::append`; 0 = no volume set, or
-    /// called from an interrupt handler); the text is kept.
+    /// Hand everything collected so far to the sink. On failure returns
+    /// the sink's step (0 = no sink set, or called from an interrupt
+    /// handler); the text is kept.
     pub fn flush(&mut self) -> Result<(), u8> {
         let b = buffer().ok_or(0)?;
-        let partition = b.partition.ok_or(0)?;
+        let sink = b.sink.ok_or(0)?;
         if b.dropped {
             b.dropped = false;
             let note = b"(log buffer overflowed; some text was dropped)\n";
@@ -108,7 +110,7 @@ impl Log {
             b.text[b.len..b.len + n].copy_from_slice(&note[..n]);
             b.len += n;
         }
-        storage::append(partition, "LOG", "RUST.LOG", &b.text[..b.len])?;
+        sink(&b.text[..b.len])?;
         b.len = 0;
         Ok(())
     }

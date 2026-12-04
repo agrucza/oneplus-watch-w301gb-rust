@@ -38,7 +38,7 @@
 //! the image file again", so a reset of any kind comes back to this app.
 //! The build is then marked as reached, and from its next start on it
 //! books itself again without a PC, unless three of its starts in a row
-//! did not settle (`services::stay`, `stay_if_reached`).
+//! did not settle (`logic::stay`, `stay_if_reached`).
 //! The file is `1:ota/stm32/stm32_app.bin`, which is what the bootloader
 //! flashed us from. As soon as a new package starts to overwrite that file,
 //! the booking goes back to the stock firmware until the new image is
@@ -48,7 +48,7 @@
 //! same way to `3:music/<title>`, `<title>` being what the file is called
 //! on the PC, ending in .mp3 or .aac. It is stored in the music folder
 //! under a short name of our own, and the title in the folder's list of
-//! titles (`services::playlist`). A file of a title that is there
+//! titles (`logic::playlist`). A file of a title that is there
 //! already takes that file's place.
 //!
 //! "AT^W301MUSIC?", after a yes to "AT^W301OFFER=LIST", is answered with
@@ -71,12 +71,12 @@ use embassy_time::{Duration, Instant, Timer};
 
 use crate::drivers::cypress::{self, Link};
 use crate::services::clock;
-use crate::services::log::Log;
+use crate::log::Log;
 use crate::services::progress::{self, Transfer};
-use crate::services::stay::{self, Mark};
+use crate::logic::stay::{self, Mark};
 use crate::boot::ticket;
 use crate::services::update::package::{crc32_update, Package, PACKAGE_HEADER};
-use crate::services::playlist;
+use crate::logic::playlist;
 use crate::services::storage::{self, FileReader, FileWriter, Partition};
 
 // Serial-port (SPP) packets of the Cypress chip, group 0x04.
@@ -220,7 +220,7 @@ pub struct Server {
 use crate::boot::{kept, BUILD};
 
 /// The file with the mark that a PC has reached a build
-/// (`services::stay`), beside the settings.
+/// (`logic::stay`), beside the settings.
 const MARK_DIR: &str = "LOG";
 const MARK_FILE: &str = "RUST.OK";
 
@@ -246,10 +246,10 @@ fn mark_write(files: Partition, mark: Mark) -> bool {
 
 /// This start has settled, or the firmware is left in an orderly way:
 /// it no longer counts among the starts in a row that did not
-/// (`services::stay`).
+/// (`logic::stay`).
 pub fn settle(log: &mut Log) {
     kept::settle_token();
-    let Some(files) = log.partition() else {
+    let Some(files) = crate::services::storage::files() else {
         return;
     };
     if let Some(mark) = mark_read(files).filter(|mark| mark.build == BUILD && mark.unsettled != 0) {
@@ -360,9 +360,9 @@ impl Server {
     /// without waiting for one, unless too many of its starts in a row
     /// did not settle; then it gives itself up and the watch returns to
     /// the stock firmware, which is what is booked until here
-    /// (`services::stay`).
+    /// (`logic::stay`).
     pub fn stay_if_reached(&mut self, log: &mut Log) {
-        let Some(files) = log.partition() else {
+        let Some(files) = crate::services::storage::files() else {
             return;
         };
         let _ = writeln!(log.stamp(), "ota: from its first moment this start had booked {}", if ticket::stayed_at_start() { "this image again (the token in memory was this build's)" } else { "the stock firmware (no token of this build in memory)" });
@@ -411,7 +411,7 @@ impl Server {
         };
         let closed = music.writer.finish().is_ok();
         let short = core::str::from_utf8(&music.short).unwrap_or("");
-        let Some(files) = log.partition() else {
+        let Some(files) = crate::services::storage::files() else {
             return false;
         };
         let stored = complete && closed && !music.failed;
@@ -435,7 +435,7 @@ impl Server {
     /// the one of that title if there is one, else the first free of
     /// our short names. None, with the reason logged, if it cannot be.
     fn begin_music(&mut self, title: &str, size: usize, log: &mut Log) -> bool {
-        let Some(files) = log.partition() else {
+        let Some(files) = crate::services::storage::files() else {
             return false;
         };
         if !playlist::title_ok(title) || size == 0 {
@@ -603,7 +603,7 @@ impl Server {
             let mut start = [0u8; 8];
             let n = packet.payload.len().min(start.len());
             start[..n].copy_from_slice(&packet.payload[..n]);
-            let taken = match log.partition() {
+            let taken = match crate::services::storage::files() {
                 Some(files) => self.music.event(opcode, &start[..n], link, self.image_partition, files, log).await,
                 None => false,
             };
@@ -747,11 +747,11 @@ impl Server {
                         self.book_stay(log);
                     }
                     // A PC has reached this build: from its next start on
-                    // it stays without one (`services::stay`). Written
+                    // it stays without one (`logic::stay`). Written
                     // once a start.
                     if self.staying && !self.marked {
                         self.marked = true;
-                        let written = log.partition().is_some_and(|files| mark_write(files, Mark { build: BUILD, unsettled: 0 }));
+                        let written = crate::services::storage::files().is_some_and(|files| mark_write(files, Mark { build: BUILD, unsettled: 0 }));
                         let _ = writeln!(log.stamp(), "ota: this build is marked as reached by a PC: {}", if written { "written" } else { "NOT written" });
                     }
                 } else if text == "300\r" {
@@ -993,7 +993,7 @@ impl Server {
         }
         if let Some((name, n)) = remove_music {
             let name = core::str::from_utf8(&name[..n]).unwrap_or("");
-            let removed = match log.partition() {
+            let removed = match crate::services::storage::files() {
                 Some(files) => self.music.remove_title(name, link, self.image_partition, files, log).await,
                 None => false,
             };
@@ -1212,7 +1212,7 @@ fn put_small_file(put: &str, log: &mut Log) -> bool {
         };
         *byte = (high << 4 | low) as u8;
     }
-    let Some(partition) = log.partition() else {
+    let Some(partition) = crate::services::storage::files() else {
         return false;
     };
     let written = (|| {

@@ -1,0 +1,18 @@
+//! Rules and formats that need no hardware: no chip, no task, no global
+//! variable that changes. Every layer may use what is here, and the PC
+//! builds and tests it as it is (`tools/host`).
+
+pub mod brightness;
+pub mod call;
+pub mod crc8;
+pub mod damage;
+pub mod days;
+pub mod fault;
+pub mod font;
+pub mod font_data;
+pub mod heart;
+pub mod inquiry;
+pub mod pair_table;
+pub mod playlist;
+pub mod stay;
+pub mod wav;

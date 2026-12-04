@@ -13,10 +13,13 @@
 //!   2. start the watchdog, so a hang also ends in that reset;
 //!   3. run the application (`app`).
 //!
-//! Layers, each using only the ones before it: `hal` (the STM32 where the
-//! HAL has gaps), `drivers` (one module per chip), `services` (what the
-//! firmware does with them), `app`. `boot` stands beside them and depends on
-//! nothing; `board` is the one place that assigns pins.
+//! Layers, each using only the ones before it: `boot` (start, faults, the
+//! way back), `hal` (the STM32 where the HAL has gaps), `drivers` (one
+//! module per chip), `services` (what the firmware does with them), `app`.
+//! Beside them, used by all: `logic` (rules and formats without hardware)
+//! and `log` (the log's buffer). `board` is the one place that assigns
+//! pins. `tools/structure.py` checks this; `docs/system-design.md` says
+//! where the tree is going.
 
 #![no_std]
 #![no_main]
@@ -26,6 +29,8 @@ mod board;
 mod boot;
 mod drivers;
 mod hal;
+mod log;
+mod logic;
 mod services;
 
 use cortex_m::peripheral::SCB;
@@ -50,7 +55,7 @@ async fn main(spawner: Spawner) {
     //    books the stock firmware until the storage chip is up. The
     //    token counts these starts, so that an image that fails early
     //    every time is given up.
-    let (stay, token) = services::stay::early(boot::kept::token(), boot::BUILD);
+    let (stay, token) = logic::stay::early(boot::kept::token(), boot::BUILD);
     if let Some(token) = token {
         boot::kept::set_token(token);
     }

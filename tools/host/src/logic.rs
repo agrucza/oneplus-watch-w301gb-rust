@@ -1,0 +1,30 @@
+//! The firmware's layer of pure logic, used as it is.
+
+#[path = "../../../src/logic/brightness.rs"]
+pub mod brightness;
+#[path = "../../../src/logic/call.rs"]
+pub mod call;
+#[path = "../../../src/logic/crc8.rs"]
+pub mod crc8;
+#[path = "../../../src/logic/damage.rs"]
+pub mod damage;
+#[path = "../../../src/logic/days.rs"]
+pub mod days;
+#[path = "../../../src/logic/fault.rs"]
+pub mod fault;
+#[path = "../../../src/logic/font.rs"]
+pub mod font;
+#[path = "../../../src/logic/font_data.rs"]
+pub mod font_data;
+#[path = "../../../src/logic/heart.rs"]
+pub mod heart;
+#[path = "../../../src/logic/inquiry.rs"]
+pub mod inquiry;
+#[path = "../../../src/logic/pair_table.rs"]
+pub mod pair_table;
+#[path = "../../../src/logic/playlist.rs"]
+pub mod playlist;
+#[path = "../../../src/logic/stay.rs"]
+pub mod stay;
+#[path = "../../../src/logic/wav.rs"]
+pub mod wav;

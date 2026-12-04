@@ -41,7 +41,7 @@ pub struct State {
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,
     /// The last one ended by itself a moment ago, and why.
-    pub heart_stopped: Option<crate::services::heart::Stop>,
+    pub heart_stopped: Option<crate::logic::heart::Stop>,
     /// A reset comes back to this firmware (`Server::staying`).
     pub stays: bool,
 }

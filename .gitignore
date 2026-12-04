@@ -3,4 +3,4 @@ target/
 local.env
 __pycache__/
 # The font bitmaps are made by tools/mkfont.py and belong to the source.
-!src/services/fonts/*.bin
+!src/logic/fonts/*.bin

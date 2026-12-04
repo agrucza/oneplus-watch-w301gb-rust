@@ -9,8 +9,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BONE, CHROME, GREEN, SIGNAL, SIZE, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
 /// What an alert is about.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

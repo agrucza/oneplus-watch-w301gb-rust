@@ -9,9 +9,9 @@
 //!
 //! Where the reset leads is what was booked before the fault and is left
 //! as it was (`ticket::rebook`): the stock firmware, or this image again
-//! once it is one a PC has reached (`services::stay`).
+//! once it is one a PC has reached (`logic::stay`).
 //!
-//! The handler also keeps where it happened (`services::fault`), in the
+//! The handler also keeps where it happened (`logic::fault`), in the
 //! last 256 bytes of the memory, which the linker leaves out and no start
 //! clears (`memory.x`). The next start writes it to the log
 //! (`write_last_fault`). Measured: the record of a panic was found again
@@ -26,7 +26,7 @@ use cortex_m::peripheral::SCB;
 use cortex_m_rt::{exception, ExceptionFrame};
 
 use crate::boot::ticket;
-use crate::services::fault::{self, Fault};
+use crate::logic::fault::{self, Fault};
 
 const RCC_CSR: *mut u32 = 0x4002_1094 as *mut u32;
 /// Where a fault's record is kept across the reset.
@@ -71,7 +71,7 @@ static BY_WATCHDOG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicB
 /// never fed again, whatever the reset cause reads after the
 /// bootloader has had its turn; a watchdog's reset without a note is
 /// said as well. The note is wiped.
-fn write_last_hang(log: &mut crate::services::log::Log) {
+fn write_last_hang(log: &mut crate::log::Log) {
     use fmt::Write;
     // Safety: the place is outside everything the linker uses.
     let note = Fault::decode(&unsafe { crate::boot::kept::HUNG.read_volatile() }).filter(|f| f.kind == fault::WATCHDOG);
@@ -95,7 +95,7 @@ fn write_last_hang(log: &mut crate::services::log::Log) {
 /// the report byte it left in the return ticket, and by the record it
 /// kept in memory, which is wiped here. To be called after
 /// `write_reset_cause`.
-pub fn write_last_fault(log: &mut crate::services::log::Log) {
+pub fn write_last_fault(log: &mut crate::log::Log) {
     use fmt::Write;
     write_last_hang(log);
     // Safety: see `KEPT`.

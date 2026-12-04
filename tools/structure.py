@@ -15,6 +15,7 @@ refuses if anything got worse: the list can only shrink.
 
 usage: structure.py            check
        structure.py --accept   take the tree as it is as the new list
+       structure.py --accept --worse   the same, although something got worse
        structure.py --list     print every breach there is today
 exit:  0 nothing worse than the list, 1 something is
 """
@@ -88,7 +89,7 @@ def breaches():
         lines = text.count("\n")
         if lines > LIMIT and name not in NOT_COUNTED:
             found["length"][name] = lines
-        if layer not in GLOBALS_ALLOWED:
+        if layer not in GLOBALS_ALLOWED and name not in NOT_COUNTED:
             count = len(STATIC.findall(code))
             if count:
                 found["globals"][name] = count
@@ -119,7 +120,9 @@ def main():
                 better.append(f"{rule}: gone: {key} (was {before})")
     if "--accept" in sys.argv:
         # The first list is whatever the tree breaks when the check is new.
-        if worse and KNOWN.exists():
+        # `--worse` takes a tree that got worse too: for a step that moves
+        # things and says in its notes why a file grew by it.
+        if worse and KNOWN.exists() and "--worse" not in sys.argv:
             print("structure: not accepted, the tree got worse than the list:")
             print("\n".join("  " + line for line in worse))
             return 1

@@ -9,14 +9,14 @@
 //! Under that, headed LAST 7 DAYS, stand the six days before today and
 //! today at the right: a bar a day, as tall as its steps against the
 //! goal, with the weekday's letter under it and a line across at the
-//! height of the goal (`services::days` keeps the past days).
+//! height of the goal (`logic::days` keeps the past days).
 
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BONE, C, CHROME, GREEN, STEEL, STEEL_2};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO, NW_NUMBER};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_NUMBER};
 
 /// What the page shows.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

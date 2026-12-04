@@ -20,6 +20,12 @@ use embassy_sync::mutex::{Mutex, MutexGuard};
 
 static TURN: Mutex<CriticalSectionRawMutex, ()> = Mutex::new(());
 
+/// The lock itself, for a driver that is handed it
+/// (`drivers::apollo::link::Gate`).
+pub fn gate() -> &'static Mutex<CriticalSectionRawMutex, ()> {
+    &TURN
+}
+
 /// Wait for the turn and take it; it is given back when the answer is
 /// dropped.
 pub async fn take() -> MutexGuard<'static, CriticalSectionRawMutex, ()> {

@@ -45,10 +45,10 @@ use pages::Page;
 const _: () = assert!(pages::FRAMES == panel::FRAMES);
 use crate::drivers::{apollo, audio, buttons, light, panel, psram, touch};
 use crate::hal::{clocks, sdmmc};
-use crate::services::log::Log;
+use crate::log::Log;
 use crate::services::update::server::{Activity, Server};
-use crate::services::brightness::AutoBrightness;
-use crate::services::damage::Damage;
+use crate::logic::brightness::AutoBrightness;
+use crate::logic::damage::Damage;
 use crate::services::{bluetooth, clock, factory, storage};
 
 /// Volume the update package and the installed image file live on.
@@ -74,7 +74,8 @@ pub async fn run(spawner: Spawner, board: Board) {
         return;
     };
     let rotated = rotate_log(log_partition);
-    let mut log = Log::start(log_partition);
+    storage::set_files(log_partition);
+    let mut log = Log::start(storage::keep_log);
     let _ = writeln!(log.stamp(), "--- w301 rust app: ota server ---");
     shared::load_settings(settings_load(log_partition, &mut log));
     match rotated {
@@ -149,7 +150,7 @@ pub async fn run(spawner: Spawner, board: Board) {
             let _ = writeln!(log.stamp(), "audio codec supply (PB1) held off");
         }
         let _ = log.flush();
-        let mut apollo = apollo::Apollo::start(board.apollo).await;
+        let mut apollo = apollo::Apollo::start(board.apollo, crate::services::turn::gate()).await;
         if let Some(apollo) = apollo.as_mut() {
             apollo.set_revision(revision);
         }
@@ -609,25 +610,25 @@ const DAYS_SAVE_EVERY: Duration = Duration::from_secs(30 * 60);
 
 /// Read the past days from their file; none if there is no file.
 #[inline(never)]
-fn days_load(partition: storage::Partition, log: &mut Log) -> crate::services::days::History {
-    let mut text = [0u8; crate::services::days::FILE_SIZE];
+fn days_load(partition: storage::Partition, log: &mut Log) -> crate::logic::days::History {
+    let mut text = [0u8; crate::logic::days::FILE_SIZE];
     match storage::read_tail(partition, SETTINGS_DIR, DAYS_FILE, &mut text) {
         Ok((_, n)) => {
-            let history = crate::services::days::History::parse(&text[..n]);
+            let history = crate::logic::days::History::parse(&text[..n]);
             let _ = writeln!(log.stamp(), "days: read from the file ({} bytes)", n);
             history
         }
         Err(step) => {
             let _ = writeln!(log.stamp(), "days: no file to read (step {})", step);
-            crate::services::days::History::new()
+            crate::logic::days::History::new()
         }
     }
 }
 
 /// Write the past days to their file. True if they are stored.
 #[inline(never)]
-fn days_save(partition: storage::Partition, history: &crate::services::days::History, log: &mut Log) -> bool {
-    let mut text = [0u8; crate::services::days::FILE_SIZE];
+fn days_save(partition: storage::Partition, history: &crate::logic::days::History, log: &mut Log) -> bool {
+    let mut text = [0u8; crate::logic::days::FILE_SIZE];
     let n = history.text(&mut text);
     let written = (|| {
         storage::append(partition, SETTINGS_DIR, DAYS_FILE, &[]).map_err(|_| 1u8)?;
@@ -1032,7 +1033,7 @@ impl Screen {
             gps_since: None,
             pair: pair::View { state: pair::State::Starting, suffix: [0; 4] },
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
-            search: search::View { state: search::State::Starting, list: crate::services::inquiry::List::new(), chosen: crate::services::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
+            search: search::View { state: search::State::Starting, list: crate::logic::inquiry::List::new(), chosen: crate::logic::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
             search_changes: 0,
             music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS], asking: None, volume: 0, volumes: settings::VOLUMES },
             music_changes: 0,
@@ -1413,7 +1414,7 @@ impl Screen {
                         Some(devices::Tap::Next) => self.device += 1,
                         Some(devices::Tap::Ask) => self.device_asking = true,
                         Some(devices::Tap::Connect) => {
-                            let slot = (0..crate::services::pair_table::SLOTS).filter(|&n| crate::services::pairing::shown(n).is_some()).nth(self.devices.index as usize);
+                            let slot = (0..crate::logic::pair_table::SLOTS).filter(|&n| crate::services::pairing::shown(n).is_some()).nth(self.devices.index as usize);
                             if let Some(slot) = slot {
                                 let _ = writeln!(log.stamp(), "devices: connecting to the device in slot {} was asked for by a tap", slot);
                                 crate::services::search::connect_paired(slot);
@@ -1426,7 +1427,7 @@ impl Screen {
                         Some(devices::Tap::Answer(remove)) => {
                             self.device_asking = false;
                             // The main task does it (`services::pairing`).
-                            let slot = (0..crate::services::pair_table::SLOTS).filter(|&n| crate::services::pairing::shown(n).is_some()).nth(self.devices.index as usize);
+                            let slot = (0..crate::logic::pair_table::SLOTS).filter(|&n| crate::services::pairing::shown(n).is_some()).nth(self.devices.index as usize);
                             if let (true, Some(slot)) = (remove, slot) {
                                 let _ = writeln!(log.stamp(), "devices: removing the device in slot {} was asked for by a tap", slot);
                                 crate::services::pairing::request_remove(slot);
@@ -1716,7 +1717,7 @@ impl Screen {
     }
 
     /// Bring the picture up to date and present it, if anything on it
-    /// changed. Only what changed is drawn (see `services::damage`).
+    /// changed. Only what changed is drawn (see `logic::damage`).
     async fn update(
         &mut self,
         readings: Option<&Readings>,
@@ -2177,7 +2178,7 @@ impl Screen {
             bluetooth_connected,
             worn,
             measuring_heart,
-            heart_status: readings.and_then(|r| crate::services::heart::shown(r.heart_status, r.heart_failed)),
+            heart_status: readings.and_then(|r| crate::logic::heart::shown(r.heart_status, r.heart_failed)),
             heart_stopped: shared::state().heart_stopped,
             brightness_step: self.settings.brightness.map(|n| (n as usize + 1, BRIGHTNESS.len())),
             brightness: self.level,
@@ -2351,7 +2352,7 @@ impl Screen {
             let _ = writeln!(log.stamp(), "display: {} frames in which the display controller ran short of pixels", crate::hal::dsi::take_starved());
             let (shortest, longest) = crate::hal::dsi::take_travel_us();
             let _ = writeln!(log.stamp(), "display: a frame took {} to {} us from its start to the end of refresh", shortest, longest);
-            if !crate::services::canvas::blitter_usable() {
+            if !crate::drivers::canvas::blitter_usable() {
                 let _ = writeln!(log.stamp(), "display: the blitter did NOT finish an operation once; the processor draws everything now");
             }
             // Processor cycles at 120 a microsecond.
@@ -2650,7 +2651,7 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         // the page can be left like any other, and when the call is
         // over the page it came up over is back.
         {
-            use crate::services::call::Stage;
+            use crate::logic::call::Stage;
             use crate::services::calls::Sound;
             let now = crate::services::calls::now().map(|now| {
                 let sound = match (now.sound_here, now.sound) {
@@ -2837,7 +2838,8 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
             }
         }
         if screen.page == Page::Devices {
-            use crate::services::{pair_table::SLOTS, pairing};
+            use crate::logic::pair_table::SLOTS;
+            use crate::services::pairing;
             let count = (0..SLOTS).filter(|&n| pairing::shown(n).is_some()).count();
             if count > 0 {
                 screen.device %= count;
@@ -2998,7 +3000,7 @@ async fn main_loop(
     // tried; and the one that ended by itself, for the status page.
     let mut heart_since = Instant::now();
     let mut heart_stop_tried: Option<Instant> = None;
-    let mut heart_stopped: Option<(crate::services::heart::Stop, Instant)> = None;
+    let mut heart_stopped: Option<(crate::logic::heart::Stop, Instant)> = None;
     // A sound for something that happened, to be played on the next pass.
     let mut event_sound: Option<usize> = None;
     // The recording, to be played back on the next pass.
@@ -3021,7 +3023,7 @@ async fn main_loop(
     let mut run_time = crate::services::runtime::Estimate::new();
     // The totals of the past days: read once, kept up from the Apollo's
     // summaries, written when they changed.
-    let mut days = log.partition().map(|partition| days_load(partition, &mut log));
+    let mut days = crate::services::storage::files().map(|partition| days_load(partition, &mut log));
     let mut days_changed = false;
     let mut days_saved_at = Instant::now();
     let mut days_noted: Option<crate::drivers::apollo::messages::Day> = None;
@@ -3212,7 +3214,7 @@ if let Some(apollo) = apollo.as_mut() {
         // says why for a while.
         if measuring_heart {
             if let Some(apollo) = apollo.as_mut() {
-                let due = crate::services::heart::stop_due(heart_since.elapsed().as_secs() as u32, apollo.readings.heart_status);
+                let due = crate::logic::heart::stop_due(heart_since.elapsed().as_secs() as u32, apollo.readings.heart_status);
                 if let (Some(stop), true) = (due, heart_stop_tried.is_none_or(|at| at.elapsed() >= HEART_STOP_RETRY)) {
                     heart_stop_tried = Some(Instant::now());
                     let sent = apollo.measure_heart_rate(false, &mut log).await;
@@ -3228,7 +3230,7 @@ if let Some(apollo) = apollo.as_mut() {
         if heart_stopped.is_some_and(|(_, at)| at.elapsed() >= HEART_STOPPED_SHOWN) {
             heart_stopped = None;
         }
-        if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), log.partition()) {
+        if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::services::storage::files()) {
             settings_save(partition, &settings, &mut log);
         }
         // A call that comes in: the watch rings and vibrates until it
@@ -3324,7 +3326,7 @@ if let Some(apollo) = apollo.as_mut() {
                 other => other,
             };
             if let Some(n) = start {
-                match (sensors.audio.as_mut(), log.partition()) {
+                match (sensors.audio.as_mut(), crate::services::storage::files()) {
                     (Some((audio, awake)), Some(files)) => {
                         // The codec's mixer value: from the stock speaker
                         // test's own, in steps of 6 dB up to 4 dB below full.
@@ -3358,7 +3360,7 @@ if let Some(apollo) = apollo.as_mut() {
                 voice_tried = false;
                 voice_level = None;
             }
-            if let (Some((audio, awake)), Some(files)) = (sensors.audio.as_mut(), log.partition()) {
+            if let (Some((audio, awake)), Some(files)) = (sensors.audio.as_mut(), crate::services::storage::files()) {
                 match wanted {
                     Some((wide, level)) if !audio.in_voice() && !voice_tried => {
                         if audio.playing() {
@@ -3484,13 +3486,13 @@ if let Some(apollo) = apollo.as_mut() {
                 // told the display is on, dark as it may be, so that it
                 // sends the day's last count.
                 let now = clock::now();
-                let fetch = now.is_some_and(|t| crate::services::days::fetch_due(t.hour as u16 * 60 + t.minute as u16, t.second));
+                let fetch = now.is_some_and(|t| crate::logic::days::fetch_due(t.hour as u16 * 60 + t.minute as u16, t.second));
                 if fetch != days_fetching {
                     days_fetching = fetch;
                     let _ = writeln!(log.stamp(), "days: {}", if fetch { "asking the Apollo for the day's last count" } else { "no longer asking" });
                 }
                 if let (Some(history), Some(t)) = (days.as_mut(), now) {
-                    use crate::services::days::{Date, Total};
+                    use crate::logic::days::{Date, Total};
                     let today = Date { year: t.year, month: t.month, day: t.day, weekday: t.weekday };
                     let minute = t.hour as u16 * 60 + t.minute as u16;
                     // Only a summary that has just come: an old one may
@@ -3511,7 +3513,7 @@ if let Some(apollo) = apollo.as_mut() {
                     // Written while it changes, at most every half hour,
                     // and at once in the day's last minute.
                     if days_changed && (days_saved_at.elapsed() >= DAYS_SAVE_EVERY || minute == 24 * 60 - 1) {
-                        if let Some(partition) = log.partition() {
+                        if let Some(partition) = crate::services::storage::files() {
                             days_save(partition, history, &mut log);
                         }
                         days_changed = false;
@@ -3777,9 +3779,9 @@ if let Some(apollo) = apollo.as_mut() {
                 chip_called_at = chip_calls.then(Instant::now);
             } else {
                 // Ten minutes up: this start has settled
-                // (`services::stay`). Here too, or a watch lying dark
+                // (`logic::stay`). Here too, or a watch lying dark
                 // would not settle before something wakes it.
-                if !settled && Instant::now().as_secs() >= crate::services::stay::SETTLED_AFTER_S {
+                if !settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
                     settled = true;
                     crate::services::update::server::settle(&mut log);
                 }
@@ -3795,8 +3797,8 @@ if let Some(apollo) = apollo.as_mut() {
                 continue;
             }
         }
-        // Ten minutes up: this start has settled (`services::stay`).
-        if !settled && Instant::now().as_secs() >= crate::services::stay::SETTLED_AFTER_S {
+        // Ten minutes up: this start has settled (`logic::stay`).
+        if !settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
             settled = true;
             crate::services::update::server::settle(&mut log);
         }
@@ -3887,7 +3889,7 @@ if let Some(apollo) = apollo.as_mut() {
         server.search.poll(&mut link, &mut log).await;
         server.calls.poll(&mut link, &mut log).await;
         server.tone.poll(&mut log);
-        if let Some(files) = log.partition() {
+        if let Some(files) = crate::services::storage::files() {
             let step = shared::settings().volume.min(3) as usize;
             let headphones = (crate::services::tone::HEADPHONES[step], crate::services::search::remote().0);
             server.music.poll(&mut link, sensors.image, files, crate::services::search::connected(), crate::services::search::handle(), headphones, &mut log).await;

@@ -4,7 +4,7 @@
 //! pixel that says how much of the pixel the character covers. Drawing a
 //! character means blending the wanted colour into the frame in that
 //! proportion, which gives smooth edges and is exactly what the chip's
-//! blitter does by itself (`services::canvas`). The bitmaps are made on
+//! blitter does by itself (`drivers::canvas`). The bitmaps are made on
 //! the PC by `tools/mkfont.py`.
 //!
 //! This replaces working every character out pixel by pixel from the font

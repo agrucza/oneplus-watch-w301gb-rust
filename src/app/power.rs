@@ -7,8 +7,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIGNAL, SIZE, YELLOW};
-use crate::services::font::{Art, Paint};
-use crate::services::font_data::{NW_ICON_NEXT, NW_ICON_POWER, NW_ICON_SYNC, NW_MONO, NW_TITLE};
+use crate::logic::font::{Art, Paint};
+use crate::logic::font_data::{NW_ICON_NEXT, NW_ICON_POWER, NW_ICON_SYNC, NW_MONO, NW_TITLE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {

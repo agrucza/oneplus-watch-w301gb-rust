@@ -7,8 +7,9 @@ use core::fmt::Write;
 use embassy_time::Duration;
 
 use crate::drivers::cypress;
-use crate::services::log::Log;
-use crate::services::{factory, pair_table};
+use crate::log::Log;
+use crate::logic::pair_table;
+use crate::services::factory;
 
 /// Stored pairings: `2:bluethooth_pair.cfg`, a raw copy of the stock app's
 /// table of nine 175-byte slots (`pair_table`, read by `pairing::load`).

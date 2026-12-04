@@ -22,8 +22,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::menu::Scroll;
 use super::theme::{self, BLACK, BONE, C, CYAN, GREEN, INK_3, SIGNAL, SIZE, STEEL, STEEL_2, YELLOW};
-use crate::services::font::{Art, Paint};
-use crate::services::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_PULSE, NW_ICON_SIGNAL, NW_TITLE};
+use crate::logic::font::{Art, Paint};
+use crate::logic::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_PULSE, NW_ICON_SIGNAL, NW_TITLE};
 
 /// What the launcher opens.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

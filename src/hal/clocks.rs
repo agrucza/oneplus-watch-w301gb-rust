@@ -26,7 +26,7 @@ use embassy_stm32::time::Hertz;
 use embassy_stm32::Config;
 
 use crate::hal::reg::{RCC_APB1ENR1, RCC_BDCR, RCC_CFGR, RCC_CR, RCC_PLLCFGR};
-use crate::services::log::Log;
+use crate::log::Log;
 
 pub const CRYSTAL_HZ: u32 = 24_000_000;
 /// SDMMC1's clock, independent of the system clock.

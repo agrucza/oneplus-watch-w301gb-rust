@@ -15,7 +15,7 @@
 //! that stands for what it shows right now (`key`) and a routine that
 //! draws it (`draw`). Whoever shows the face compares the keys with those
 //! of the picture on the screen and repaints only the elements whose key
-//! changed (see `services::damage`). The second dot moves; for it the
+//! changed (see `logic::damage`). The second dot moves; for it the
 //! rectangle depends on the state, and both the old and the new place
 //! have to be repainted. Elements are drawn in the order of their
 //! numbers, so the glow of a digit lies under every digit.
@@ -30,8 +30,8 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle, Triangle};
 
-use crate::services::font::Paint;
-use crate::services::font_data::{
+use crate::logic::font::Paint;
+use crate::logic::font_data::{
     NW_HEART, NW_HERO, NW_HERO_GLOW, NW_HERO_GLOW_PAD, NW_LABEL, NW_MESSAGE, NW_MONO, NW_RIM_BOTTOM, NW_RIM_BOTTOM_AT, NW_RIM_TOP, NW_RIM_TOP_AT,
 };
 
@@ -375,7 +375,7 @@ fn dashes<D: Paint>(target: &mut D, clip: &Rectangle, from: i32, to: i32, color:
 }
 
 /// A pill: a thin outline with two corners cut, an icon and a value.
-fn pill<D: Paint>(target: &mut D, clip: &Rectangle, x: i32, icon: &crate::services::font::Art, value: &str, color: Rgb565) {
+fn pill<D: Paint>(target: &mut D, clip: &Rectangle, x: i32, icon: &crate::logic::font::Art, value: &str, color: Rgb565) {
     let (y, w, h, cut) = PILL;
     theme::frame(target, clip, &Rectangle::new(Point::new(x, y), Size::new(w as u32, h as u32)), cut, color);
     let inner = icon.width as i32 + 6 + NW_MONO.measure(value);

@@ -45,8 +45,8 @@ use embassy_time::{Duration, Instant, Timer};
 use crate::hal::reg::{RCC_AHB1ENR, RCC_APB2ENR, modify};
 use crate::hal::rtc;
 use crate::drivers::apollo::messages::{self as messages, Fields, Readings, Value};
-use crate::services::log::Log;
-use crate::boot::ticket::crc8;
+use crate::log::Log;
+use crate::logic::crc8::crc8;
 
 const BLOCK: usize = 256;
 /// Sub-message numbers go up to 142 in the stock descriptor.
@@ -159,7 +159,13 @@ pub struct Resources {
     pub _mosi: Peri<'static, peripherals::PA7>,
 }
 
+/// A lock the owner hands in: an exchange of a block is not begun while
+/// somebody else holds it, and nobody else gets it while one is under way.
+pub type Gate = &'static embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, ()>;
+
 pub struct Apollo {
+    /// Held for each exchange of a block (see `Gate`).
+    gate: Gate,
     request: Input<'static>,
     ready: Output<'static>,
     have_data: Output<'static>,
@@ -294,7 +300,7 @@ pub struct Apollo {
 
 impl Apollo {
     /// Set up the link and let the Apollo run (reset pulse, then released).
-    pub async fn start(r: Resources) -> Option<Self> {
+    pub async fn start(r: Resources, gate: Gate) -> Option<Self> {
         let rx = cortex_m::singleton!(: [u8; BLOCK] = [0; BLOCK])?;
         let tx = cortex_m::singleton!(: [u8; BLOCK] = [0; BLOCK])?;
         unsafe {
@@ -319,6 +325,7 @@ impl Apollo {
         Timer::after_millis(2).await;
         reset.set_high();
         Some(Self {
+            gate,
             request,
             ready,
             have_data,
@@ -423,8 +430,9 @@ impl Apollo {
 
     /// Receive one block the Apollo has announced. False on timeout.
     async fn receive_block(&mut self) -> bool {
-        // Not while the display is drawing; see `services::turn`.
-        let _turn = crate::services::turn::take().await;
+        // Not while the owner's other work holds the gate (drawing).
+        let gate = self.gate;
+        let _turn = gate.lock().await;
         self.idle();
         unsafe {
             write_volatile((DMAMUX1 + 4 * (RX_CHANNEL - 1)) as *mut u32, REQUEST_SPI1_RX);
@@ -444,7 +452,8 @@ impl Apollo {
 
     /// Send the block in `self.tx`. False on timeout.
     async fn send_block(&mut self) -> bool {
-        let _turn = crate::services::turn::take().await;
+        let gate = self.gate;
+        let _turn = gate.lock().await;
         self.idle();
         unsafe {
             write_volatile((DMAMUX1 + 4 * (TX_CHANNEL - 1)) as *mut u32, REQUEST_SPI1_TX);

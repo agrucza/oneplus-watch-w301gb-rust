@@ -19,8 +19,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BLACK, BONE, C, CYAN, SIGNAL, STEEL, STEEL_2};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_NUMBER};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_NUMBER};
 
 /// Half the width of the one wheel a plain number has: four digits.
 const NUMBER_HALF: i32 = 84;

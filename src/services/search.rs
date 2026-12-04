@@ -20,9 +20,9 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
-use crate::services::inquiry::{self, Found, List};
+use crate::logic::inquiry::{self, Found, List};
 use crate::services::pairing;
-use crate::services::log::Log;
+use crate::log::Log;
 
 /// How far a search is, for the page.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

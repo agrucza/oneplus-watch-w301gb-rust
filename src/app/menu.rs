@@ -12,8 +12,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::settings::{HeartMonitor, Settings, Tap};
 use super::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, SIZE, STEEL, STEEL_2};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_ICON_NEXT, NW_LABEL, NW_MONO};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_ICON_NEXT, NW_LABEL, NW_MONO};
 
 /// What a row is for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

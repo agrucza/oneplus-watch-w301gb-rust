@@ -26,8 +26,8 @@ use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::Timer;
 
 use crate::hal::dsi;
-use crate::services::canvas::Canvas;
-use crate::services::log::Log;
+use crate::drivers::canvas::Canvas;
+use crate::log::Log;
 
 bind_interrupts!(struct Irqs {
     DMA2D => dma2d::InterruptHandler<peripherals::DMA2D>;

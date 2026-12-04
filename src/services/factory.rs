@@ -2,7 +2,7 @@
 //!
 //! The stock app keeps it in `0:flash_device.txt`, 1024 bytes, loaded at
 //! `0x08032A10`. The file is valid if its first byte is 0xA5 and its last
-//! byte is the checksum (`boot::ticket::crc8`) of its first 255 bytes.
+//! byte is the checksum (`logic::crc8`) of its first 255 bytes.
 //! Inside are records, each a 0xA5 mark, the data as text padded with
 //! zeros, and a checksum over the record before it.
 //!
@@ -18,8 +18,9 @@
 
 use core::fmt::Write;
 
-use crate::boot::ticket::{self, crc8};
-use crate::services::log::Log;
+use crate::boot::ticket;
+use crate::logic::crc8::crc8;
+use crate::log::Log;
 use crate::services::storage;
 
 const VOLUME: usize = 0;

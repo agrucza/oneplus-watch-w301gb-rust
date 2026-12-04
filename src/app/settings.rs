@@ -19,8 +19,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIZE, STEEL, YELLOW};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_LABEL, NW_MONO};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
 /// The most the file's text takes.
 pub const FILE_SIZE: usize = 384;

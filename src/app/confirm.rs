@@ -7,8 +7,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_MONO, NW_TITLE};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_MONO, NW_TITLE};
 pub use crate::services::progress::NAME_MAX;
 
 /// What is asked.

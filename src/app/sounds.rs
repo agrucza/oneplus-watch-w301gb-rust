@@ -7,8 +7,8 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIZE, STEEL};
-use crate::services::font::Paint;
-use crate::services::font_data::{NW_ICON_PLAY, NW_LABEL, NW_MONO};
+use crate::logic::font::Paint;
+use crate::logic::font_data::{NW_ICON_PLAY, NW_LABEL, NW_MONO};
 
 /// The sounds: what the row says, and the file on the image volume.
 pub const SOUNDS: [(&str, &str); 6] = [

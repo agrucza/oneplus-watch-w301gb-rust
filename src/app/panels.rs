@@ -13,8 +13,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::pages::Page;
 use super::theme::{self, C, CHROME, GREEN, SIGNAL};
-use crate::services::font::{Art, Paint};
-use crate::services::font_data::{NW_ICON_DIAMOND, NW_ICON_GRID, NW_MONO};
+use crate::logic::font::{Art, Paint};
+use crate::logic::font_data::{NW_ICON_DIAMOND, NW_ICON_GRID, NW_MONO};
 
 /// How one of these pages looks.
 struct Look {

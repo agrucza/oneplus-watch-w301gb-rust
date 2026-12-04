@@ -76,9 +76,9 @@ use embassy_time::{with_timeout, Duration, Timer};
 use crate::boot::watchdog;
 use crate::drivers::light::Bus;
 use crate::drivers::psram;
-use crate::services::log::Log;
+use crate::log::Log;
 use crate::services::storage::{self, Partition};
-use crate::services::wav::{self, Wav};
+use crate::logic::wav::{self, Wav};
 
 bind_interrupts!(struct Irqs {
     DMA2_CHANNEL1 => dma::InterruptHandler<peripherals::DMA2_CH1>;
