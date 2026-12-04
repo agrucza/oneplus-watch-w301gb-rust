@@ -2,6 +2,10 @@
 
 #[path = "../../../src/logic/alert.rs"]
 pub mod alert;
+#[path = "../../../src/logic/apps.rs"]
+pub mod apps;
+#[path = "../../../src/logic/settings.rs"]
+pub mod settings;
 #[path = "../../../src/logic/brightness.rs"]
 pub mod brightness;
 #[path = "../../../src/logic/call.rs"]

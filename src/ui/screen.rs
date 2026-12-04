@@ -14,7 +14,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{activity, call, compass, devices, gps, launcher, menu, music, pair, power, search, settings, status};
+use super::{activity, call, compass, devices, gps, launcher, menu, music, pair, power, search, status};
+use crate::logic::settings;
 use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;

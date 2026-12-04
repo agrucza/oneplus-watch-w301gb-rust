@@ -16,8 +16,8 @@ pub mod power;
 pub mod status;
 #[path = "../../../src/ui/theme.rs"]
 pub mod theme;
-#[path = "../../../src/ui/settings.rs"]
-pub mod settings;
+#[path = "../../../src/ui/quick.rs"]
+pub mod quick;
 #[path = "../../../src/ui/alerts.rs"]
 pub mod alerts;
 #[path = "../../../src/ui/picker.rs"]

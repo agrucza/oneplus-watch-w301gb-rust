@@ -13,7 +13,7 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
 use super::screen::{Message, Player, PlayerWish, Screen, Told, Wish};
-use super::settings;
+use crate::logic::settings;
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO};

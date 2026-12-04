@@ -7,8 +7,8 @@ use embassy_time::Duration;
 
 use crate::log::Log;
 use crate::services::storage;
-use crate::ui::settings::Settings;
-use crate::ui::settings;
+use crate::logic::settings::Settings;
+use crate::logic::settings;
 
 /// The settings file, beside the log.
 const SETTINGS_DIR: &str = "LOG";

@@ -928,7 +928,8 @@ mod round {
 
 #[cfg(test)]
 mod settings {
-    use crate::ui::settings::{brightness_rect, display_off_rect, switch_rect, tap_at, within, HeartMonitor, Settings, Tap, FILE_SIZE, LEVELS, SWITCHES, TIMEOUTS};
+    use crate::logic::settings::{within, HeartMonitor, Settings, Tap, FILE_SIZE, LEVELS, TIMEOUTS};
+    use crate::ui::quick::{brightness_rect, display_off_rect, switch_rect, tap_at, SWITCHES};
     use crate::ui::theme::{C, SIZE};
 
     fn r_right(r: embedded_graphics::primitives::Rectangle) -> i32 {
@@ -950,11 +951,11 @@ mod settings {
                         move_time: (8 * 60 + 30, 18 * 60),
                         step_goal: 12_000,
                         heart_monitor: HeartMonitor::ALL[switches as usize % 3],
-                        heart_alert: crate::ui::settings::HEART_ALERTS[switches as usize % 7],
+                        heart_alert: crate::logic::settings::HEART_ALERTS[switches as usize % 7],
                         volume: switches % 4,
                         event_sounds: switches & 8 != 0,
                         body: {
-                            use crate::ui::settings::Body;
+                            use crate::logic::settings::Body;
                             [Body::NOT_SET, Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) }, Body { male: Some(false), born: None, weight_kg: None, height_cm: Some(100) }][(switches as usize / 3) % 3]
                         },
                         recent: {
@@ -1629,7 +1630,7 @@ mod apollo_messages {
 #[cfg(test)]
 mod body {
     use crate::ui::picker::{button_rect, Outcome, Picker};
-    use crate::ui::settings::{Body, Settings, Tap, FILE_SIZE};
+    use crate::logic::settings::{Body, Settings, Tap, FILE_SIZE};
     use crate::drivers::apollo::messages;
 
     #[test]
@@ -2079,7 +2080,7 @@ mod launcher {
 #[cfg(test)]
 mod menu {
     use crate::ui::menu::{longest, tap_at, window, Hit, Row, Scroll, ROW, ROWS};
-    use crate::ui::settings::Tap;
+    use crate::logic::settings::Tap;
     use crate::ui::theme::{C, SIZE};
 
     /// Drag the list by `dy` (up is negative) in ten steps of `step_ms`
@@ -3140,8 +3141,8 @@ mod told_screens {
     #[test]
     fn the_settings_list_moves_and_names_what_changed() {
         use crate::ui::menu::{moving_rect, window, Hit, List};
-        use crate::ui::settings::Tap;
-        let settings = crate::ui::settings::Settings::START;
+        use crate::logic::settings::Tap;
+        let settings = crate::logic::settings::Settings::START;
         let mut list = List::new(settings);
         let parts = |list: &mut List| {
             let mut parts = Vec::new();
@@ -3206,7 +3207,7 @@ mod music_screen {
     use crate::ui::confirm::{no_rect, yes_rect};
     use crate::ui::music::{button_rect, volume_rect, Music, Row, State};
     use crate::ui::screen::{Message, Player, PlayerWish, Screen, Told, Track, Wish};
-    use crate::ui::settings::VOLUMES;
+    use crate::logic::settings::VOLUMES;
 
     const NAMES: [&str; 5] = ["Stock.wav", "One.mp3", "Two.mp3", "Three.mp3", "Four.mp3"];
 

@@ -30,7 +30,7 @@ use crate::bus;
 
 use crate::logic::alert::Alert;
 use crate::ui::controls::Action;
-use crate::ui::settings::Settings;
+use crate::logic::settings::Settings;
 use crate::drivers::apollo::messages::{Readings, WristGesture};
 
 #[derive(Clone, Copy, PartialEq)]

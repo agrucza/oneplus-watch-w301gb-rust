@@ -10,7 +10,7 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::settings::{HeartMonitor, Settings, Tap};
+use crate::logic::settings::{HeartMonitor, Settings, Tap};
 use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, SIZE, STEEL, STEEL_2};
 use crate::logic::font::Paint;

@@ -21,64 +21,27 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::menu::Scroll;
+pub use crate::logic::apps::{App, Recent, APPS, SHELF};
 use super::screen::{Message, Screen, Wish};
 use super::theme::{self, BLACK, BONE, C, CYAN, GREEN, INK_3, SIGNAL, SIZE, STEEL, STEEL_2, YELLOW};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_PULSE, NW_ICON_SIGNAL, NW_TITLE};
 
-/// What the launcher opens.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum App {
-    /// The day's steps and what goes with them.
-    Activity,
-    Alerts,
-    Compass,
-    /// The satellite receiver.
-    Gps,
-    /// Music for the headphones.
-    Music,
-    Power,
-    /// The quick settings (the panel that is also pulled down over the
-    /// watch face).
-    Settings,
-    /// The watch's sounds, to play.
-    Sound,
-    Status,
-}
-
-/// The apps in the order of the list: by name.
-pub const APPS: [App; 9] = [App::Activity, App::Alerts, App::Compass, App::Gps, App::Music, App::Power, App::Settings, App::Sound, App::Status];
-
-/// How many apps the shelf holds.
-pub const SHELF: usize = 3;
-
-/// The apps opened last, the latest first.
-pub type Recent = [Option<App>; SHELF];
-
 impl App {
-    /// The app's name, in the list and in the settings file.
-    pub fn name(self) -> &'static str {
-        self.look().0
-    }
-
-    /// The app with this name.
-    pub fn named(name: &str) -> Option<App> {
-        APPS.into_iter().find(|app| app.name() == name)
-    }
-
     /// An app's name, icon and colour.
     fn look(self) -> (&'static str, &'static Art, Rgb565) {
-        match self {
-            App::Activity => ("ACTIVITY", &NW_ICON_PULSE, GREEN),
-            App::Alerts => ("ALERTS", &NW_ICON_BELL, YELLOW),
-            App::Compass => ("COMPASS", &NW_ICON_COMPASS, CYAN),
-            App::Gps => ("GPS", &NW_ICON_PIN, CYAN),
-            App::Music => ("MUSIC", &NW_ICON_NOTE, GREEN),
-            App::Power => ("POWER", &NW_ICON_POWER, SIGNAL),
-            App::Settings => ("SETTINGS", &NW_ICON_GEAR, SIGNAL),
-            App::Sound => ("SOUNDS", &NW_ICON_PLAY, GREEN),
-            App::Status => ("STATUS", &NW_ICON_SIGNAL, CYAN),
-        }
+        let (icon, color): (&'static Art, Rgb565) = match self {
+            App::Activity => (&NW_ICON_PULSE, GREEN),
+            App::Alerts => (&NW_ICON_BELL, YELLOW),
+            App::Compass => (&NW_ICON_COMPASS, CYAN),
+            App::Gps => (&NW_ICON_PIN, CYAN),
+            App::Music => (&NW_ICON_NOTE, GREEN),
+            App::Power => (&NW_ICON_POWER, SIGNAL),
+            App::Settings => (&NW_ICON_GEAR, SIGNAL),
+            App::Sound => (&NW_ICON_PLAY, GREEN),
+            App::Status => (&NW_ICON_SIGNAL, CYAN),
+        };
+        (self.name(), icon, color)
     }
 }
 

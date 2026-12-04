@@ -13,7 +13,7 @@ use crate::services::clock;
 use crate::services::runtime::{self, Estimate, Seen, Warning};
 use crate::system::notice;
 use crate::logic::alert::{Alert, Fault, Kind};
-use crate::ui::settings::Settings;
+use crate::logic::settings::Settings;
 use crate::logic::sounds;
 
 /// How long the notice of an empty battery stands before the watch

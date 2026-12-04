@@ -3,6 +3,7 @@
 //! builds and tests it as it is (`tools/host`).
 
 pub mod alert;
+pub mod apps;
 pub mod brightness;
 pub mod call;
 pub mod crc8;
@@ -15,6 +16,7 @@ pub mod heart;
 pub mod inquiry;
 pub mod pair_table;
 pub mod playlist;
+pub mod settings;
 pub mod sounds;
 pub mod stay;
 pub mod transfer;

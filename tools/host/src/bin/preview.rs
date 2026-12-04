@@ -66,10 +66,10 @@ fn main() {
     };
     let whole = face::whole();
     match args.get(2).map(String::as_str) {
-        Some("above") => w301_host::ui::settings::draw(&mut frame, &whole, &w301_host::ui::settings::Settings::START),
+        Some("above") => w301_host::ui::quick::draw(&mut frame, &whole, &w301_host::logic::settings::Settings::START),
         Some("above-set") => {
-            let set = w301_host::ui::settings::Settings { brightness: Some(2), display_off_s: 30, raise_to_wake: false, quiet: true, move_reminder: true, ..w301_host::ui::settings::Settings::START };
-            w301_host::ui::settings::draw(&mut frame, &whole, &set)
+            let set = w301_host::logic::settings::Settings { brightness: Some(2), display_off_s: 30, raise_to_wake: false, quiet: true, move_reminder: true, ..w301_host::logic::settings::Settings::START };
+            w301_host::ui::quick::draw(&mut frame, &whole, &set)
         }
         Some("waiting") => w301_host::ui::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Waiting, 0, 0, ([0; 36], 0)),
         Some("gps") | Some("gps-fix") => {
@@ -155,9 +155,9 @@ fn main() {
             w301_host::ui::compass::draw(&mut frame, &whole, Some(view))
         }
         Some("compass-waiting") => w301_host::ui::compass::draw(&mut frame, &whole, None),
-        Some("menu") => w301_host::ui::menu::draw(&mut frame, &whole, &w301_host::ui::settings::Settings::START, 0),
+        Some("menu") => w301_host::ui::menu::draw(&mut frame, &whole, &w301_host::logic::settings::Settings::START, 0),
         Some("menu-moved") => {
-            let set = w301_host::ui::settings::Settings { brightness: Some(2), quiet: true, ..w301_host::ui::settings::Settings::START };
+            let set = w301_host::logic::settings::Settings { brightness: Some(2), quiet: true, ..w301_host::logic::settings::Settings::START };
             w301_host::ui::menu::draw(&mut frame, &whole, &set, w301_host::ui::menu::longest())
         }
         Some(name @ ("launcher" | "launcher-shelf" | "launcher-moved" | "launcher-between" | "launcher-end")) => {
@@ -182,7 +182,7 @@ fn main() {
             w301_host::ui::picker::draw(&mut frame, &whole, &picker)
         }
         Some(name @ ("menu-body" | "menu-body-set")) => {
-            use w301_host::ui::settings::{Body, Settings};
+            use w301_host::logic::settings::{Body, Settings};
             let body = if name == "menu-body" { Body::NOT_SET } else { Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) } };
             w301_host::ui::menu::draw(&mut frame, &whole, &Settings { body, ..Settings::START }, 8 * 52 - 20)
         }

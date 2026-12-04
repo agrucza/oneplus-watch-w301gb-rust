@@ -20,8 +20,8 @@ use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
 use crate::ui::screen::{Body, CallWish, DeviceWish, Message, Player, PlayerWish, Screen, SearchWish, Told, Track, Wish};
-use crate::ui::settings::Settings;
-use crate::ui::{activity, alerts, call, compass, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, transfer};
+use crate::logic::settings::{self, Settings};
+use crate::ui::{activity, alerts, call, compass, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, quick, search, sounds, status, transfer};
 
 // The pages share out exactly the frames the panel has.
 const _: () = assert!(pages::FRAMES == panel::FRAMES);
@@ -236,7 +236,7 @@ pub(crate) struct Display {
     /// the display goes dark, whether raising the wrist lights it.
     settings: Settings,
     /// The quick settings: the panel pulled down over the watch face.
-    quick: settings::Quick,
+    quick: quick::Quick,
     auto: AutoBrightness,
     /// What the panel is set to now.
     level: u8,
@@ -332,7 +332,7 @@ impl Display {
             panel,
             visible: true,
             settings: shared::settings(),
-            quick: settings::Quick::new(shared::settings()),
+            quick: quick::Quick::new(shared::settings()),
             auto: AutoBrightness::new(START_BRIGHTNESS),
             level: START_BRIGHTNESS,
             level_logged: START_BRIGHTNESS,
