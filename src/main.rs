@@ -75,6 +75,23 @@ async fn main(spawner: Spawner) {
         DBGMCU_APB1FZR1.write_volatile(DBGMCU_APB1FZR1.read_volatile() | 1 << 12);
     }
 
+    // After a loss of power neither the 32 kHz crystal nor the clock
+    // runs, and the HAL's start-up waits for them without a limit. They
+    // are set up here first, as the stock app does it. How far this got
+    // is noted in the record the bootloader prints (`err=` in
+    // 3:log/ota.log: 129 begun, 130 the crystal runs, 131 it does not,
+    // 132 the clock counts, 133 it does not), since nothing else can be
+    // written this early.
+    if !hal::clocks::low_speed_clock_runs() {
+        let _ = ticket::report(ticket::STAGE_BOOTED, 1);
+        let crystal = hal::clocks::start_low_speed_clock();
+        let _ = ticket::report(ticket::STAGE_BOOTED, if crystal { 2 } else { 3 });
+        if crystal {
+            let clock = hal::rtc::start();
+            let _ = ticket::report(ticket::STAGE_BOOTED, if clock { 4 } else { 5 });
+        }
+    }
+
     let mut config = Config::default();
     config.rcc.ls = hal::clocks::adopt_low_speed_clocks();
     hal::clocks::configure(&mut config);

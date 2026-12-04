@@ -2478,6 +2478,48 @@ restarts cost 15 to 23 ms each; two more, between two readings, cost
 not found. Resets after a
 fault and a start by the Apollo cannot be timed and lose up to a second.
 
+**After a loss of power** (found 2026-12-04). Seen on the watch: the
+lower button held for 10 to 15 s cut the power (reset cause with
+"brown-out", the clock lost; what cuts it was not looked up), and the
+start after it ended in a panic in the HAL's start-up
+(`embassy-stm32/src/rtc/mod.rs:251`, no frequency for the clock). The
+note that a reset comes back to this image is kept in RAM for a start's
+first two seconds and was lost with the power, so the panic's reset led
+to the stock firmware. Read in the stock firmware: with the backup
+domain empty the bootloader only selects the crystal as the clock's
+source (`0x0800C932`; neither the crystal nor the clock is switched
+on), and the app switches the crystal on as an oscillator at the lowest
+drive, waits up to 5 s for it (`0x0804DF4A`, `0x0806B184`) and switches
+the clock on (`0x0804C33E`). `hal::clocks::adopt_low_speed_clocks`
+described what it found to the HAL, which was "no clock".
+
+First try, on the watch twice: the HAL asked for the stock app's
+set-up. No panic any more, but the start hung in the HAL's start-up
+and the watchdog reset it after 20 s, which again led to stock (the
+bootloader's lines in `3:log/ota.log`: our image installed, then
+`part=0,err=128`, so nothing after the first booking was reached, and
+`System_Startup ... reset=1,count=1` and `count=2`, its counter of
+watchdog resets). The HAL waits without a limit for the crystal and
+for the clock's part of a second to move; which of the two it was is
+not known. The bootloader's clock stood still while it installed our
+image and counted while it installed stock afterwards.
+
+Built now: before the HAL starts, a start that finds no running clock
+switches the crystal on and chooses it as the stock app does
+(`clocks::start_low_speed_clock`), then sets the clock up as the stock
+firmware's `HAL_RTC_Init` does, through its set-up mode
+(`rtc::start`; the HAL leaves that mode out when the prescalers
+already read right, as they do after a loss of power). Each step is
+noted in the bootloader's record, the only thing that can be written
+that early: `err=` 129 begun, 130 the crystal runs, 131 it does not,
+132 the clock counts, 133 it does not. The HAL then finds a running
+clock, as on every other start. The `clocks:` line of the log shows
+the backup domain's control register. Measured: after the power was
+cut with the lower button the watch came back in this firmware (reset
+cause "brown-out pin", BDCR 0x00008103, "clock: not set", the build
+found as reached and booked again at 2.2 s). The clock and the time
+zone are unset after such a start.
+
 Remaining:
 1. Daylight saving changes: nothing switches the zone by itself.
 2. Alarm and wake-up timer, when low power is done.

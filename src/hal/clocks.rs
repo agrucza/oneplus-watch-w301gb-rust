@@ -25,7 +25,7 @@ use embassy_stm32::rcc::{Hse, HseMode, MSIRange, Pll, PllMul, PllPreDiv, PllRDiv
 use embassy_stm32::time::Hertz;
 use embassy_stm32::Config;
 
-use crate::hal::reg::{RCC_APB1ENR1, RCC_BDCR, RCC_CFGR, RCC_CR, RCC_PLLCFGR};
+use crate::hal::reg::{modify, RCC_APB1ENR1, RCC_BDCR, RCC_CFGR, RCC_CR, RCC_PLLCFGR};
 use crate::log::Log;
 
 pub const CRYSTAL_HZ: u32 = 24_000_000;
@@ -78,8 +78,9 @@ pub fn configure(config: &mut Config) {
 
 /// Log the clock registers as they are now.
 pub fn log_state(log: &mut Log) {
-    let (cr, cfgr, pllcfgr, acr, cr5) = unsafe {
+    let (bdcr, cr, cfgr, pllcfgr, acr, cr5) = unsafe {
         (
+            read_volatile(RCC_BDCR),
             read_volatile(RCC_CR),
             read_volatile(RCC_CFGR),
             read_volatile(RCC_PLLCFGR),
@@ -90,14 +91,64 @@ pub fn log_state(log: &mut Log) {
     let source = ["MSI", "HSI16", "HSE", "PLL"][((cfgr >> 2) & 0b11) as usize];
     let _ = writeln!(
         log.stamp(),
-        "clocks: system clock from {}, flash latency {}, boost {}; RCC_CR={:#010x} CFGR={:#010x} PLLCFGR={:#010x}",
+        "clocks: system clock from {}, flash latency {}, boost {}; RCC_CR={:#010x} CFGR={:#010x} PLLCFGR={:#010x} BDCR={:#010x}",
         source,
         acr & 0b111,
         if cr5 & 1 << 8 == 0 { "on" } else { "off" },
         cr,
         cfgr,
-        pllcfgr
+        pllcfgr,
+        bdcr
     );
+}
+
+const RCC_APB1ENR1_PWREN: u32 = 1 << 28;
+const PWR_CR1: *mut u32 = 0x4000_7000 as *mut u32;
+const PWR_CR1_DBP: u32 = 1 << 8;
+const BDCR_LSEON: u32 = 1 << 0;
+const BDCR_LSERDY: u32 = 1 << 1;
+const BDCR_LSEDRV: u32 = 0b11 << 3;
+const BDCR_RTCSEL: u32 = 0b11 << 8;
+const BDCR_RTCSEL_LSE: u32 = 0b01 << 8;
+const BDCR_RTCEN: u32 = 1 << 15;
+
+/// Whether the clock in the backup domain runs from the crystal. It does
+/// on every start but the one after a loss of power.
+pub fn low_speed_clock_runs() -> bool {
+    let bdcr = unsafe { read_volatile(RCC_BDCR) };
+    bdcr & (BDCR_LSEON | BDCR_RTCEN) == (BDCR_LSEON | BDCR_RTCEN) && bdcr & BDCR_RTCSEL == BDCR_RTCSEL_LSE
+}
+
+/// Switch the 32 kHz crystal on and make it the clock's source, after a
+/// loss of power, in the stock app's order: the crystal's drive at its
+/// lowest and the crystal on (0x0804DF4A, 0x0806B184), wait until it is
+/// ready, then the source chosen and the clock switched on (0x0807421E,
+/// 0x0804C33E). False if the crystal was not ready in time: the stock
+/// app allows it 5 s, and so does the count here at the 120 MHz the
+/// bootloader hands over with (at a slower clock the watchdog ends the
+/// wait). To be called before the HAL starts.
+pub fn start_low_speed_clock() -> bool {
+    unsafe {
+        modify(RCC_APB1ENR1, 0, RCC_APB1ENR1_PWREN);
+        let _ = read_volatile(RCC_APB1ENR1); // let the clock enable take effect
+        modify(PWR_CR1, 0, PWR_CR1_DBP); // allow writes to the backup domain
+        if read_volatile(RCC_BDCR) & BDCR_LSEON == 0 {
+            modify(RCC_BDCR, BDCR_LSEDRV, 0);
+            modify(RCC_BDCR, 0, BDCR_LSEON);
+        }
+        let mut ready = false;
+        for _ in 0..150_000_000u32 {
+            if read_volatile(RCC_BDCR) & BDCR_LSERDY != 0 {
+                ready = true;
+                break;
+            }
+        }
+        if ready {
+            modify(RCC_BDCR, BDCR_RTCSEL, BDCR_RTCSEL_LSE);
+            modify(RCC_BDCR, 0, BDCR_RTCEN);
+        }
+        ready
+    }
 }
 
 /// Describe the RTC/LSE setup that is already running, instead of choosing one.
@@ -106,6 +157,15 @@ pub fn log_state(log: &mut Log) {
 /// RCC_BDCR differs from its configuration. The first round trip did exactly
 /// that: the watch came back with its clock at 2000-01-01. Reading BDCR and
 /// handing the HAL the same settings leaves the stock firmware's RTC alone.
+///
+/// After a loss of power there is nothing running to describe: the
+/// backup domain is empty, and the stock bootloader only selects the
+/// crystal as the clock's source without switching either on (its
+/// `SystemClock_Config`, 0x0800C932). `start_low_speed_clock` and
+/// `rtc::start` have then set both up before this is called. Should
+/// that have failed, the HAL is asked for the same set-up, since it
+/// cannot start without a clock for the RTC; it waits for the crystal
+/// without a limit, and the watchdog ends the start.
 pub fn adopt_low_speed_clocks() -> LsConfig {
     let bdcr = unsafe { read_volatile(RCC_BDCR) };
     let lse_on = bdcr & 1 != 0;
@@ -122,6 +182,13 @@ pub fn adopt_low_speed_clocks() -> LsConfig {
         2 if rtc_enabled => RtcClockSource::Lsi,
         _ => RtcClockSource::Disable,
     };
+    if rtc == RtcClockSource::Disable {
+        return LsConfig {
+            rtc: RtcClockSource::Lse,
+            lsi: true,
+            lse: Some(LseConfig { frequency: Hertz(32_768), mode: LseMode::Oscillator(LseDrive::Low) }),
+        };
+    }
     LsConfig {
         rtc,
         lsi: true, // the watchdog runs from LSI anyway

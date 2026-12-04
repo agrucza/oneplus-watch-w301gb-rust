@@ -80,6 +80,55 @@ pub fn enable() -> State {
     }
 }
 
+/// Set the clock up after a loss of power, as the stock firmware's
+/// `HAL_RTC_Init` does (bootloader 0x0800AB28): into the set-up mode,
+/// 24-hour format, the prescalers for a 32.768 kHz crystal (127 and
+/// 255), and out again, from which moment the clock counts. The time is
+/// not set. False if the clock did not enter its set-up mode or does not
+/// count afterwards. To be called once its source runs
+/// (`clocks::start_low_speed_clock`), before the HAL starts.
+pub fn start() -> bool {
+    unsafe {
+        modify(RCC_APB1ENR1, 0, APB1ENR1_RTCAPBEN);
+        let _ = read_volatile(RCC_APB1ENR1); // let the clock enable take effect
+        modify(PWR_CR1, 0, PWR_CR1_DBP); // allow writes to the backup domain
+        write_volatile(RTC_WPR, 0xCA); // remove the write protection
+        write_volatile(RTC_WPR, 0x53);
+        modify(RTC_ISR, 0, ISR_INIT);
+        let mut entered = false;
+        // Takes two clock periods (about 60 us); allow far more.
+        for _ in 0..2_000_000 {
+            if read_volatile(RTC_ISR) & ISR_INITF != 0 {
+                entered = true;
+                break;
+            }
+        }
+        if entered {
+            modify(RTC_CR, CR_FMT_12H, 0);
+            write_volatile(RTC_PRER, 0xFF);
+            write_volatile(RTC_PRER, 0x7F << 16 | 0xFF);
+        }
+        modify(RTC_ISR, ISR_INIT, 0);
+        write_volatile(RTC_WPR, 0xFF);
+        if !entered {
+            return false;
+        }
+        // It counts: the part of the second moves on. A step takes 4 ms.
+        // Reading the date afterwards lets go of the copies that reading
+        // the part of a second holds.
+        let before = read_volatile(RTC_SSR);
+        let mut counts = false;
+        for _ in 0..20_000_000 {
+            if read_volatile(RTC_SSR) != before {
+                counts = true;
+                break;
+            }
+        }
+        let _ = read_volatile(RTC_DR);
+        counts
+    }
+}
+
 fn bcd(value: u32) -> u8 {
     ((value >> 4) * 10 + (value & 0xF)) as u8
 }
