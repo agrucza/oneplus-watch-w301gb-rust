@@ -14,7 +14,11 @@ use crate::log::Log;
 use crate::services::update::server::{Activity, Server};
 use crate::services::{bluetooth, clock, storage};
 use crate::ui::controls::{Action, Bindings, Button, Hold, Press, Taps};
-use crate::system::files::{days_load, days_save, settings_save, DAYS_SAVE_EVERY};
+use crate::system::battery::Battery;
+use crate::system::days::Days;
+use crate::system::files::settings_save;
+use crate::system::heart::Heart;
+use crate::system::notice;
 use crate::system::sensors::Sensors;
 use crate::ui::{alerts, sounds};
 
@@ -55,16 +59,6 @@ const RING_EVERY: Duration = Duration::from_secs(2);
 /// off: time for the Apollo's acknowledgement (31 ms when measured) and
 /// for the log file.
 const POWER_OFF_MS: u64 = 500;
-/// How long the notice of an empty battery stands before the watch
-/// switches itself off.
-const EMPTY_OFF_AFTER: Duration = Duration::from_secs(5);
-
-/// A measurement by hand that is to end and could not be told so is
-/// tried again after this long; one that ended by itself is named on
-/// the status page for this long.
-const HEART_STOP_RETRY: Duration = Duration::from_secs(2);
-const HEART_STOPPED_SHOWN: Duration = Duration::from_secs(10);
-
 /// A Bluetooth chip that is down is switched off and on this long after
 /// the last try, and after a few tries in vain less often.
 const CHIP_RETRY: Duration = Duration::from_secs(30);
@@ -94,12 +88,7 @@ pub(crate) async fn main_loop(
 ) -> ! {
     let mut log = Log::get();
     let mut last_save = Instant::now();
-    let mut measuring_heart = false;
-    // Since when the measurement runs; when ending it by itself was last
-    // tried; and the one that ended by itself, for the status page.
-    let mut heart_since = Instant::now();
-    let mut heart_stop_tried: Option<Instant> = None;
-    let mut heart_stopped: Option<(crate::logic::heart::Stop, Instant)> = None;
+    let mut heart = Heart::new();
     // A sound for something that happened, to be played on the next pass.
     let mut event_sound: Option<usize> = None;
     // The recording, to be played back on the next pass.
@@ -114,24 +103,8 @@ pub(crate) async fn main_loop(
     let mut ringing = false;
     let mut ring_vibrated: Option<Instant> = None;
     let mut voice_level: Option<u8> = None;
-    // Whether the charger was on at the last look, and whether the low
-    // battery has been told since it got low.
-    let mut was_charging: Option<bool> = None;
-    let mut battery_warned: Option<crate::services::runtime::Warning> = None;
-    // How fast the battery falls, for the time it will last.
-    let mut run_time = crate::services::runtime::Estimate::new();
-    // The totals of the past days: read once, kept up from the Apollo's
-    // summaries, written when they changed.
-    let mut days = crate::services::storage::files().map(|partition| days_load(partition, &mut log));
-    let mut days_changed = false;
-    let mut days_saved_at = Instant::now();
-    let mut days_noted: Option<crate::drivers::apollo::messages::Day> = None;
-    let mut days_fetching = false;
-    // The charge faults the wearer has been told of, as the Apollo's
-    // bits, and when the watch switches itself off for an empty battery.
-    let mut faults_told = 0u8;
-    let mut empty_off_at: Option<Instant> = None;
-    let mut empty_told = false;
+    let mut battery = Battery::new();
+    let mut days = Days::load(&mut log);
     let bindings = Bindings::new();
     let (mut hold, mut taps) = (Hold::new(), Taps::new());
     // When the STM32 switches itself off, after the Apollo was asked to.
@@ -262,20 +235,8 @@ pub(crate) async fn main_loop(
             match action {
                 Action::Nothing => {}
                 Action::ToggleHeartRate => {
-                    // Three pulses for start, two for stop.
-if let Some(apollo) = apollo.as_mut() {
-                        // The Apollo counts these: every "on" it took
-                        // needs its "off". So the state here only
-                        // follows a message that went out.
-                        if apollo.measure_heart_rate(!measuring_heart, &mut log).await {
-                            measuring_heart = !measuring_heart;
-                            heart_since = Instant::now();
-                            heart_stop_tried = None;
-                            heart_stopped = None;
-                            apollo.vibrate(200, 100, if measuring_heart { 3 } else { 2 }, &mut log).await;
-                        } else {
-                            let _ = writeln!(log.stamp(), "heart: the Apollo did not take the message; the measurement stays {}", if measuring_heart { "on" } else { "off" });
-                        }
+                    if let Some(apollo) = apollo.as_mut() {
+                        heart.toggle(apollo, &mut log).await;
                     }
                 }
                 Action::Restart => {
@@ -289,36 +250,7 @@ if let Some(apollo) = apollo.as_mut() {
                 _ => {}
             }
         }
-        // The Apollo started again by itself: the measurement it ran is
-        // gone with everything else it knew (the settings are sent
-        // again by its driver).
-        if apollo.as_mut().is_some_and(|apollo| apollo.take_restarted()) && measuring_heart {
-            measuring_heart = false;
-            let _ = writeln!(log.stamp(), "heart: the measurement is over, the Apollo having started again");
-        }
-        // A measurement by hand ends by itself when the Apollo's report
-        // says the watch is not worn, and after two minutes at the
-        // latest (the user's decisions; the Apollo ends none). Told as
-        // a stop by the button is, with two pulses; the status page
-        // says why for a while.
-        if measuring_heart {
-            if let Some(apollo) = apollo.as_mut() {
-                let due = crate::logic::heart::stop_due(heart_since.elapsed().as_secs() as u32, apollo.readings.heart_status);
-                if let (Some(stop), true) = (due, heart_stop_tried.is_none_or(|at| at.elapsed() >= HEART_STOP_RETRY)) {
-                    heart_stop_tried = Some(Instant::now());
-                    let sent = apollo.measure_heart_rate(false, &mut log).await;
-                    let _ = writeln!(log.stamp(), "heart: the measurement is ended after {} s ({:?}): {}", heart_since.elapsed().as_secs(), stop, if sent { "sent" } else { "NOT sent, tried again shortly" });
-                    if sent {
-                        measuring_heart = false;
-                        heart_stopped = Some((stop, Instant::now()));
-                        apollo.vibrate(200, 100, 2, &mut log).await;
-                    }
-                }
-            }
-        }
-        if heart_stopped.is_some_and(|(_, at)| at.elapsed() >= HEART_STOPPED_SHOWN) {
-            heart_stopped = None;
-        }
+        heart.tend(apollo.as_mut(), &mut log).await;
         if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::services::storage::files()) {
             settings_save(partition, &settings, &mut log);
         }
@@ -511,10 +443,7 @@ if let Some(apollo) = apollo.as_mut() {
             let _ = log.flush();
         }
         let sounding = sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
-        let empty_off = empty_off_at.is_some_and(|at| Instant::now() >= at);
-        if empty_off {
-            empty_off_at = None;
-        }
+        let empty_off = battery.take_empty_off();
         if shared::take_power_off() || empty_off {
             let sent = match apollo.as_mut() {
                 Some(apollo) => {
@@ -559,8 +488,8 @@ if let Some(apollo) = apollo.as_mut() {
                 readings: apollo.as_ref().map(|a| a.readings),
                 lux: sensors.last_lux,
                 bluetooth_connected: server.connected,
-                measuring_heart,
-                heart_stopped: heart_stopped.map(|(stop, _)| stop),
+                measuring_heart: heart.measuring(),
+                heart_stopped: heart.stopped(),
                 stays: server.staying(),
             });
             if let Some(lux) = lux {
@@ -570,47 +499,9 @@ if let Some(apollo) = apollo.as_mut() {
                 if let Some(gesture) = apollo.take_gesture() {
                     shared::send(shared::Event::Wrist(gesture));
                 }
-                // The totals of the days: the Apollo's summary goes to
-                // today's, and shortly before midnight the Apollo is
-                // told the display is on, dark as it may be, so that it
-                // sends the day's last count.
-                let now = clock::now();
-                let fetch = now.is_some_and(|t| crate::logic::days::fetch_due(t.hour as u16 * 60 + t.minute as u16, t.second));
-                if fetch != days_fetching {
-                    days_fetching = fetch;
-                    let _ = writeln!(log.stamp(), "days: {}", if fetch { "asking the Apollo for the day's last count" } else { "no longer asking" });
-                }
-                if let (Some(history), Some(t)) = (days.as_mut(), now) {
-                    use crate::logic::days::{Date, Total};
-                    let today = Date { year: t.year, month: t.month, day: t.day, weekday: t.weekday };
-                    let minute = t.hour as u16 * 60 + t.minute as u16;
-                    // Only a summary that has just come: an old one may
-                    // be the day before's.
-                    let summary = apollo.readings.day;
-                    if summary != days_noted {
-                        days_noted = summary;
-                        if let Some(day) = summary {
-                            let total = Total { date: today, steps: day.steps, distance_m: day.distance_m, energy: day.calories, floors: day.floors, exercise_minutes: day.exercise_minutes };
-                            days_changed |= history.note(total, minute);
-                        }
-                    }
-                    let mut past = [None; 7];
-                    for (slot, day) in past.iter_mut().zip(history.before(today)) {
-                        *slot = day.map(|day| (day.date.weekday, day.steps));
-                    }
-                    shared::set_past_days(past);
-                    // Written while it changes, at most every half hour,
-                    // and at once in the day's last minute.
-                    if days_changed && (days_saved_at.elapsed() >= DAYS_SAVE_EVERY || minute == 24 * 60 - 1) {
-                        if let Some(partition) = crate::services::storage::files() {
-                            days_save(partition, history, &mut log);
-                        }
-                        days_changed = false;
-                        days_saved_at = Instant::now();
-                    }
-                }
+                days.tend(apollo.readings.day, clock::now(), &mut log);
                 // The Apollo is told whenever this changes.
-                apollo.set_screen(shared::visible() || days_fetching);
+                apollo.set_screen(shared::visible() || days.fetching());
                 let settings = shared::settings();
                 apollo.set_raise_to_wake(settings.raise_to_wake);
                 apollo.set_quiet(settings.quiet.then_some(settings.quiet_time));
@@ -624,117 +515,24 @@ if let Some(apollo) = apollo.as_mut() {
                 apollo.set_body(body.is_set().then_some((body.male == Some(true), age, body.weight_kg.unwrap_or(0), body.height_cm.unwrap_or(0))));
                 apollo.set_compass(shared::compass());
                 apollo.set_gps(shared::gps());
+                // The Apollo only says so: telling the wearer is ours
+                // (`notice::tell`). The reminder to move, the day's goal
+                // in steps reached, and a heart rate that stays high at
+                // rest (`messages::heart_monitor`).
                 if apollo.take_move_reminder() {
-                    // The Apollo only says so: the vibration is ours, and
-                    // so is leaving the wearer alone in the quiet hours
-                    // (the alert is listed all the same).
-                    let now = clock::now();
-                    let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-                    if !quiet {
-                        apollo.vibrate(200, 150, 2, &mut log).await;
-                    }
-                    let alert = alerts::Alert { kind: alerts::Kind::Move, at: now.map(|t| (t.hour, t.minute)) };
-                    shared::send(shared::Event::Alert(alert, !quiet));
+                    notice::tell(apollo, alerts::Kind::Move, &settings, &mut log).await;
                     event_sound = Some(sounds::MESSAGE);
                 }
-                // The day's goal in steps is reached, says the Apollo:
-                // told as the reminder to move is.
                 if apollo.take_goal_reached() {
-                    let now = clock::now();
-                    let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-                    if !quiet {
-                        apollo.vibrate(200, 150, 2, &mut log).await;
-                    }
-                    let alert = alerts::Alert { kind: alerts::Kind::GoalReached, at: now.map(|t| (t.hour, t.minute)) };
-                    shared::send(shared::Event::Alert(alert, !quiet));
+                    notice::tell(apollo, alerts::Kind::GoalReached, &settings, &mut log).await;
                     event_sound = Some(sounds::MESSAGE);
                 }
-                // The heart rate stays high at rest, says the Apollo
-                // (`messages::heart_monitor`): told in the same way.
                 if apollo.take_heart_warning().is_some() {
-                    let now = clock::now();
-                    let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-                    if !quiet {
-                        apollo.vibrate(200, 150, 2, &mut log).await;
-                    }
-                    let alert = alerts::Alert { kind: alerts::Kind::HighHeart, at: now.map(|t| (t.hour, t.minute)) };
-                    shared::send(shared::Event::Alert(alert, !quiet));
+                    notice::tell(apollo, alerts::Kind::HighHeart, &settings, &mut log).await;
                     event_sound = Some(sounds::MESSAGE);
                 }
-                // The charger put on, and the battery getting low: once
-                // each time, with a sound; the low battery also as an
-                // alert, with the same regard for the quiet hours.
-                if let Some((percent, mv, charging)) = apollo.readings.battery {
-                    if was_charging == Some(false) && charging {
-                        event_sound = Some(sounds::CHARGING);
-                    }
-                    if was_charging.is_some_and(|was| was != charging) {
-                        let _ = writeln!(log.stamp(), "charger: {}", if charging { "put on" } else { "taken off" });
-                        // Either is worth a look at the battery.
-                        shared::send(shared::Event::Wake(if charging { "the charger put on" } else { "the charger taken off" }));
-                    }
-                    was_charging = Some(charging);
-                    // How long it will last, by its fall so far.
-                    let seconds = Instant::now().as_secs() as u32;
-                    let seen = run_time.update(seconds, percent, charging);
-                    let left = run_time.minutes_left(seconds);
-                    crate::services::runtime::publish(left);
-                    if seen != crate::services::runtime::Seen::Same {
-                        let line = log.stamp();
-                        let _ = match (seen, run_time.fall(), left) {
-                            (crate::services::runtime::Seen::Afresh, _, _) => writeln!(line, "battery: {} %{}; the run time is worked out afresh", percent, if charging { ", charger on" } else { ", risen" }),
-                            (_, Some((fallen, took)), Some(left)) => writeln!(line, "battery: {} %; {} % fell in {} min, so about {} h {} min are left", percent, fallen, took / 60, left / 60, left % 60),
-                            _ => writeln!(line, "battery: {} %, the first step down seen; a run time comes with the next", percent),
-                        };
-                    }
-                    // What the Apollo finds wrong with charging: each
-                    // cause is told once, and again if it comes back.
-                    let fault = apollo.readings.charge_fault;
-                    if fault != faults_told {
-                        let _ = writeln!(log.stamp(), "charge fault: the Apollo's value is {:#04x}, it was {:#04x}", fault, faults_told);
-                        let now = clock::now();
-                        let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-                        let mut any = false;
-                        for cause in alerts::Fault::of(fault & !faults_told) {
-                            any = true;
-                            let alert = alerts::Alert { kind: alerts::Kind::ChargeFault(cause), at: now.map(|t| (t.hour, t.minute)) };
-                            shared::send(shared::Event::Alert(alert, !quiet));
-                        }
-                        if any && !quiet {
-                            apollo.vibrate(200, 150, 2, &mut log).await;
-                        }
-                        faults_told = fault;
-                    }
-                    // Empty, as the stock app takes it (0x0805CC3A): 0 %
-                    // with a voltage and no charger. The wearer is told,
-                    // and the watch switches itself off a moment later;
-                    // the charger put on in that moment calls it off.
-                    if percent == 0 && mv > 0.0 && !charging {
-                        if !empty_told {
-                            empty_told = true;
-                            let _ = writeln!(log.stamp(), "battery: empty (0 %, {:.0} mV, no charger); switching off in {} s", mv, EMPTY_OFF_AFTER.as_secs());
-                            apollo.vibrate(400, 0, 1, &mut log).await;
-                            let alert = alerts::Alert { kind: alerts::Kind::Empty, at: clock::now().map(|t| (t.hour, t.minute)) };
-                            shared::send(shared::Event::Alert(alert, true));
-                            empty_off_at = Some(Instant::now() + EMPTY_OFF_AFTER);
-                        }
-                    } else if empty_told {
-                        empty_told = false;
-                        empty_off_at = None;
-                        let _ = writeln!(log.stamp(), "battery: no longer empty ({} %{}); not switching off", percent, if charging { ", charger on" } else { "" });
-                    }
-                    if let Some(warning) = crate::services::runtime::warning(percent, charging, &mut battery_warned) {
-                        let critical = warning == crate::services::runtime::Warning::Critical;
-                        let _ = writeln!(log.stamp(), "battery: {} %, the {} warning is given", percent, if critical { "critical" } else { "low" });
-                        let now = clock::now();
-                        let quiet = now.is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
-                        if !quiet {
-                            apollo.vibrate(200, 150, 2, &mut log).await;
-                        }
-                        let alert = alerts::Alert { kind: if critical { alerts::Kind::CriticalBattery } else { alerts::Kind::LowBattery }, at: now.map(|t| (t.hour, t.minute)) };
-                        shared::send(shared::Event::Alert(alert, !quiet));
-                        event_sound = Some(sounds::LOW_BATTERY);
-                    }
+                if let Some(sound) = battery.tend(apollo, &settings, &mut log).await {
+                    event_sound = Some(sound);
                 }
             }
         }
@@ -749,7 +547,7 @@ if let Some(apollo) = apollo.as_mut() {
             && buttons.settled()
             && !taps.waiting()
             && power_off_at.is_none()
-            && empty_off_at.is_none()
+            && !battery.empty_pending()
             && !sounding
             && !ringing
             // A sound that waits to be started is started by the next pass.
