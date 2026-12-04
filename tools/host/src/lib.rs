@@ -3076,6 +3076,47 @@ mod told_screens {
     }
 
     #[test]
+    fn the_status_page_names_the_rows_that_changed() {
+        use crate::ui::status::{line_rect, Board, Status, LINES};
+        let status = Status {
+            time: None,
+            uptime_s: 100,
+            battery: Some((62, 3900.0, false)),
+            minutes_left: None,
+            charge_fault: false,
+            temperatures: None,
+            barometer: None,
+            heart_bpm: None,
+            heart_last: None,
+            lux: Some(40),
+            bluetooth_connected: false,
+            worn: Some(true),
+            measuring_heart: false,
+            heart_status: None,
+            heart_stopped: None,
+            brightness_step: None,
+            brightness: 110,
+        };
+        let parts = |board: &mut Board, status: &Status| {
+            board.on(Message::Told(Told::Status(status)));
+            let mut parts = Vec::new();
+            board.changed(&mut |part| parts.push(part));
+            parts
+        };
+        let mut board = Board::new();
+        // Nothing to hand over before it was told anything.
+        assert!(!changed(&mut board));
+        // At first every row is new.
+        assert_eq!(parts(&mut board, &status).len(), LINES);
+        assert!(parts(&mut board, &status).is_empty());
+        // Another battery reading: its row and no other.
+        let lower = Status { battery: Some((61, 3890.0, false)), ..status };
+        let rows = parts(&mut board, &lower);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert!((0..LINES).any(|row| line_rect(row) == rows[0]));
+    }
+
+    #[test]
     fn the_satellite_receiver() {
         let mut position = Position::new();
         // The seconds counting up are a change each time.

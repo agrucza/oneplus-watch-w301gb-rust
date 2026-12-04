@@ -70,7 +70,7 @@
   "src/services/pairing.rs": 656,
   "src/services/storage.rs": 862,
   "src/services/update/server.rs": 1234,
-  "src/ui/display.rs": 1861,
+  "src/ui/display.rs": 1848,
   "src/ui/settings.rs": 568
  }
 }

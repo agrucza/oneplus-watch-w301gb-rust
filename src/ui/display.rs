@@ -181,8 +181,8 @@ struct Tracking {
     /// The watch face (`ui::face`): here for its tables, which say what
     /// each of its elements showed and where.
     face: face::Face,
-    /// The lines of the status page as they were last composed.
-    lines: Option<[status::Line; status::LINES]>,
+    /// The status page (`ui::status`): here for its lines.
+    status: status::Board,
     /// For every page (`Page::index`): what has changed on its picture
     /// since each of its frames was drawn. At first that is everything.
     damage: [Damage; Page::COUNT],
@@ -207,7 +207,7 @@ impl Tracking {
     const fn new() -> Self {
         Self {
             face: face::Face::new(),
-            lines: None,
+            status: status::Board::new(),
             damage: [const { Damage::new() }; Page::COUNT],
             front: [0; Page::COUNT],
         }
@@ -1223,9 +1223,9 @@ impl Display {
         if panels::draws(self.page) {
             return repaint(&mut self.panel, self.t, &panels::Still(self.page), self.page, back).map(|pixels| (started, pixels));
         }
-        // The status page. What the lines say now; those that differ from
-        // what is on the screen have changed.
-        let lines = status::compose(&status::Status {
+        // The status page: told what there is to show, then repainted
+        // where its lines changed.
+        let status = status::Status {
             time: clock::now().map(|t| face::Time {
                 year: t.year,
                 month: t.month,
@@ -1253,30 +1253,17 @@ impl Display {
             heart_stopped: shared::state().heart_stopped,
             brightness_step: self.settings.brightness.map(|n| (n as usize + 1, BRIGHTNESS.len())),
             brightness: self.level,
-        });
-        for row in 0..status::LINES {
-            if self.t.lines.map_or(true, |old| old[row] != lines[row]) {
-                self.t.damage[page].add(status::line_rect(row));
-            }
-        }
-        self.t.lines = Some(lines);
-
+        };
+        let (board, damage) = (&mut self.t.status, &mut self.t.damage[page]);
+        tell(board, Told::Status(&status), damage);
         let changes = self.t.damage[page].take(back);
         if changes.is_empty() {
             return None;
         }
-        // Repaint each changed rectangle: background, then whatever
-        // reaches into it, in the order it lies on the screen. Drawing is
-        // cut off at the rectangle's edge.
         let mut canvas = self.panel.canvas(frame);
         for area in changes.rects(status::whole()) {
             canvas.clip_to(&area);
-            status::background(&mut canvas, &area);
-            for (row, line) in lines.iter().enumerate() {
-                if face::overlap(&status::line_rect(row), &area) {
-                    status::draw_line(&mut canvas, &area, row, line);
-                }
-            }
+            self.t.status.draw(&mut canvas, &area);
         }
         self.t.front[page] = back;
         Some((started, changes.area(status::whole())))

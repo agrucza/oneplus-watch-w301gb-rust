@@ -13,7 +13,7 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{activity, call, compass, devices, gps, music, pair, power, search, settings};
+use super::{activity, call, compass, devices, gps, music, pair, power, search, settings, status};
 use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
@@ -67,6 +67,8 @@ pub enum Told<'a> {
     Alert(Alert),
     /// The settings as they are.
     Settings(settings::Settings),
+    /// Everything the status page shows.
+    Status(&'a status::Status),
 }
 
 /// What the watch knows of itself and its wearer right now.

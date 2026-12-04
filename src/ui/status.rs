@@ -16,7 +16,8 @@ use core::fmt::{self, Write};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::primitives::Rectangle;
 
-use super::face::Time;
+use super::face::{overlap, Time};
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, C, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
@@ -62,6 +63,55 @@ pub struct Status {
     pub brightness_step: Option<(usize, usize)>,
     /// What the panel is set to, 0 to 255.
     pub brightness: u8,
+}
+
+/// The screen itself (`ui::screen`).
+pub struct Board {
+    /// The rows' values as they are now; `None` before it was first
+    /// told anything.
+    now: Option<[Line; LINES]>,
+    /// The rows' values when the changed parts were last handed over.
+    handed: Option<[Line; LINES]>,
+}
+
+impl Board {
+    pub const fn new() -> Self {
+        Self { now: None, handed: None }
+    }
+}
+
+impl Screen for Board {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        if let Message::Told(Told::Status(status)) = message {
+            self.now = Some(compose(status));
+        }
+        None
+    }
+
+    /// The rectangles of the rows whose value differs from when this
+    /// was last asked.
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        let Some(now) = self.now else {
+            return;
+        };
+        for row in 0..LINES {
+            if self.handed.map_or(true, |before| before[row] != now[row]) {
+                into(line_rect(row));
+            }
+        }
+        self.handed = Some(now);
+    }
+
+    /// The background, then whatever reaches into `clip`, in the order
+    /// it lies on the screen, cut off at its edge.
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        background(target, clip);
+        for (row, line) in self.now.iter().flatten().enumerate() {
+            if overlap(&line_rect(row), clip) {
+                draw_line(target, clip, row, line);
+            }
+        }
+    }
 }
 
 /// The value of a row, in capitals, padded with spaces to the row's width.
