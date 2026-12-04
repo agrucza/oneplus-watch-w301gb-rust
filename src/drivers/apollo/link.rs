@@ -39,7 +39,7 @@ use core::fmt::Write;
 use core::ptr::{read_volatile, write_volatile};
 
 use embassy_stm32::gpio::{Input, Level, Output, OutputOpenDrain, Pull, Speed};
-use embassy_stm32::{peripherals, Peri};
+use embassy_stm32::{interrupt, peripherals, Peri};
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::hal::reg::{RCC_AHB1ENR, RCC_APB2ENR, modify};
@@ -145,6 +145,58 @@ const CCR: usize = 0x0;
 const CNDTR: usize = 0x4;
 const CPAR: usize = 0x8;
 const CMAR: usize = 0xC;
+/// A channel's "all bytes moved" interrupt (CCR), and its flag in the
+/// DMA's status and clear registers.
+const CCR_TCIE: u32 = 1 << 1;
+const DMA_ISR: *const u32 = DMA1 as *const u32;
+const fn moved(channel: usize) -> u32 {
+    1 << (4 * (channel - 1) + 1)
+}
+/// The two lines that say an exchange is on, as their "low" bits in
+/// their ports' set/reset registers: `ready` is PA15, `have_data` PF10.
+const GPIOA_BSRR: *mut u32 = (GPIOA + 0x18) as *mut u32;
+const GPIOF_BSRR: *mut u32 = (0x4800_1400 + 0x18) as *mut u32;
+const READY_LOW: u32 = 1 << (15 + 16);
+const HAVE_DATA_LOW: u32 = 1 << (10 + 16);
+
+// An exchange ends with its line dropping, and that must follow the
+// last byte at once: a line left up for milliseconds the Apollo takes
+// for the next block (seen on the watch as button reports arriving
+// twice). A task cannot promise that, since the other task may be at
+// work for a long stretch; so the line is dropped here, in the
+// interrupt that says the block has moved. The task tidies up
+// afterwards in its own time.
+
+/// The block from the Apollo is in: `ready` goes low.
+#[interrupt]
+unsafe fn DMA1_CHANNEL3() {
+    unsafe {
+        if read_volatile(DMA_ISR) & moved(RX_CHANNEL) != 0 {
+            write_volatile(DMA_IFCR, moved(RX_CHANNEL));
+            write_volatile(GPIOA_BSRR, READY_LOW);
+        }
+    }
+}
+
+/// The block to the Apollo has left memory: once the last bytes have
+/// left the SPI too (its FIFO empty, the bus idle), `have_data` goes
+/// low. The Apollo is clocking them out at that moment, so the wait is
+/// short; it is bounded all the same, and the task waits for the same
+/// thing afterwards.
+#[interrupt]
+unsafe fn DMA1_CHANNEL6() {
+    unsafe {
+        if read_volatile(DMA_ISR) & moved(TX_CHANNEL) != 0 {
+            write_volatile(DMA_IFCR, moved(TX_CHANNEL));
+            for _ in 0..20_000 {
+                if read_volatile(SPI_SR) & (0b11 << 11 | 1 << 7) == 0 {
+                    write_volatile(GPIOF_BSRR, HAVE_DATA_LOW);
+                    break;
+                }
+            }
+        }
+    }
+}
 
 /// Pins of the Apollo link.
 pub struct Resources {
@@ -316,6 +368,11 @@ impl Apollo {
             write_volatile(SPI_CR1, CR1_SLAVE);
             write_volatile(SPI_CR2, CR2_8BIT);
         }
+        // The interrupts that end an exchange (see `DMA1_CHANNEL3`).
+        unsafe {
+            cortex_m::peripheral::NVIC::unmask(interrupt::DMA1_CHANNEL3);
+            cortex_m::peripheral::NVIC::unmask(interrupt::DMA1_CHANNEL6);
+        }
         let request = Input::new(r.request, Pull::None);
         let ready = Output::new(r.ready, Level::Low, Speed::VeryHigh);
         let have_data = Output::new(r.have_data, Level::Low, Speed::VeryHigh);
@@ -439,12 +496,14 @@ impl Apollo {
             write_volatile(dma(RX_CHANNEL, CPAR), SPI_DR as u32);
             write_volatile(dma(RX_CHANNEL, CMAR), self.rx.as_mut_ptr() as u32);
             write_volatile(dma(RX_CHANNEL, CNDTR), BLOCK as u32);
-            write_volatile(dma(RX_CHANNEL, CCR), 1 << 7 | 1); // memory increment, enable
+            write_volatile(dma(RX_CHANNEL, CCR), 1 << 7 | CCR_TCIE | 1); // memory increment, interrupt when done, enable
             write_volatile(SPI_CR2, CR2_8BIT | CR2_RXDMAEN);
             write_volatile(SPI_CR1, CR1_SLAVE | CR1_SPE);
         }
         self.ready.set_high();
         let done = Self::wait_done(RX_CHANNEL, Duration::from_secs(1)).await;
+        // Low already if the block came (`DMA1_CHANNEL3`); after a
+        // time-out this is what ends the exchange.
         self.ready.set_low();
         self.idle();
         done
@@ -460,7 +519,7 @@ impl Apollo {
             write_volatile(dma(TX_CHANNEL, CPAR), SPI_DR as u32);
             write_volatile(dma(TX_CHANNEL, CMAR), self.tx.as_ptr() as u32);
             write_volatile(dma(TX_CHANNEL, CNDTR), BLOCK as u32);
-            write_volatile(dma(TX_CHANNEL, CCR), 1 << 7 | 1 << 4 | 1); // increment, memory -> SPI, enable
+            write_volatile(dma(TX_CHANNEL, CCR), 1 << 7 | 1 << 4 | CCR_TCIE | 1); // increment, memory -> SPI, interrupt when done, enable
             write_volatile(SPI_CR2, CR2_8BIT | CR2_TXDMAEN);
             write_volatile(SPI_CR1, CR1_SLAVE | CR1_SPE);
         }

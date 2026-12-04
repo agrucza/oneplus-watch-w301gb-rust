@@ -53,7 +53,7 @@
   "src/ui/gps.rs -> drivers": 1
  },
  "length": {
-  "src/drivers/apollo/link.rs": 1420,
+  "src/drivers/apollo/link.rs": 1479,
   "src/drivers/apollo/messages.rs": 1214,
   "src/drivers/audio.rs": 1029,
   "src/drivers/cypress.rs": 530,
