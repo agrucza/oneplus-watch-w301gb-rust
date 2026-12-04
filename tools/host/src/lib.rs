@@ -3047,6 +3047,35 @@ mod told_screens {
     }
 
     #[test]
+    fn power_is_chosen_first_and_done_by_a_second_tap() {
+        use crate::ui::power::{row_rect, Choice, Power};
+        let mut power = Power::new();
+        let (restart, off) = (row_rect(0).center(), row_rect(1).center());
+        // The first tap chooses, and asks for nothing.
+        assert_eq!(power.on(Message::Tap { x: off.x, y: off.y }), None);
+        assert!(changed(&mut power));
+        // A tap on another row chooses that one instead.
+        assert_eq!(power.on(Message::Tap { x: restart.x, y: restart.y }), None);
+        // The second tap on the same row does it.
+        assert_eq!(power.on(Message::Tap { x: restart.x, y: restart.y }), Some(Wish::Power(Choice::Restart)));
+        // A tap anywhere else takes the choice back.
+        power.on(Message::Tap { x: off.x, y: off.y });
+        power.on(Message::Tap { x: 227, y: 20 });
+        assert_eq!(power.on(Message::Tap { x: off.x, y: off.y }), None);
+        // A row chosen does not outlast the screen.
+        changed(&mut power);
+        assert_eq!(power.on(Message::Hidden), None);
+        assert!(changed(&mut power));
+        assert_eq!(power.on(Message::Tap { x: off.x, y: off.y }), None);
+        // Where a restart leads is shown, and that changing is a change.
+        changed(&mut power);
+        power.on(Message::Told(Told::Stays(true)));
+        assert!(changed(&mut power));
+        power.on(Message::Told(Told::Stays(true)));
+        assert!(!changed(&mut power));
+    }
+
+    #[test]
     fn the_satellite_receiver() {
         let mut position = Position::new();
         // The seconds counting up are a change each time.

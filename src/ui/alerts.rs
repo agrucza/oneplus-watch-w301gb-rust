@@ -8,97 +8,55 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, CHROME, GREEN, SIGNAL, SIZE, YELLOW};
 use crate::logic::font::Paint;
+pub use crate::logic::alert::{Alert, Fault, Kind};
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
-
-/// What an alert is about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kind {
-    /// The Apollo's sedentary reminder: sitting for long.
-    Move,
-    /// The day's goal in steps is reached, says the Apollo.
-    GoalReached,
-    /// The heart rate stays high at rest, says the Apollo.
-    HighHeart,
-    /// The battery has got low.
-    LowBattery,
-    /// It has got lower still: the second warning.
-    CriticalBattery,
-    /// The battery is empty and the watch switches itself off.
-    Empty,
-    /// The Apollo finds something wrong with charging.
-    ChargeFault(Fault),
-}
-
-/// What the Apollo can find wrong with charging: the bits of its
-/// charge-fault value, as its firmware sets them (its routine at
-/// 0x77820). The stock app acts on `Charger` and `Voltage` only.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Fault {
-    /// The side on the skin at 42 C or more, twice in a row.
-    SkinWarm,
-    /// The battery at 50 to 55 C on the charger.
-    BatteryWarm,
-    /// The battery at 0 C or less on the charger.
-    BatteryCold,
-    /// The battery at 55 C or more on the charger.
-    BatteryHot,
-    /// The side on the skin at 60 C or more.
-    SkinHot,
-    /// The charger chip reports a fault of its input.
-    Charger,
-    /// The battery at 4.5 V or more on the charger.
-    Voltage,
-}
-
-impl Fault {
-    /// Each fault with its bit.
-    pub const ALL: [(u8, Fault); 7] = [
-        (0x01, Fault::SkinWarm),
-        (0x02, Fault::BatteryWarm),
-        (0x04, Fault::BatteryCold),
-        (0x08, Fault::BatteryHot),
-        (0x10, Fault::SkinHot),
-        (0x20, Fault::Charger),
-        (0x40, Fault::Voltage),
-    ];
-
-    /// The faults whose bits are set in `mask`.
-    pub fn of(mask: u8) -> impl Iterator<Item = Fault> {
-        Self::ALL.into_iter().filter(move |(bit, _)| mask & bit != 0).map(|(_, fault)| fault)
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Alert {
-    pub kind: Kind,
-    /// When it came, as hour and minute; `None` without a clock.
-    pub at: Option<(u8, u8)>,
-}
 
 /// How many alerts the page has room for.
 pub const SHOWN: usize = 3;
 
-/// The latest alerts, newest first.
+/// The screen (`ui::screen`): the latest alerts, newest first.
 #[derive(Clone, Copy)]
 pub struct Alerts {
     list: [Option<Alert>; SHOWN],
+    changed: bool,
 }
 
 impl Alerts {
     pub const fn new() -> Self {
-        Self { list: [None; SHOWN] }
+        Self { list: [None; SHOWN], changed: false }
     }
 
     /// Put `alert` at the top; the oldest drops out.
     pub fn add(&mut self, alert: Alert) {
         self.list.rotate_right(1);
         self.list[0] = Some(alert);
+        self.changed = true;
     }
 
     pub fn count(&self) -> usize {
         self.list.iter().flatten().count()
+    }
+}
+
+impl Screen for Alerts {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        if let Message::Told(Told::Alert(alert)) = message {
+            self.add(alert);
+        }
+        None
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self);
     }
 }
 

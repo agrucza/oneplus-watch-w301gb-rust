@@ -235,6 +235,8 @@ pub(crate) struct Display {
     /// What the user has set (`settings`): the brightness, the time until
     /// the display goes dark, whether raising the wrist lights it.
     settings: Settings,
+    /// The quick settings: the panel pulled down over the watch face.
+    quick: settings::Quick,
     auto: AutoBrightness,
     /// What the panel is set to now.
     level: u8,
@@ -294,11 +296,10 @@ pub(crate) struct Display {
     /// The frame the panel was sent last, whole; `None` before the first
     /// picture.
     on_screen: Option<usize>,
-    /// The power page: the row tapped once, the row tapped twice (to be
-    /// done by `display_task`), and whether a restart comes back here.
-    power_chosen: Option<power::Choice>,
+    power: power::Power,
+    /// What the power screen asked for, to be done by `display_task` on
+    /// its next pass.
     power_do: Option<power::Choice>,
-    stays: bool,
     /// A change of page under the finger or running out by itself.
     pull: Option<Pull>,
     /// The bulky part of what the screen keeps track of (see `Tracking`).
@@ -331,6 +332,7 @@ impl Display {
             panel,
             visible: true,
             settings: shared::settings(),
+            quick: settings::Quick::new(shared::settings()),
             auto: AutoBrightness::new(START_BRIGHTNESS),
             level: START_BRIGHTNESS,
             level_logged: START_BRIGHTNESS,
@@ -361,9 +363,8 @@ impl Display {
             scroll: menu::Scroll::new(menu::window(), menu::longest(), 0),
             page: Page::Face,
             on_screen: None,
-            power_chosen: None,
+            power: power::Power::new(),
             power_do: None,
-            stays: false,
             pull: None,
             t: Tracking::take(),
             face_told_next: Instant::now(),
@@ -425,8 +426,7 @@ impl Display {
     /// `show` that page is brought up, lighting the display if it is dark.
     async fn alert(&mut self, alert: alerts::Alert, show: bool, log: &mut Log) {
         let _ = writeln!(log.stamp(), "alert: {:?}{}", alert.kind, if show { "" } else { ", not shown: quiet hours" });
-        self.alerts.add(alert);
-        self.t.damage[Page::Below.index()].add(face::whole());
+        tell(&mut self.alerts, Told::Alert(alert), &mut self.t.damage[Page::Below.index()]);
         self.changed = true;
         if show {
             self.active_at = Instant::now();
@@ -606,6 +606,11 @@ impl Display {
                 let _ = writeln!(log.stamp(), "devices: removing the device in slot {} was asked for by a tap", slot);
                 crate::services::pairing::request_remove(slot);
             }
+            // Done by the display task on its next pass.
+            Wish::Power(choice) => self.power_do = Some(choice),
+            Wish::Setting(settings::Tap::PickQuietTime) => self.pick(PickFor::QuietFrom, log),
+            Wish::Setting(settings::Tap::PickMoveTime) => self.pick(PickFor::MoveFrom, log),
+            Wish::Setting(tap) => self.set(tap, log),
             Wish::Answer(accept) => crate::services::progress::decide(accept),
             Wish::CancelTransfer => {
                 let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
@@ -715,6 +720,7 @@ impl Display {
                                 // settings file.
                                 self.settings.recent = self.launcher.recent();
                                 shared::change_settings(self.settings);
+                                self.quick.on(Message::Told(Told::Settings(self.settings)));
                                 self.t.damage[Page::Launcher.index()].add(face::whole());
                             }
                             let page = match app {
@@ -744,11 +750,8 @@ impl Display {
                     self.go_to(page, log);
                 }
                 if self.page == Page::Above && self.pull.is_none() {
-                    match settings::tap_at(x, y) {
-                        Some(settings::Tap::PickQuietTime) => self.pick(PickFor::QuietFrom, log),
-                        Some(settings::Tap::PickMoveTime) => self.pick(PickFor::MoveFrom, log),
-                        Some(tap) => self.set(tap, log),
-                        None => {}
+                    if let Some(wish) = self.quick.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Transfer {
                     if let Some(wish) = self.transfer_screen.on(Message::Tap { x, y }) {
@@ -828,16 +831,11 @@ impl Display {
                     }
                 }
                 if self.page == Page::Power {
-                    // The first tap on a row chooses it, the second
-                    // does it; a tap anywhere else takes the choice back.
-                    let hit = power::choice_at(x, y);
-                    if hit.is_some() && hit == self.power_chosen {
-                        self.power_do = hit;
-                    } else {
-                        self.power_chosen = hit;
+                    let (wish, changed) = say(&mut self.power, Message::Tap { x, y }, &mut self.t.damage[Page::Power.index()]);
+                    self.changed |= changed;
+                    if let Some(wish) = wish {
+                        self.grant(wish, log);
                     }
-                    self.t.damage[Page::Power.index()].add(face::whole());
-                    self.changed = true;
                 }
             }
             Gesture::LongPress { x, y } => {
@@ -931,7 +929,7 @@ impl Display {
         let _ = writeln!(log.stamp(), "settings: {:?}", tap);
         self.settings = new;
         shared::change_settings(new);
-        self.t.damage[Page::Above.index()].add(face::whole());
+        tell(&mut self.quick, Told::Settings(new), &mut self.t.damage[Page::Above.index()]);
         self.t.damage[Page::Settings.index()].add(menu::window());
         self.changed = true;
     }
@@ -944,9 +942,7 @@ impl Display {
             let _ = writeln!(log.stamp(), "launcher: {} pictures of the list, each drawn in {} to {} us", pictures, least, most);
         }
         // A row chosen on the power page does not outlast the page.
-        if self.power_chosen.take().is_some() {
-            self.t.damage[Page::Power.index()].add(face::whole());
-        }
+        say(&mut self.power, Message::Hidden, &mut self.t.damage[Page::Power.index()]);
         // Back at the watch face or the launcher, the next page is not
         // one opened from the launcher until the launcher says so.
         if matches!(page, Page::Face | Page::Launcher) {
@@ -1139,18 +1135,7 @@ impl Display {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Above {
-            // Changes on a tap only, like the power page.
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                settings::draw(&mut canvas, &area, &self.settings);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.quick, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Activity {
             return repaint(&mut self.panel, self.t, &self.activity, self.page, back).map(|pixels| (started, pixels));
@@ -1228,46 +1213,15 @@ impl Display {
             return Some((started, changes.area(face::whole())));
         }
         if self.page == Page::Below {
-            // Changes when an alert comes.
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                alerts::draw(&mut canvas, &area, &self.alerts);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.alerts, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Power {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                power::draw(&mut canvas, &area, self.power_chosen, self.stays);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.power, self.page, back).map(|pixels| (started, pixels));
         }
+        // These pages always look the same: one is drawn where a
+        // frame does not have it yet, and never again.
         if panels::draws(self.page) {
-            // These pages always look the same: one is drawn where a
-            // frame does not have it yet, and never again.
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                panels::draw(&mut canvas, &area, self.page);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &panels::Still(self.page), self.page, back).map(|pixels| (started, pixels));
         }
         // The status page. What the lines say now; those that differ from
         // what is on the screen have changed.
@@ -1498,13 +1452,20 @@ impl Display {
 /// into `damage`, the list of what is to be repainted of it. True if
 /// anything changed.
 fn tell<S: Screen>(screen: &mut S, told: Told, damage: &mut Damage) -> bool {
-    screen.on(Message::Told(told));
+    say(screen, Message::Told(told), damage).1
+}
+
+/// Give a screen a message, and take what that changed on its picture
+/// into `damage`. Returns what the screen asks for, and whether anything
+/// changed.
+fn say<S: Screen>(screen: &mut S, message: Message, damage: &mut Damage) -> (Option<Wish>, bool) {
+    let wish = screen.on(message);
     let mut any = false;
     screen.changed(&mut |part| {
         damage.add(part);
         any = true;
     });
-    any
+    (wish, any)
 }
 
 /// Repaint what has changed of `screen`, whose page is `page`, in that
@@ -1588,19 +1549,15 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         if tell(&mut screen.sounds, Told::Playing(shared::playing()), &mut screen.t.damage[Page::Sounds.index()]) {
             screen.changed |= screen.page == Page::Sounds;
         }
-        if screen.stays != state.stays {
-            // The power page says where a restart leads.
-            screen.stays = state.stays;
-            screen.t.damage[Page::Power.index()].add(face::whole());
-        }
+        // The power page says where a restart leads.
+        tell(&mut screen.power, Told::Stays(state.stays), &mut screen.t.damage[Page::Power.index()]);
         match screen.power_do.take() {
             Some(power::Choice::PowerOff) => {
                 // The Apollo switches the watch off, and the main task
                 // talks to the Apollo. Dark first: the picture would
                 // otherwise stand until the power goes.
                 let _ = writeln!(log.stamp(), "power: power off chosen on the watch");
-                screen.power_chosen = None;
-                screen.t.damage[Page::Power.index()].add(face::whole());
+                say(&mut screen.power, Message::Hidden, &mut screen.t.damage[Page::Power.index()]);
                 screen.visible = false;
                 screen.panel_visible(false, &mut log).await;
                 shared::request_power_off();

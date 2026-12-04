@@ -1,5 +1,7 @@
 //! The firmware's layer of pure logic, used as it is.
 
+#[path = "../../../src/logic/alert.rs"]
+pub mod alert;
 #[path = "../../../src/logic/brightness.rs"]
 pub mod brightness;
 #[path = "../../../src/logic/call.rs"]

@@ -6,6 +6,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIGNAL, SIZE, YELLOW};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_NEXT, NW_ICON_POWER, NW_ICON_SYNC, NW_MONO, NW_TITLE};
@@ -18,6 +19,61 @@ pub enum Choice {
 }
 
 pub const CHOICES: [Choice; 3] = [Choice::Restart, Choice::PowerOff, Choice::Stock];
+
+/// The screen itself (`ui::screen`).
+pub struct Power {
+    /// The row tapped once.
+    chosen: Option<Choice>,
+    /// A restart comes back to this firmware.
+    stays: bool,
+    changed: bool,
+}
+
+impl Power {
+    pub const fn new() -> Self {
+        Self { chosen: None, stays: false, changed: false }
+    }
+}
+
+impl Screen for Power {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Stays(stays)) => {
+                self.changed |= stays != self.stays;
+                self.stays = stays;
+                None
+            }
+            // The first tap on a row chooses it, the second does it; a
+            // tap anywhere else takes the choice back.
+            Message::Tap { x, y } => {
+                let hit = choice_at(x, y);
+                self.changed = true;
+                if hit.is_some() && hit == self.chosen {
+                    hit.map(Wish::Power)
+                } else {
+                    self.chosen = hit;
+                    None
+                }
+            }
+            // A row chosen does not outlast the screen.
+            Message::Hidden => {
+                self.changed |= self.chosen.take().is_some();
+                None
+            }
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self.chosen, self.stays);
+    }
+}
 
 const TOP: i32 = 112;
 const ROW: i32 = 76;

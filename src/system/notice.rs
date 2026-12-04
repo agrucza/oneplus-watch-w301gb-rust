@@ -5,7 +5,7 @@ use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
 use crate::log::Log;
 use crate::services::clock;
-use crate::ui::alerts::{Alert, Kind};
+use crate::logic::alert::{Alert, Kind};
 use crate::ui::settings::Settings;
 
 /// The time to stamp an alert with (hour and minute; `None` without a

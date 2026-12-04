@@ -12,7 +12,7 @@ use crate::log::Log;
 use crate::services::clock;
 use crate::services::runtime::{self, Estimate, Seen, Warning};
 use crate::system::notice;
-use crate::ui::alerts::{Alert, Fault, Kind};
+use crate::logic::alert::{Alert, Fault, Kind};
 use crate::ui::settings::Settings;
 use crate::logic::sounds;
 

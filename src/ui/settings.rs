@@ -18,6 +18,7 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIZE, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
@@ -436,6 +437,43 @@ pub fn display_off_rect(n: usize) -> Rectangle {
 /// Row `n` of those with a switch (`SWITCHES`).
 pub fn switch_rect(n: usize) -> Rectangle {
     Rectangle::new(Point::new(LEFT, SWITCHES_Y + n as i32 * ROW), Size::new(WIDTH as u32, ROW as u32))
+}
+
+/// The quick settings as a screen (`ui::screen`): the panel pulled down
+/// over the watch face.
+pub struct Quick {
+    settings: Settings,
+    changed: bool,
+}
+
+impl Quick {
+    pub const fn new(settings: Settings) -> Self {
+        Self { settings, changed: false }
+    }
+}
+
+impl Screen for Quick {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Settings(settings)) => {
+                self.changed |= settings != self.settings;
+                self.settings = settings;
+                None
+            }
+            Message::Tap { x, y } => tap_at(x, y).map(Wish::Setting),
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.settings);
+    }
 }
 
 /// What a tap at (x, y) changes, if it lands on anything.

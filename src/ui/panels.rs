@@ -12,6 +12,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::pages::Page;
+use super::screen::{Message, Screen, Wish};
 use super::theme::{self, C, CHROME, GREEN, SIGNAL};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_DIAMOND, NW_ICON_GRID, NW_MONO};
@@ -32,6 +33,22 @@ fn look(page: Page) -> Option<Look> {
         // (`super::alerts`).
         Page::Face | Page::Launcher | Page::Status | Page::Above | Page::Below | Page::Power | Page::Picker | Page::Settings | Page::Compass | Page::Sounds | Page::Transfer | Page::Gps | Page::Pair | Page::Devices | Page::Search | Page::Music | Page::Call | Page::Activity => return None,
     })
+}
+
+/// One of the pages drawn here, as a screen (`ui::screen`): it always
+/// looks the same.
+pub struct Still(pub Page);
+
+impl Screen for Still {
+    fn on(&mut self, _: Message) -> Option<Wish> {
+        None
+    }
+
+    fn changed(&mut self, _: &mut dyn FnMut(Rectangle)) {}
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self.0);
+    }
 }
 
 /// True for the pages drawn here.

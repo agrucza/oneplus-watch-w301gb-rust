@@ -13,7 +13,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{activity, call, compass, devices, gps, music, pair, search};
+use super::{activity, call, compass, devices, gps, music, pair, power, search, settings};
+use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
 
@@ -60,6 +61,12 @@ pub enum Told<'a> {
     Compass { report: Option<compass::Heading>, now_ms: u64 },
     /// The day's counts so far, the goal, and the last seven days.
     Activity(activity::View),
+    /// Whether a restart comes back to this firmware.
+    Stays(bool),
+    /// Something new for the wearer.
+    Alert(Alert),
+    /// The settings as they are.
+    Settings(settings::Settings),
 }
 
 /// What the watch knows of itself and its wearer right now.
@@ -112,6 +119,10 @@ pub enum Wish {
     CancelTransfer,
     Search(SearchWish),
     Devices(DeviceWish),
+    /// Restart, switch off, or return to the stock firmware.
+    Power(power::Choice),
+    /// Change a setting, or open what sets it.
+    Setting(settings::Tap),
 }
 
 /// A device is named by its place in the table of paired devices.

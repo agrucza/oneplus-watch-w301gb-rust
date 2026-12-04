@@ -28,7 +28,7 @@ use embassy_sync::blocking_mutex::Mutex;
 
 use crate::bus;
 
-use crate::ui::alerts::Alert;
+use crate::logic::alert::Alert;
 use crate::ui::controls::Action;
 use crate::ui::settings::Settings;
 use crate::drivers::apollo::messages::{Readings, WristGesture};

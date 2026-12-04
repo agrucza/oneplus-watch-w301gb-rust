@@ -2,6 +2,7 @@
 //! variable that changes. Every layer may use what is here, and the PC
 //! builds and tests it as it is (`tools/host`).
 
+pub mod alert;
 pub mod brightness;
 pub mod call;
 pub mod crc8;
