@@ -13,12 +13,14 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{call, gps, music, pair, search};
+use super::{call, devices, gps, music, pair, search};
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
 
 /// Everything a screen can be told.
 pub enum Message<'a> {
+    /// The screen is opened afresh.
+    Shown,
     /// The screen is not the one shown (any more).
     Hidden,
     /// A tap, and a finger resting, at a place.
@@ -51,6 +53,8 @@ pub enum Told<'a> {
     Transfer(Option<Progress>),
     /// The search for headphones.
     Search(&'a search::Now<'a>),
+    /// The paired devices.
+    Devices(&'a devices::Paired<'a>),
 }
 
 /// What the watch knows of itself and its wearer right now.
@@ -102,6 +106,18 @@ pub enum Wish {
     /// End the transfer that is under way.
     CancelTransfer,
     Search(SearchWish),
+    Devices(DeviceWish),
+}
+
+/// A device is named by its place in the table of paired devices.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DeviceWish {
+    /// Connect to it as an audio device.
+    Connect(usize),
+    /// End the audio connection there is.
+    Disconnect,
+    /// Take it out of the table.
+    Remove(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

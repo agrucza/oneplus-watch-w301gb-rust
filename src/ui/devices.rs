@@ -8,6 +8,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
+use super::screen::{DeviceWish, Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
@@ -72,6 +73,132 @@ pub enum Tap {
     /// Connect to the device shown as an audio device, or end that.
     Connect,
     Disconnect,
+}
+
+/// The paired devices as the system has them
+/// (`ui::screen::Told::Devices`).
+pub struct Paired<'a> {
+    /// How many there are.
+    pub count: u8,
+    /// The table could not be written when it last changed.
+    pub unsaved: bool,
+    /// Device `n` of them, from 0.
+    pub device: &'a dyn Fn(usize) -> Option<Device>,
+}
+
+/// One paired device.
+#[derive(Clone, Copy)]
+pub struct Device {
+    /// Its place in the table, which is what a wish names it by.
+    pub slot: usize,
+    pub kind: u8,
+    pub address: [u8; 6],
+    pub serial: bool,
+    pub name: [u8; 32],
+    pub name_len: u8,
+    pub audio: Audio,
+}
+
+/// The screen itself (`ui::screen`).
+pub struct Devices {
+    view: View,
+    /// Which device is shown, and its place in the table.
+    index: usize,
+    slot: Option<usize>,
+    /// The question whether to remove it is up.
+    asking: bool,
+    changed: bool,
+}
+
+impl Devices {
+    pub const fn new() -> Self {
+        Self { view: View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: Audio::None }, index: 0, slot: None, asking: false, changed: false }
+    }
+
+    /// Which device is shown and whether its question is up, for the
+    /// tests on the PC; and a way to put the screen there.
+    #[cfg(test)]
+    pub fn shown(&self) -> (usize, bool) {
+        (self.index, self.asking)
+    }
+
+    #[cfg(test)]
+    pub fn show(&mut self, index: usize, asking: bool) {
+        (self.index, self.asking) = (index, asking);
+    }
+
+    fn told(&mut self, paired: &Paired) {
+        if paired.count > 0 {
+            self.index %= paired.count as usize;
+        }
+        let shown = (paired.device)(self.index);
+        self.slot = shown.map(|device| device.slot);
+        let nobody = Device { slot: 0, kind: 0, address: [0; 6], serial: false, name: [0; 32], name_len: 0, audio: Audio::None };
+        let device = shown.unwrap_or(nobody);
+        let view = View {
+            count: paired.count,
+            index: self.index as u8,
+            kind: device.kind,
+            address: device.address,
+            serial: device.serial,
+            asking: self.asking && paired.count > 1,
+            unsaved: paired.unsaved,
+            name: device.name,
+            name_len: device.name_len,
+            audio: device.audio,
+        };
+        self.changed |= view != self.view;
+        self.view = view;
+    }
+}
+
+impl Screen for Devices {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            // Opened: from its first device, with no question up.
+            Message::Shown => {
+                self.index = 0;
+                self.asking = false;
+                None
+            }
+            // The question does not wait for the wearer to come back.
+            Message::Hidden => {
+                self.asking = false;
+                None
+            }
+            Message::Told(Told::Devices(paired)) => {
+                self.told(paired);
+                None
+            }
+            Message::Tap { x, y } => match tap_at(x, y, &self.view)? {
+                Tap::Next => {
+                    self.index += 1;
+                    None
+                }
+                Tap::Ask => {
+                    self.asking = true;
+                    None
+                }
+                Tap::Connect => self.slot.map(|slot| Wish::Devices(DeviceWish::Connect(slot))),
+                Tap::Disconnect => Some(Wish::Devices(DeviceWish::Disconnect)),
+                Tap::Answer(remove) => {
+                    self.asking = false;
+                    self.slot.filter(|_| remove).map(|slot| Wish::Devices(DeviceWish::Remove(slot)))
+                }
+            },
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.view);
+    }
 }
 
 /// What a tap at (x, y) does. The last device cannot be removed:

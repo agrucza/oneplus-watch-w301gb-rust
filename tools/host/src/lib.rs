@@ -2960,6 +2960,61 @@ mod told_screens {
     }
 
     #[test]
+    fn the_paired_devices() {
+        use crate::ui::confirm::yes_rect;
+        use crate::ui::devices::{Audio, Device, Devices, Paired};
+        use crate::ui::screen::DeviceWish;
+        // Three devices, in the table's places 0, 2 and 5.
+        let device = |n: usize| [0usize, 2, 5].get(n).map(|&slot| Device { slot, kind: 1, address: [slot as u8; 6], serial: false, name: *b"HEADPHONES                      ", name_len: 10, audio: Audio::Off });
+        let mut devices = Devices::new();
+        let told = |devices: &mut Devices, count: u8| {
+            let paired = Paired { count, unsaved: false, device: &device };
+            assert_eq!(devices.on(Message::Told(Told::Devices(&paired))), None);
+        };
+        told(&mut devices, 3);
+        assert!(changed(&mut devices));
+        // Whatever is tapped: the wishes name the device by its place
+        // in the table, not by its number on the screen. Found by
+        // trying every point, since the buttons' places are the
+        // drawing's business.
+        let wishes = |devices: &mut Devices| {
+            let mut found = Vec::new();
+            for y in (0..454).step_by(6) {
+                for x in (0..454).step_by(6) {
+                    // A tap that only changes the screen is taken back.
+                    let before = devices.shown();
+                    if let Some(wish) = devices.on(Message::Tap { x, y }) {
+                        if !found.contains(&wish) {
+                            found.push(wish);
+                        }
+                    }
+                    devices.show(before.0, before.1);
+                }
+            }
+            found
+        };
+        // The first device: it can be connected to, in place 0.
+        assert_eq!(wishes(&mut devices), vec![Wish::Devices(DeviceWish::Connect(0))]);
+        // The second, in place 2.
+        devices.show(1, false);
+        told(&mut devices, 3);
+        assert_eq!(wishes(&mut devices), vec![Wish::Devices(DeviceWish::Connect(2))]);
+        // With its question up, "yes" removes it from place 2.
+        devices.show(1, true);
+        told(&mut devices, 3);
+        let yes = yes_rect().center();
+        assert_eq!(devices.on(Message::Tap { x: yes.x, y: yes.y }), Some(Wish::Devices(DeviceWish::Remove(2))));
+        // Opened afresh it shows the first again, without a question.
+        devices.show(2, true);
+        devices.on(Message::Shown);
+        assert_eq!(devices.shown(), (0, false));
+        // One past the last wraps round to the first.
+        devices.show(3, false);
+        told(&mut devices, 3);
+        assert_eq!(devices.shown().0, 0);
+    }
+
+    #[test]
     fn the_satellite_receiver() {
         let mut position = Position::new();
         // The seconds counting up are a change each time.
