@@ -1,7 +1,6 @@
 //! Start-up: bring the hardware up in a safe order, hand each chip to
-//! the part that runs it, and start the tasks. Also here, until they get
-//! a home of their own: the timing trials of the storage chip and the
-//! turning over of the log file.
+//! the part that runs it, and start the tasks. Also here, until it gets
+//! a home of its own: the turning over of the log file.
 
 use core::fmt::Write;
 

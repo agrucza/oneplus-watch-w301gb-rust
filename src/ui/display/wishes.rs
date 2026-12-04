@@ -81,8 +81,12 @@ impl Display {
                     // The shelf changed: it is kept in the settings file.
                     self.settings.recent = self.launcher.recent();
                     shared::change_settings(self.settings);
+                    // Neither of the two shows the shelf: they take the
+                    // settings, and their pictures stay as they are.
                     self.quick.on(Message::Told(Told::Settings(self.settings)));
+                    self.quick.changed(&mut |_| {});
                     self.list.on(Message::Told(Told::Settings(self.settings)));
+                    self.list.changed(&mut |_| {});
                 }
                 let page = match app {
                     launcher::App::Settings => Page::Settings,

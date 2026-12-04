@@ -9,6 +9,9 @@ impl Display {
     /// of what is to be repainted.
     pub(super) fn tell_face(&mut self, readings: Option<&Readings>, measuring_heart: bool) {
         let mut stage = cycles();
+        // Whether the watch is worn is followed while the face is up, so
+        // that the status page's hold counts from the report itself.
+        self.wear.update(readings.and_then(|r| r.wear).map(|w| w.on_wrist), self.visible_since);
         let time = clock::now().map(|t| face::Time { year: t.year, month: t.month, day: t.day, weekday: t.weekday, hour: t.hour, minute: t.minute, second: t.second });
         // While a measurement by hand runs, what it says right now;
         // otherwise, with the Apollo's monitoring on, the latest value
@@ -206,7 +209,11 @@ impl Display {
             return Some((started, pixels));
         }
         if self.page == Page::Picker {
-            let (picker, _) = self.picker.as_ref()?;
+            let Some((picker, _)) = self.picker.as_ref() else {
+                // Nothing to set: the page's changes are taken all the
+                // same, so that it does not ask to be drawn for ever.
+                return repaint(&mut self.panel, self.t, &panels::Still(self.page), self.page, back).map(|pixels| (started, pixels));
+            };
             return repaint(&mut self.panel, self.t, picker, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Below {

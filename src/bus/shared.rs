@@ -118,9 +118,6 @@ pub fn take_lost() -> u32 {
 
 /// The display task's ear: what it is woken by while it waits.
 pub struct Inbox {
-    state: Option<bus::Watcher<State, 1>>,
-    playing: Option<bus::Watcher<Option<u8>, 1>>,
-    past_days: Option<bus::Watcher<PastDays, 1>>,
     transfer: Option<bus::Watcher<Option<crate::logic::transfer::Progress>, 1>>,
     call: Option<bus::Watcher<crate::services::calls::Told, 1>>,
 }
@@ -129,24 +126,22 @@ impl Inbox {
     /// For the one task that draws.
     pub fn new() -> Self {
         Self {
-            state: STATE.watch(),
-            playing: PLAYING.watch(),
-            past_days: PAST_DAYS.watch(),
             transfer: crate::services::progress::watch(),
             call: crate::services::calls::watch(),
         }
     }
 
-    /// Wait until there is something for the screen, `limit` at most:
-    /// an event, a light reading, or a change of a state the screen
-    /// shows (what the main task has set, a transfer or question over
-    /// Bluetooth, a phone call).
+    /// Wait until there is something that lights a dark display,
+    /// `limit` at most: an event, a light reading, a transfer or
+    /// question over Bluetooth, a phone call. What the main task sets
+    /// for the screens to show (readings, the sound that plays, the
+    /// past days) does not end the wait: nothing shows it in the dark,
+    /// and the readings change with every pass of the main task.
     pub async fn wait(&mut self, limit: embassy_time::Duration) {
-        use embassy_futures::select::{select, select3};
+        use embassy_futures::select::select;
         let queued = select(EVENTS.waiting(), LIGHT.waiting());
-        let set = select3(changed(&mut self.state), changed(&mut self.playing), changed(&mut self.past_days));
         let told = select(changed(&mut self.transfer), changed(&mut self.call));
-        let _ = embassy_time::with_timeout(limit, select3(queued, set, told)).await;
+        let _ = embassy_time::with_timeout(limit, select(queued, told)).await;
     }
 }
 
