@@ -1,6 +1,7 @@
 //! Everything that is not on the display.
 
 pub mod battery;
+pub mod card;
 pub mod days;
 pub mod files;
 pub mod heart;
