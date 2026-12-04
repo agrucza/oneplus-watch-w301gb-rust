@@ -19,6 +19,7 @@ use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
+use crate::ui::screen::{Data, Message, Player, PlayerWish, Screen as _, Track, Wish};
 use crate::ui::settings::Settings;
 use crate::ui::{activity, alerts, call, compass, confirm, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, theme, transfer};
 
@@ -271,12 +272,8 @@ pub(crate) struct Screen {
     /// What the search for headphones shows, and the number of the
     /// list it was made from.
     search: search::View,
-    /// What the music player's page shows, and the number of the list
-    /// its rows were made from.
-    music: music::View,
-    music_changes: u8,
-    /// The track the question whether to delete it is about.
-    music_asking: Option<usize>,
+    /// The music player's screen.
+    music: music::Music,
     search_changes: u8,
     device: usize,
     device_asking: bool,
@@ -364,9 +361,7 @@ impl Screen {
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
             search: search::View { state: search::State::Starting, list: crate::logic::inquiry::List::new(), chosen: crate::logic::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
             search_changes: 0,
-            music: music::View { state: music::State::Stopped, count: 0, current: 0, percent: 0, first: 0, rows: [music::Row::NONE; music::ROWS], asking: None, volume: 0, volumes: settings::VOLUMES },
-            music_changes: 0,
-            music_asking: None,
+            music: music::Music::new(),
             call: None,
             call_back: Page::Face,
             device: 0,
@@ -547,6 +542,23 @@ impl Screen {
         self.drawn_for = None;
     }
 
+    /// Do what a screen asks of the system (`screen::Wish`).
+    fn grant(&mut self, wish: Wish, log: &mut Log) {
+        use crate::services::music::{command, delete, Command};
+        match wish {
+            Wish::Player(PlayerWish::Play(n)) => command(Command::Play(n)),
+            Wish::Player(PlayerWish::Stop) => command(Command::Stop),
+            Wish::Player(PlayerWish::Previous) => command(Command::Previous),
+            Wish::Player(PlayerWish::Toggle) => command(Command::Toggle),
+            Wish::Player(PlayerWish::Next) => command(Command::Next),
+            Wish::Player(PlayerWish::Delete(n)) => {
+                let _ = writeln!(log.stamp(), "music: deleting track {} was asked for by a tap", n + 1);
+                delete(n);
+            }
+            Wish::Volume(step) => self.set(settings::Tap::Volume(step), log),
+        }
+    }
+
     /// A hand covers the glass: blank the display, as the stock app does
     /// on the touch controller's "large object" (its routine `0x8033DB0`,
     /// which logs "cover off" and suspends the display). Stock does this
@@ -708,25 +720,8 @@ impl Screen {
                         self.go_to(Page::Search, log);
                     }
                 } else if self.page == Page::Music {
-                    use crate::services::music::{command, Command};
-                    match music::tap_at(x, y, &self.music) {
-                        Some(music::Tap::Answer(delete)) => {
-                            if let (true, Some(n)) = (delete, self.music_asking) {
-                                let _ = writeln!(log.stamp(), "music: deleting track {} was asked for by a tap", n + 1);
-                                crate::services::music::delete(n);
-                            }
-                            self.music_asking = None;
-                        }
-                        // A tap on the track that plays stops it.
-                        Some(music::Tap::Track(n)) if n == self.music.current as usize && matches!(self.music.state, music::State::Starting | music::State::Playing | music::State::Paused) => command(Command::Stop),
-                        Some(music::Tap::Track(n)) => command(Command::Play(n)),
-                        Some(music::Tap::Previous) => command(Command::Previous),
-                        Some(music::Tap::Toggle) => command(Command::Toggle),
-                        Some(music::Tap::Next) => command(Command::Next),
-                        Some(music::Tap::Quieter) if self.music.volume > 0 => self.set(settings::Tap::Volume(self.music.volume - 1), log),
-                        Some(music::Tap::Louder) if self.music.volume + 1 < settings::VOLUMES => self.set(settings::Tap::Volume(self.music.volume + 1), log),
-                        Some(music::Tap::Quieter | music::Tap::Louder) => {}
-                        None => {}
+                    if let Some(wish) = self.music.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Search {
                     if search::play_at(x, y, &self.search) {
@@ -835,14 +830,8 @@ impl Screen {
                 let _ = writeln!(log.stamp(), "touch: long press at {}, {}", x, y);
                 if let (Some(page), None) = (pages::long_press(self.page), self.pull) {
                     self.go_to(page, log);
-                } else if self.page == Page::Music && self.music_asking.is_none() {
-                    // On a file's name: ask whether to delete it. Not
-                    // the one that came with the watch, which stays.
-                    if let Some(music::Tap::Track(n)) = music::tap_at(x, y, &self.music) {
-                        if crate::services::music::track(n).is_some_and(|track| !track.built_in) {
-                            self.music_asking = Some(n);
-                        }
-                    }
+                } else if self.page == Page::Music {
+                    self.music.on(Message::LongPress { x, y });
                 }
             }
             _ => {}
@@ -1295,7 +1284,7 @@ impl Screen {
             let mut canvas = self.panel.canvas(frame);
             for area in changes.rects(face::whole()) {
                 canvas.clip_to(&area);
-                music::draw(&mut canvas, &area, &self.music);
+                self.music.draw(&mut canvas, &area);
             }
             self.t.front[page] = back;
             return Some((started, changes.area(face::whole())));
@@ -1951,7 +1940,7 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
             crate::services::tone::clear();
         }
         if screen.page != Page::Music {
-            screen.music_asking = None;
+            screen.music.on(Message::Hidden);
         }
         if screen.page == Page::Music && screen.visible {
             use crate::services::music::{self as player, State};
@@ -1963,33 +1952,13 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
                 State::Failed => music::State::Failed,
                 State::NoHeadphones => music::State::NoHeadphones,
             };
-            let (current, percent, changes) = (player::current() as u8, player::percent(), player::changes());
-            let asking = screen.music_asking.and_then(player::track).map(|track| music::Row::new(track.shown()));
-            if asking.is_none() {
-                screen.music_asking = None;
-            }
-            let volume = shared::settings().volume.min(settings::VOLUMES - 1);
-            if screen.music.state != state || screen.music.current != current || screen.music.percent != percent || screen.music_changes != changes || screen.music.asking != asking || screen.music.volume != volume {
-                screen.music.asking = asking;
-                screen.music.volume = volume;
-                // The names only when the list or the place in it changed.
-                if screen.music_changes != changes || screen.music.current != current {
-                    let count = player::count();
-                    let first = music::first_shown(count, current as usize);
-                    let mut rows = [music::Row::NONE; music::ROWS];
-                    for (n, row) in rows.iter_mut().enumerate() {
-                        if let Some(track) = player::track(first + n) {
-                            *row = music::Row::new(track.shown());
-                        }
-                    }
-                    screen.music.count = count as u8;
-                    screen.music.first = first as u8;
-                    screen.music.rows = rows;
-                    screen.music_changes = changes;
-                }
-                screen.music.state = state;
-                screen.music.current = current;
-                screen.music.percent = percent;
+            let track = |n: usize| player::track(n).map(|track| Track { name: music::Row::new(track.shown()), built_in: track.built_in });
+            let data = Data {
+                player: Player { state, current: player::current() as u8, percent: player::percent(), count: player::count() as u8, changes: player::changes(), track: &track },
+                volume: shared::settings().volume.min(settings::VOLUMES - 1),
+            };
+            screen.music.on(Message::Data(&data));
+            if screen.music.take_changed() {
                 screen.t.damage[Page::Music.index()].add(face::whole());
                 screen.changed = true;
             }

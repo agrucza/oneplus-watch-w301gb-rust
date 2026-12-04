@@ -2739,6 +2739,128 @@ mod music_page {
     }
 }
 
+/// `ui::music::Music`: the screen in its new shape. It is told things and
+/// asked for its wishes through `ui::screen`, with no watch behind it.
+#[cfg(test)]
+mod music_screen {
+    use crate::ui::confirm::{no_rect, yes_rect};
+    use crate::ui::music::{button_rect, volume_rect, Music, Row, State};
+    use crate::ui::screen::{Data, Message, Player, PlayerWish, Screen, Track, Wish};
+    use crate::ui::settings::VOLUMES;
+
+    const NAMES: [&str; 5] = ["Stock.wav", "One.mp3", "Two.mp3", "Three.mp3", "Four.mp3"];
+
+    /// The player's list: five tracks, the first of which came with the
+    /// watch.
+    fn track(n: usize) -> Option<Track> {
+        NAMES.get(n).map(|name| Track { name: Row::new(name), built_in: n == 0 })
+    }
+
+    fn told(music: &mut Music, state: State, current: u8, percent: u8, volume: u8) {
+        let data = Data { player: Player { state, current, percent, count: NAMES.len() as u8, changes: 1, track: &track }, volume };
+        assert_eq!(music.on(Message::Data(&data)), None);
+    }
+
+    /// A tap on the row `row` of the three shown.
+    fn row(row: i32) -> Message<'static> {
+        Message::Tap { x: 227, y: 80 + row * 42 }
+    }
+
+    #[test]
+    fn it_shows_what_it_is_told_and_says_when_that_changed() {
+        let mut music = Music::new();
+        assert!(!music.take_changed());
+        told(&mut music, State::Stopped, 0, 0, 2);
+        assert!(music.take_changed());
+        assert!(!music.take_changed());
+        assert_eq!(music.view().count, 5);
+        assert_eq!(music.view().rows, [Row::new("Stock.wav"), Row::new("One.mp3"), Row::new("Two.mp3")]);
+        assert_eq!(music.view().volume, 2);
+        // Told the same again, nothing has changed.
+        told(&mut music, State::Stopped, 0, 0, 2);
+        assert!(!music.take_changed());
+        // The track moving on is a change, and so is the volume.
+        told(&mut music, State::Playing, 0, 40, 2);
+        assert!(music.take_changed());
+        assert_eq!((music.view().state, music.view().percent), (State::Playing, 40));
+        told(&mut music, State::Playing, 0, 40, 3);
+        assert!(music.take_changed());
+        // Another track chosen: the rows follow, with one before it.
+        told(&mut music, State::Playing, 3, 0, 3);
+        assert!(music.take_changed());
+        assert_eq!(music.view().first, 2);
+        assert_eq!(music.view().rows, [Row::new("Two.mp3"), Row::new("Three.mp3"), Row::new("Four.mp3")]);
+    }
+
+    #[test]
+    fn taps_become_wishes() {
+        let mut music = Music::new();
+        told(&mut music, State::Playing, 1, 10, 0);
+        // The track that plays is stopped by a tap, another is played.
+        assert_eq!(music.on(row(1)), Some(Wish::Player(PlayerWish::Stop)));
+        assert_eq!(music.on(row(2)), Some(Wish::Player(PlayerWish::Play(2))));
+        let middle = |n: usize| button_rect(n).center();
+        assert_eq!(music.on(Message::Tap { x: middle(0).x, y: middle(0).y }), Some(Wish::Player(PlayerWish::Previous)));
+        assert_eq!(music.on(Message::Tap { x: middle(1).x, y: middle(1).y }), Some(Wish::Player(PlayerWish::Toggle)));
+        assert_eq!(music.on(Message::Tap { x: middle(2).x, y: middle(2).y }), Some(Wish::Player(PlayerWish::Next)));
+        // The volume goes a step either way, and not past its ends.
+        let (quieter, louder) = (volume_rect(false).center(), volume_rect(true).center());
+        assert_eq!(music.on(Message::Tap { x: quieter.x, y: quieter.y }), None);
+        assert_eq!(music.on(Message::Tap { x: louder.x, y: louder.y }), Some(Wish::Volume(1)));
+        told(&mut music, State::Playing, 1, 10, VOLUMES - 1);
+        assert_eq!(music.on(Message::Tap { x: louder.x, y: louder.y }), None);
+        assert_eq!(music.on(Message::Tap { x: quieter.x, y: quieter.y }), Some(Wish::Volume(VOLUMES - 2)));
+        // A track that is stopped is played by a tap on it.
+        told(&mut music, State::Stopped, 1, 0, 0);
+        assert_eq!(music.on(row(1)), Some(Wish::Player(PlayerWish::Play(1))));
+        // A tap beside everything asks for nothing.
+        assert_eq!(music.on(Message::Tap { x: 227, y: 20 }), None);
+    }
+
+    #[test]
+    fn a_file_is_deleted_only_after_its_question() {
+        let (no, yes) = (no_rect().center(), yes_rect().center());
+        let mut music = Music::new();
+        told(&mut music, State::Stopped, 0, 0, 0);
+        music.take_changed();
+        // The track that came with the watch is not asked about.
+        assert_eq!(music.on(Message::LongPress { x: 227, y: 80 }), None);
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert_eq!(music.view().asking, None);
+        assert!(!music.take_changed());
+        // Another one is: the question comes up with its name.
+        assert_eq!(music.on(Message::LongPress { x: 227, y: 80 + 42 }), None);
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert_eq!(music.view().asking, Some(Row::new("One.mp3")));
+        assert!(music.take_changed());
+        // "Keep" asks for nothing and takes the question away.
+        assert_eq!(music.on(Message::Tap { x: no.x, y: no.y }), None);
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert_eq!(music.view().asking, None);
+        // "Delete" asks for that track to be deleted, once.
+        music.on(Message::LongPress { x: 227, y: 80 + 2 * 42 });
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert_eq!(music.on(Message::Tap { x: yes.x, y: yes.y }), Some(Wish::Player(PlayerWish::Delete(2))));
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert_eq!(music.view().asking, None);
+        assert_eq!(music.on(Message::Tap { x: yes.x, y: yes.y }), None);
+        // A question does not wait for the wearer to come back.
+        music.on(Message::LongPress { x: 227, y: 80 + 42 });
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert!(music.view().asking.is_some());
+        assert_eq!(music.on(Message::Hidden), None);
+        told(&mut music, State::Stopped, 0, 0, 0);
+        assert_eq!(music.view().asking, None);
+        // And goes away if the file it is about is gone.
+        music.on(Message::LongPress { x: 227, y: 80 + 42 });
+        let nothing = |_: usize| None;
+        let data = Data { player: Player { state: State::Stopped, current: 0, percent: 0, count: 0, changes: 2, track: &nothing }, volume: 0 };
+        music.on(Message::Data(&data));
+        assert_eq!(music.view().asking, None);
+        assert_eq!(music.on(Message::Tap { x: yes.x, y: yes.y }), None);
+    }
+}
+
 /// `ui::devices`: the audio button of a paired device.
 #[cfg(test)]
 mod devices_page {

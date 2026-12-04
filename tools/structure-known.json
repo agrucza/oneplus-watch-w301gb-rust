@@ -48,7 +48,7 @@
   "src/ui/display.rs -> boot": 4,
   "src/ui/display.rs -> drivers": 4,
   "src/ui/display.rs -> hal": 5,
-  "src/ui/display.rs -> services": 63,
+  "src/ui/display.rs -> services": 61,
   "src/ui/gestures.rs -> drivers": 1,
   "src/ui/gps.rs -> drivers": 1
  },
@@ -64,7 +64,7 @@
   "src/services/storage.rs": 933,
   "src/services/update/server.rs": 1234,
   "src/system/main_loop.rs": 544,
-  "src/ui/display.rs": 2138,
+  "src/ui/display.rs": 2107,
   "src/ui/face.rs": 613,
   "src/ui/settings.rs": 530
  }

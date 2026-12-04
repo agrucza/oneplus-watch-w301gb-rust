@@ -46,6 +46,8 @@ pub mod devices;
 pub mod search;
 #[path = "../../../src/ui/music.rs"]
 pub mod music;
+#[path = "../../../src/ui/screen.rs"]
+pub mod screen;
 #[path = "../../../src/ui/call.rs"]
 pub mod call;
 #[path = "../../../src/ui/gestures.rs"]

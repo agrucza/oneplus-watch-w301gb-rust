@@ -22,6 +22,7 @@ pub mod pair;
 pub mod panels;
 pub mod picker;
 pub mod power;
+pub mod screen;
 pub mod search;
 pub mod settings;
 pub mod sounds;
