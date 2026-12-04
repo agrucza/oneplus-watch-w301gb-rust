@@ -21,6 +21,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::menu::Scroll;
+use super::screen::{Message, Screen, Wish};
 use super::theme::{self, BLACK, BONE, C, CYAN, GREEN, INK_3, SIGNAL, SIZE, STEEL, STEEL_2, YELLOW};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_PULSE, NW_ICON_SIGNAL, NW_TITLE};
@@ -177,11 +178,12 @@ impl Place {
 pub struct Launcher {
     recent: Recent,
     scroll: Scroll,
+    changed: bool,
 }
 
 impl Launcher {
     pub fn new(recent: Recent) -> Self {
-        let mut launcher = Self { recent, scroll: Scroll::new(theme::whole(), 0, UNIT) };
+        let mut launcher = Self { recent, scroll: Scroll::new(theme::whole(), 0, UNIT), changed: false };
         launcher.scroll.set_longest(launcher.longest());
         launcher
     }
@@ -282,16 +284,15 @@ impl Launcher {
         })
     }
 
-    /// The rectangle of the row of `app`, if it is in sight (for tests).
-    #[allow(dead_code)]
+    /// The rectangle of the row of `app`, if it is in sight.
+    #[cfg(test)]
     pub fn row_rect(&self, app: App) -> Option<Rectangle> {
         let n = (0..self.rows()).find(|&n| self.row(n) == Row::App(app))?;
         self.place(n).map(|place| place.tile_rect())
     }
 
-    /// The rectangle of the shelf's tile `k`, if it is in sight (for
-    /// tests).
-    #[allow(dead_code)]
+    /// The rectangle of the shelf's tile `k`, if it is in sight.
+    #[cfg(test)]
     pub fn shelf_rect(&self, k: usize) -> Option<Rectangle> {
         let count = self.shelved();
         (k < count).then(|| self.place(0)).flatten().map(|place| place.shelf_rect(k, count))
@@ -318,6 +319,37 @@ fn tile<D: Paint>(target: &mut D, clip: &Rectangle, rect: &Rectangle, app: App, 
     };
     let at = rect.top_left + Point::new((side - icon.width as i32) / 2, (side - icon.height as i32) / 2);
     target.art(clip, at.x, at.y, icon, ink);
+}
+
+/// The launcher as a screen (`ui::screen`): its list follows the
+/// finger and runs on, and a tap on a row asks for what it opens.
+impl Screen for Launcher {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Finger { at, now_ms } => self.changed |= self.touch(at, now_ms),
+            Message::LetGo => self.changed |= self.let_go(),
+            Message::Tick { now_ms } => self.changed |= self.tick(now_ms),
+            Message::Tap { x, y } => {
+                let app = self.tap(x, y)?;
+                // It comes onto the shelf.
+                self.changed |= self.opened(app);
+                return Some(Wish::Launch(app));
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The list moves as a whole.
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self);
+    }
 }
 
 /// Draw the part of the page that lies in `clip`.

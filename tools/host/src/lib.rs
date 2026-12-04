@@ -3117,6 +3117,74 @@ mod told_screens {
     }
 
     #[test]
+    fn the_launcher_asks_for_what_a_row_opens() {
+        use crate::ui::launcher::{Launcher, APPS};
+        let mut launcher = Launcher::new([None; 3]);
+        let at = launcher.row_rect(APPS[1]).unwrap().center();
+        // The app comes onto the shelf, which changes the picture.
+        assert_eq!(launcher.on(Message::Tap { x: at.x, y: at.y }), Some(Wish::Launch(APPS[1])));
+        assert!(changed(&mut launcher));
+        assert_eq!(launcher.recent(), [Some(APPS[1]), None, None]);
+        // The list follows the finger, and that is a change too.
+        launcher.on(Message::Finger { at: Some((227, 300)), now_ms: 0 });
+        changed(&mut launcher);
+        launcher.on(Message::Finger { at: Some((227, 240)), now_ms: 100 });
+        assert!(changed(&mut launcher));
+        // A finger that is moving the page away lets the list go back.
+        launcher.on(Message::LetGo);
+        assert!(changed(&mut launcher));
+        // Above the list a tap asks for nothing.
+        assert_eq!(Launcher::new([None; 3]).on(Message::Tap { x: 227, y: 100 }), None);
+    }
+
+    #[test]
+    fn the_settings_list_moves_and_names_what_changed() {
+        use crate::ui::menu::{moving_rect, window, Hit, List};
+        use crate::ui::settings::Tap;
+        let settings = crate::ui::settings::Settings::START;
+        let mut list = List::new(settings);
+        let parts = |list: &mut List| {
+            let mut parts = Vec::new();
+            list.changed(&mut |part| parts.push(part));
+            parts
+        };
+        // A tap on a row is answered with what the row leads to.
+        let top = window().top_left;
+        assert_eq!(list.on(Message::Tap { x: top.x + 20, y: top.y + 5 }), Some(Wish::Menu(Hit::Quick)));
+        assert!(parts(&mut list).is_empty());
+        // The list follows the finger: the part that moves is drawn again.
+        list.on(Message::Finger { at: Some((227, 300)), now_ms: 0 });
+        list.on(Message::Finger { at: Some((227, 220)), now_ms: 100 });
+        assert_eq!(parts(&mut list), [moving_rect()]);
+        // Moved, the same place is another row.
+        assert_ne!(list.on(Message::Tap { x: top.x + 20, y: top.y + 5 }), Some(Wish::Menu(Hit::Quick)));
+        // Told other settings, the rows are drawn again; the same, not.
+        list.on(Message::Told(Told::Settings(settings.after(Tap::NextBrightness))));
+        assert_eq!(parts(&mut list), [window()]);
+        list.on(Message::Told(Told::Settings(settings.after(Tap::NextBrightness))));
+        assert!(parts(&mut list).is_empty());
+    }
+
+    #[test]
+    fn the_picker_gives_its_value_on_save() {
+        use crate::ui::picker::{button_rect, wheels_rect, Picker};
+        let mut picker = Picker::new("T", 7 * 60 + 30);
+        let (cancel, save) = (button_rect(0).center(), button_rect(1).center());
+        assert_eq!(picker.on(Message::Tap { x: cancel.x, y: cancel.y }), Some(Wish::Picked(None)));
+        assert_eq!(picker.on(Message::Tap { x: save.x, y: save.y }), Some(Wish::Picked(Some((7 * 60 + 30) * 60))));
+        assert!(!changed(&mut picker));
+        // A tap below the middle of the hours steps them by one: the
+        // wheels are drawn again, and "save" gives the new time.
+        let hours = picker.wheel_rect(0);
+        let below = hours.top_left.y + hours.size.height as i32 - 4;
+        assert_eq!(picker.on(Message::Tap { x: hours.center().x, y: below }), None);
+        let mut parts = Vec::new();
+        picker.changed(&mut |part| parts.push(part));
+        assert_eq!(parts, [wheels_rect()]);
+        assert_eq!(picker.on(Message::Tap { x: save.x, y: save.y }), Some(Wish::Picked(Some((8 * 60 + 30) * 60))));
+    }
+
+    #[test]
     fn the_satellite_receiver() {
         let mut position = Position::new();
         // The seconds counting up are a change each time.

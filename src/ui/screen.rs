@@ -7,13 +7,14 @@
 //! ones need: a message, a wish or a piece of data is
 //! added here when the screen that needs it moves. Not here yet: what a screen wants next
 //! with nothing happening (the second, frames, the Bluetooth link), which
-//! comes when the display task waits by it.
+//! comes when the display task waits by it; until then a screen that
+//! runs on by itself is told the time with `Tick` on every pass.
 
 use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{activity, call, compass, devices, gps, music, pair, power, search, settings, status};
+use super::{activity, call, compass, devices, gps, launcher, menu, music, pair, power, search, settings, status};
 use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
@@ -27,6 +28,16 @@ pub enum Message<'a> {
     /// A tap, and a finger resting, at a place.
     Tap { x: i32, y: i32 },
     LongPress { x: i32, y: i32 },
+    /// Where the finger is, as the touch controller reports it (`None`:
+    /// it lifted), for a screen that follows the finger itself, and the
+    /// time in ms since the start.
+    Finger { at: Option<(i32, i32)>, now_ms: u64 },
+    /// The finger on the screen is moving the page away, not what the
+    /// screen shows.
+    LetGo,
+    /// Time has passed: it is `now_ms` since the start. For what runs on
+    /// by itself after the finger let it go.
+    Tick { now_ms: u64 },
     /// Something the system knows that a screen may show, as it is now.
     Told(Told<'a>),
 }
@@ -125,6 +136,13 @@ pub enum Wish {
     Power(power::Choice),
     /// Change a setting, or open what sets it.
     Setting(settings::Tap),
+    /// Open what the launcher's row stands for.
+    Launch(launcher::App),
+    /// What a row of the settings list leads to.
+    Menu(menu::Hit),
+    /// The value being set is given up (`None`) or saved: the time in
+    /// seconds since midnight, or the number.
+    Picked(Option<u32>),
 }
 
 /// A device is named by its place in the table of paired devices.

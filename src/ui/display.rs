@@ -290,7 +290,7 @@ pub(crate) struct Display {
     picker: Option<(picker::Picker, PickFor)>,
     picker_from: Page,
     /// How far the settings app's list is moved.
-    scroll: menu::Scroll,
+    list: menu::List,
     /// Which page is shown.
     page: Page,
     /// The frame the panel was sent last, whole; `None` before the first
@@ -360,7 +360,7 @@ impl Display {
             activity: activity::Activity::new(),
             picker: None,
             picker_from: Page::Above,
-            scroll: menu::Scroll::new(menu::window(), menu::longest(), 0),
+            list: menu::List::new(shared::settings()),
             page: Page::Face,
             on_screen: None,
             power: power::Power::new(),
@@ -610,7 +610,72 @@ impl Display {
             Wish::Power(choice) => self.power_do = Some(choice),
             Wish::Setting(settings::Tap::PickQuietTime) => self.pick(PickFor::QuietFrom, log),
             Wish::Setting(settings::Tap::PickMoveTime) => self.pick(PickFor::MoveFrom, log),
+            Wish::Setting(settings::Tap::PickBorn) => self.pick(PickFor::Born, log),
+            Wish::Setting(settings::Tap::PickWeight) => self.pick(PickFor::Weight, log),
+            Wish::Setting(settings::Tap::PickHeight) => self.pick(PickFor::Height, log),
             Wish::Setting(tap) => self.set(tap, log),
+            Wish::Menu(menu::Hit::Quick) => self.go_to(Page::Above, log),
+            Wish::Menu(menu::Hit::Pair) => self.go_to(Page::Pair, log),
+            Wish::Menu(menu::Hit::Setting(tap)) => self.grant(Wish::Setting(tap), log),
+            Wish::Launch(app) => {
+                let _ = writeln!(log.stamp(), "launcher: {:?} opened", app);
+                if self.launcher.recent() != self.settings.recent {
+                    // The shelf changed: it is kept in the settings file.
+                    self.settings.recent = self.launcher.recent();
+                    shared::change_settings(self.settings);
+                    self.quick.on(Message::Told(Told::Settings(self.settings)));
+                    self.list.on(Message::Told(Told::Settings(self.settings)));
+                }
+                let page = match app {
+                    launcher::App::Settings => Page::Settings,
+                    launcher::App::Alerts => Page::Below,
+                    launcher::App::Status => Page::Status,
+                    launcher::App::Activity => Page::Activity,
+                    launcher::App::Compass => Page::Compass,
+                    launcher::App::Gps => Page::Gps,
+                    launcher::App::Sound => Page::Sounds,
+                    launcher::App::Music => {
+                        // Files may have come since it was last open.
+                        crate::services::music::rescan();
+                        Page::Music
+                    }
+                    launcher::App::Power => Page::Power,
+                };
+                self.go_to(page, log);
+                self.from_launcher = true;
+            }
+            Wish::Picked(None) => self.go_to(self.picker_from, log),
+            Wish::Picked(Some(seconds)) => {
+                let Some(what) = self.picker.as_ref().map(|&(_, what)| what) else {
+                    return;
+                };
+                // These are times of day in minutes; the first of a pair
+                // leads on to the second.
+                let minutes = (seconds / 60) as u16;
+                match what {
+                    PickFor::QuietFrom => self.pick(PickFor::QuietTo(minutes), log),
+                    PickFor::MoveFrom => self.pick(PickFor::MoveTo(minutes), log),
+                    PickFor::QuietTo(from) => {
+                        self.set(settings::Tap::QuietTime((from, minutes)), log);
+                        self.go_to(self.picker_from, log);
+                    }
+                    PickFor::MoveTo(from) => {
+                        self.set(settings::Tap::MoveTime((from, minutes)), log);
+                        self.go_to(self.picker_from, log);
+                    }
+                    PickFor::Born | PickFor::Weight | PickFor::Height => {
+                        // For these the page gives the number itself.
+                        let number = Some(seconds as u16);
+                        let body = match what {
+                            PickFor::Born => settings::Body { born: number, ..self.settings.body },
+                            PickFor::Weight => settings::Body { weight_kg: number, ..self.settings.body },
+                            _ => settings::Body { height_cm: number, ..self.settings.body },
+                        };
+                        self.set(settings::Tap::Body(body), log);
+                        self.go_to(self.picker_from, log);
+                    }
+                }
+            }
             Wish::Answer(accept) => crate::services::progress::decide(accept),
             Wish::CancelTransfer => {
                 let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
@@ -711,36 +776,10 @@ impl Display {
                     if self.pull.is_some() {
                         return;
                     }
-                    match self.launcher.tap(x, y) {
-                        None => {}
-                        Some(app) => {
-                            let _ = writeln!(log.stamp(), "launcher: {:?} opened", app);
-                            if self.launcher.opened(app) {
-                                // The shelf changed: it is kept in the
-                                // settings file.
-                                self.settings.recent = self.launcher.recent();
-                                shared::change_settings(self.settings);
-                                self.quick.on(Message::Told(Told::Settings(self.settings)));
-                                self.t.damage[Page::Launcher.index()].add(face::whole());
-                            }
-                            let page = match app {
-                                launcher::App::Settings => Page::Settings,
-                                launcher::App::Alerts => Page::Below,
-                                launcher::App::Status => Page::Status,
-                                launcher::App::Activity => Page::Activity,
-                                launcher::App::Compass => Page::Compass,
-                                launcher::App::Gps => Page::Gps,
-                                launcher::App::Sound => Page::Sounds,
-                                launcher::App::Music => {
-                                    // Files may have come since it was last open.
-                                    crate::services::music::rescan();
-                                    Page::Music
-                                }
-                                launcher::App::Power => Page::Power,
-                            };
-                            self.go_to(page, log);
-                            self.from_launcher = true;
-                        }
+                    let (wish, changed) = say(&mut self.launcher, Message::Tap { x, y }, &mut self.t.damage[Page::Launcher.index()]);
+                    self.changed |= changed;
+                    if let Some(wish) = wish {
+                        self.grant(wish, log);
                     }
                     // The tap is used up: it is not also a tap on the
                     // page it opened.
@@ -782,52 +821,16 @@ impl Display {
                         self.grant(wish, log);
                     }
                 } else if self.page == Page::Settings {
-                    match menu::tap_at(x, y, self.scroll.moved()) {
-                        Some(menu::Hit::Quick) => self.go_to(Page::Above, log),
-                        Some(menu::Hit::Pair) => self.go_to(Page::Pair, log),
-                        Some(menu::Hit::Setting(settings::Tap::PickQuietTime)) => self.pick(PickFor::QuietFrom, log),
-                        Some(menu::Hit::Setting(settings::Tap::PickMoveTime)) => self.pick(PickFor::MoveFrom, log),
-                        Some(menu::Hit::Setting(settings::Tap::PickBorn)) => self.pick(PickFor::Born, log),
-                        Some(menu::Hit::Setting(settings::Tap::PickWeight)) => self.pick(PickFor::Weight, log),
-                        Some(menu::Hit::Setting(settings::Tap::PickHeight)) => self.pick(PickFor::Height, log),
-                        Some(menu::Hit::Setting(tap)) => self.set(tap, log),
-                        None => {}
+                    if let Some(wish) = self.list.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Picker {
-                    let outcome = self.picker.as_mut().map_or(picker::Outcome::Nothing, |(picker, _)| picker.tap(x, y));
-                    let what = self.picker.as_ref().map(|&(_, what)| what);
-                    match (outcome, what) {
-                        (picker::Outcome::Stepped, _) => self.wheels_turned(),
-                        // The first of a pair leads on to the second.
-                        (picker::Outcome::Save(seconds), Some(what)) => {
-                            // These are times of day in minutes.
-                            let minutes = (seconds / 60) as u16;
-                            match what {
-                                PickFor::QuietFrom => self.pick(PickFor::QuietTo(minutes), log),
-                                PickFor::MoveFrom => self.pick(PickFor::MoveTo(minutes), log),
-                                PickFor::QuietTo(from) => {
-                                    self.set(settings::Tap::QuietTime((from, minutes)), log);
-                                    self.go_to(self.picker_from, log);
-                                }
-                                PickFor::MoveTo(from) => {
-                                    self.set(settings::Tap::MoveTime((from, minutes)), log);
-                                    self.go_to(self.picker_from, log);
-                                }
-                                PickFor::Born | PickFor::Weight | PickFor::Height => {
-                                    // For these the page gives the number itself.
-                                    let number = Some(seconds as u16);
-                                    let body = match what {
-                                        PickFor::Born => settings::Body { born: number, ..self.settings.body },
-                                        PickFor::Weight => settings::Body { weight_kg: number, ..self.settings.body },
-                                        _ => settings::Body { height_cm: number, ..self.settings.body },
-                                    };
-                                    self.set(settings::Tap::Body(body), log);
-                                    self.go_to(self.picker_from, log);
-                                }
-                            }
+                    if let Some((picker, _)) = self.picker.as_mut() {
+                        let (wish, changed) = say(picker, Message::Tap { x, y }, &mut self.t.damage[Page::Picker.index()]);
+                        self.changed |= changed;
+                        if let Some(wish) = wish {
+                            self.grant(wish, log);
                         }
-                        (picker::Outcome::Cancel, _) => self.go_to(self.picker_from, log),
-                        _ => {}
                     }
                 }
                 if self.page == Page::Power {
@@ -892,31 +895,21 @@ impl Display {
     /// lifted), for the page that follows the finger itself.
     fn touch_raw(&mut self, at: Option<(i32, i32)>) {
         let now_ms = Instant::now().as_millis();
-        if self.page == Page::Settings && self.scroll.touch(at, now_ms) {
-            self.t.damage[Page::Settings.index()].add(menu::moving_rect());
-            self.changed = true;
+        if self.page == Page::Settings {
+            self.changed |= say(&mut self.list, Message::Finger { at, now_ms }, &mut self.t.damage[Page::Settings.index()]).1;
         }
         // The launcher's list follows the finger unless the finger is
         // pulling the page away to the watch face.
         if self.page == Page::Launcher {
-            let moved = if self.pull.is_some() { self.launcher.let_go() } else { self.launcher.touch(at, now_ms) };
-            if moved {
-                self.t.damage[Page::Launcher.index()].add(face::whole());
-                self.changed = true;
-            }
+            let message = if self.pull.is_some() { Message::LetGo } else { Message::Finger { at, now_ms } };
+            self.changed |= say(&mut self.launcher, message, &mut self.t.damage[Page::Launcher.index()]).1;
         }
         if self.page != Page::Picker {
             return;
         }
-        if self.picker.as_mut().is_some_and(|(picker, _)| picker.touch(at, now_ms)) {
-            self.wheels_turned();
+        if let Some((picker, _)) = self.picker.as_mut() {
+            self.changed |= say(picker, Message::Finger { at, now_ms }, &mut self.t.damage[Page::Picker.index()]).1;
         }
-    }
-
-    /// A wheel of the page for setting a time has moved.
-    fn wheels_turned(&mut self) {
-        self.t.damage[Page::Picker.index()].add(picker::wheels_rect());
-        self.changed = true;
     }
 
     /// Change a setting: it holds from now on, the settings page shows
@@ -930,7 +923,7 @@ impl Display {
         self.settings = new;
         shared::change_settings(new);
         tell(&mut self.quick, Told::Settings(new), &mut self.t.damage[Page::Above.index()]);
-        self.t.damage[Page::Settings.index()].add(menu::window());
+        tell(&mut self.list, Told::Settings(new), &mut self.t.damage[Page::Settings.index()]);
         self.changed = true;
     }
 
@@ -1052,18 +1045,17 @@ impl Display {
             self.changed |= self.page == Page::Activity;
         }
         // The settings list let go runs on by itself.
-        if self.page == Page::Settings && self.scroll.tick(now.as_millis()) {
-            self.t.damage[Page::Settings.index()].add(menu::moving_rect());
-            self.changed = true;
+        let tick = || Message::Tick { now_ms: now.as_millis() };
+        if self.page == Page::Settings {
+            self.changed |= say(&mut self.list, tick(), &mut self.t.damage[Page::Settings.index()]).1;
         }
         // So does the launcher's, and it comes to rest on a row.
-        if self.page == Page::Launcher && self.launcher.tick(now.as_millis()) {
-            self.t.damage[Page::Launcher.index()].add(face::whole());
-            self.changed = true;
+        if self.page == Page::Launcher {
+            self.changed |= say(&mut self.launcher, tick(), &mut self.t.damage[Page::Launcher.index()]).1;
         }
         // A wheel let go runs out by itself.
-        if self.page == Page::Picker && self.picker.as_mut().is_some_and(|(picker, _)| picker.tick(now.as_millis())) {
-            self.wheels_turned();
+        if let (Page::Picker, Some((picker, _))) = (self.page, self.picker.as_mut()) {
+            self.changed |= say(picker, tick(), &mut self.t.damage[Page::Picker.index()]).1;
         }
         // A change is brought to the page's second frame at once.
         let catch_up = self.t.damage[self.page.index()].pending(self.back_slot(self.page));
@@ -1168,49 +1160,19 @@ impl Display {
             return repaint(&mut self.panel, self.t, &self.compass, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Settings {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                menu::draw(&mut canvas, &area, &self.settings, self.scroll.moved());
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.list, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Launcher {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
             let began = Instant::now();
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                launcher::draw(&mut canvas, &area, &self.launcher);
-            }
+            let pixels = repaint(&mut self.panel, self.t, &self.launcher, self.page, back)?;
             let took = began.elapsed().as_micros() as u32;
             let (pictures, least, most) = self.launcher_drawn;
             self.launcher_drawn = (pictures + 1, least.min(took), most.max(took));
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return Some((started, pixels));
         }
         if self.page == Page::Picker {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            if let Some((picker, _)) = self.picker.as_ref() {
-                for area in changes.rects(face::whole()) {
-                    canvas.clip_to(&area);
-                    picker::draw(&mut canvas, &area, picker);
-                }
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            let (picker, _) = self.picker.as_ref()?;
+            return repaint(&mut self.panel, self.t, picker, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Below {
             return repaint(&mut self.panel, self.t, &self.alerts, self.page, back).map(|pixels| (started, pixels));

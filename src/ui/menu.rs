@@ -11,6 +11,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::settings::{HeartMonitor, Settings, Tap};
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, SIZE, STEEL, STEEL_2};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_ICON_NEXT, NW_LABEL, NW_MONO};
@@ -281,6 +282,52 @@ const SPEED_MS: u64 = 90;
 /// millisecond (in thousandths), and stops below this speed.
 const SLOWING: i64 = 4;
 const SLOWEST: i32 = 40;
+
+/// The settings list as a screen (`ui::screen`): it follows the finger
+/// and runs on, shows the settings it is told, and answers a tap with
+/// what the row leads to.
+pub struct List {
+    settings: Settings,
+    scroll: Scroll,
+    /// The list has moved; a setting it shows has changed.
+    moved: bool,
+    reset: bool,
+}
+
+impl List {
+    pub fn new(settings: Settings) -> Self {
+        Self { settings, scroll: Scroll::new(window(), longest(), 0), moved: false, reset: false }
+    }
+}
+
+impl Screen for List {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Finger { at, now_ms } => self.moved |= self.scroll.touch(at, now_ms),
+            Message::Tick { now_ms } => self.moved |= self.scroll.tick(now_ms),
+            Message::Told(Told::Settings(settings)) => {
+                self.reset |= settings != self.settings;
+                self.settings = settings;
+            }
+            Message::Tap { x, y } => return tap_at(x, y, self.scroll.moved()).map(Wish::Menu),
+            _ => {}
+        }
+        None
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.moved) {
+            into(moving_rect());
+        }
+        if core::mem::take(&mut self.reset) {
+            into(window());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.settings, self.scroll.moved());
+    }
+}
 
 /// How far a list is moved up, and how the finger moves it. Used by
 /// this list and by the launcher's.

@@ -195,7 +195,7 @@ impl Screen for Music {
                 self.view.volume = step;
                 None
             }
-            Message::Told(_) | Message::Shown => None,
+            _ => None,
         }
     }
 

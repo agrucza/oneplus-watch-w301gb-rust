@@ -18,6 +18,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, Wish};
 use super::theme::{self, BLACK, BONE, C, CYAN, SIGNAL, STEEL, STEEL_2};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_NUMBER};
@@ -66,6 +67,8 @@ pub struct Picker {
     hold: Option<Hold>,
     /// A wheel running out after it was let go.
     run: Option<Run>,
+    /// The wheels have moved since the changed parts were handed over.
+    turned: bool,
 }
 
 struct Hold {
@@ -114,14 +117,14 @@ impl Picker {
     #[allow(dead_code)]
     pub fn with_seconds(title: &'static str, seconds: u32) -> Self {
         let value = [(seconds / 3600 % 24) as i32, (seconds / 60 % 60) as i32, (seconds % 60) as i32];
-        Self { title, wheels: 3, value, number: None, hold: None, run: None }
+        Self { title, wheels: 3, value, number: None, hold: None, run: None, turned: false }
     }
 
     /// The page for setting a number from `least` to `most`, which now
     /// is `now`, with `unit` written beside it.
     pub fn number(title: &'static str, least: i32, most: i32, now: i32, unit: &'static str) -> Self {
         let value = [now.clamp(least, most) - least, 0, 0];
-        Self { title, wheels: 1, value, number: Some((least, most, unit)), hold: None, run: None }
+        Self { title, wheels: 1, value, number: Some((least, most, unit)), hold: None, run: None, turned: false }
     }
 
     /// How many values wheel `n` has.
@@ -253,6 +256,35 @@ impl Picker {
         };
         let steps = nearest(below);
         ((self.value[n] - steps).rem_euclid(self.range(n)), below - steps * PITCH)
+    }
+}
+
+/// The page as a screen (`ui::screen`): the wheels follow the finger
+/// and run out, and "save" or "cancel" is its wish.
+impl Screen for Picker {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Finger { at, now_ms } => self.turned |= self.touch(at, now_ms),
+            Message::Tick { now_ms } => self.turned |= self.tick(now_ms),
+            Message::Tap { x, y } => match self.tap(x, y) {
+                Outcome::Nothing => {}
+                Outcome::Stepped => self.turned = true,
+                Outcome::Cancel => return Some(Wish::Picked(None)),
+                Outcome::Save(value) => return Some(Wish::Picked(Some(value))),
+            },
+            _ => {}
+        }
+        None
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.turned) {
+            into(wheels_rect());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, self);
     }
 }
 
