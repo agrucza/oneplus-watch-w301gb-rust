@@ -8,10 +8,54 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::confirm::{self, Question};
+use super::screen::{Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
-use crate::logic::transfer::Transfer;
+use crate::logic::transfer::{Progress, Transfer};
+
+/// The screen itself (`ui::screen`): a transfer under way, or a question
+/// to the wearer.
+pub struct TransferScreen {
+    now: Option<Progress>,
+    changed: bool,
+}
+
+impl TransferScreen {
+    pub const fn new() -> Self {
+        Self { now: None, changed: false }
+    }
+}
+
+impl Screen for TransferScreen {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Transfer(now)) => {
+                self.changed |= now != self.now;
+                self.now = now;
+                None
+            }
+            // A question is answered by its two buttons; a transfer can
+            // be ended.
+            Message::Tap { x, y } if self.now.is_some_and(|now| now.what.is_offer()) => confirm::answer_at(x, y).map(Wish::Answer),
+            Message::Tap { x, y } if cancel_at(x, y) => Some(Wish::CancelTransfer),
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    /// One that is over leaves the screen in the same pass; until then
+    /// it is drawn as sent in full.
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        let now = self.now.unwrap_or(Progress::begun(Transfer::Sending).at(1, 1));
+        draw(target, clip, now.what, now.percent, now.number, now.name());
+    }
+}
 
 const BAR: Rectangle = Rectangle::new(Point::new(87, 226), Size::new(280, 14));
 

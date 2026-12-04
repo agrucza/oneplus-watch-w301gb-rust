@@ -8,6 +8,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use super::screen::{Message, Screen, SearchWish, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
@@ -60,6 +61,62 @@ impl View {
     /// True while the list of found devices is what the page shows.
     fn lists(&self) -> bool {
         matches!(self.state, State::Starting | State::Searching | State::Ended | State::Failed)
+    }
+}
+
+/// The search as the system has it (`ui::screen::Told::Search`).
+pub struct Now<'a> {
+    pub state: State,
+    pub kept: Kept,
+    pub sound: Sound,
+    /// A number that changes whenever the list or the chosen device
+    /// does.
+    pub changes: u8,
+    pub list: &'a dyn Fn() -> List,
+    pub chosen: &'a dyn Fn() -> Found,
+}
+
+/// The screen itself (`ui::screen`).
+pub struct Search {
+    view: View,
+    /// The search's number the list was taken at.
+    changes: u8,
+    changed: bool,
+}
+
+impl Search {
+    pub const fn new() -> Self {
+        Self { view: View { state: State::Starting, list: List::new(), chosen: Found::NONE, kept: Kept::Unknown, sound: Sound::None }, changes: 0, changed: false }
+    }
+}
+
+impl Screen for Search {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Search(now)) => {
+                // The list is fetched only when something about it changed.
+                if self.view.state != now.state || self.view.kept != now.kept || self.view.sound != now.sound || self.changes != now.changes {
+                    self.view = View { state: now.state, list: (now.list)(), chosen: (now.chosen)(), kept: now.kept, sound: now.sound };
+                    self.changes = now.changes;
+                    self.changed = true;
+                }
+                None
+            }
+            Message::Tap { x, y } if play_at(x, y, &self.view) => Some(Wish::Search(SearchWish::Sound)),
+            Message::Tap { x, y } if again_at(x, y, &self.view) => Some(Wish::Search(SearchWish::Again)),
+            Message::Tap { x, y } => device_at(x, y, &self.view).map(|n| Wish::Search(SearchWish::Connect(n))),
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        draw(target, clip, &self.view);
     }
 }
 

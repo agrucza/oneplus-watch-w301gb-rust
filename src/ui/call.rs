@@ -6,6 +6,7 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
 use super::confirm;
+use super::screen::{CallWish, Message, Screen, Told, Wish};
 use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
@@ -43,6 +44,49 @@ pub enum Tap {
     Accept,
     Reject,
     HangUp,
+}
+
+/// The screen itself (`ui::screen`).
+pub struct Call {
+    /// The call there is, if any.
+    view: Option<View>,
+    changed: bool,
+}
+
+impl Call {
+    pub const fn new() -> Self {
+        Self { view: None, changed: false }
+    }
+}
+
+impl Screen for Call {
+    fn on(&mut self, message: Message) -> Option<Wish> {
+        match message {
+            Message::Told(Told::Call(view)) => {
+                self.changed |= view != self.view;
+                self.view = view;
+                None
+            }
+            Message::Tap { x, y } => match tap_at(x, y, self.view.as_ref()?)? {
+                Tap::Accept => Some(Wish::Call(CallWish::Answer)),
+                Tap::Reject | Tap::HangUp => Some(Wish::Call(CallWish::HangUp)),
+            },
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, into: &mut dyn FnMut(Rectangle)) {
+        if core::mem::take(&mut self.changed) {
+            into(theme::whole());
+        }
+    }
+
+    /// A call that is gone leaves the screen in the same pass; until
+    /// then an ended one is drawn as a call that is on.
+    fn draw<D: Paint>(&self, target: &mut D, clip: &Rectangle) {
+        let view = self.view.unwrap_or(View { incoming: false, seconds: 0, number: [0; NUMBER_MAX], number_len: 0, sound: Sound::Phone });
+        draw(target, clip, &view);
+    }
 }
 
 /// The button that ends a call.

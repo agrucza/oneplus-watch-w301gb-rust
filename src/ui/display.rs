@@ -19,9 +19,9 @@ use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
-use crate::ui::screen::{Body, Message, Player, PlayerWish, Screen, Told, Track, Wish};
+use crate::ui::screen::{Body, CallWish, Message, Player, PlayerWish, Screen, SearchWish, Told, Track, Wish};
 use crate::ui::settings::Settings;
-use crate::ui::{activity, alerts, call, compass, confirm, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, transfer};
+use crate::ui::{activity, alerts, call, compass, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, search, settings, sounds, status, transfer};
 
 // The pages share out exactly the frames the panel has.
 const _: () = assert!(pages::FRAMES == panel::FRAMES);
@@ -268,15 +268,18 @@ pub(crate) struct Display {
     devices: devices::View,
     /// What the search for headphones shows, and the number of the
     /// list it was made from.
-    search: search::View,
+    search: search::Search,
     /// The music player's screen.
     music: music::Music,
-    search_changes: u8,
     device: usize,
     device_asking: bool,
     /// The phone call the call page shows, and the page it came up
     /// over, to go back to.
-    call: Option<call::View>,
+    call: call::Call,
+    /// The call the display last saw, by which it brings the call's
+    /// screen up and takes it away again.
+    call_now: Option<call::View>,
+    transfer_screen: transfer::TransferScreen,
     call_back: Page,
     /// The Bluetooth transfer the transfer page shows.
     transfer: Option<(crate::logic::transfer::Transfer, u8)>,
@@ -353,10 +356,11 @@ impl Display {
             gps_since: None,
             pair: pair::Pair::new(),
             devices: devices::View { count: 0, index: 0, kind: 0, address: [0; 6], serial: false, asking: false, unsaved: false, name: [0; 32], name_len: 0, audio: devices::Audio::None },
-            search: search::View { state: search::State::Starting, list: crate::logic::inquiry::List::new(), chosen: crate::logic::inquiry::Found::NONE, kept: search::Kept::Unknown, sound: search::Sound::None },
-            search_changes: 0,
+            search: search::Search::new(),
             music: music::Music::new(),
-            call: None,
+            call: call::Call::new(),
+            call_now: None,
+            transfer_screen: transfer::TransferScreen::new(),
             call_back: Page::Face,
             device: 0,
             device_asking: false,
@@ -585,6 +589,28 @@ impl Display {
             Wish::Volume(step) => self.set(settings::Tap::Volume(step), log),
             // The main task plays it, or ends what plays.
             Wish::Sound(n) => shared::request_sound(n),
+            Wish::Call(CallWish::Answer) => {
+                let _ = writeln!(log.stamp(), "call: answered by a tap");
+                crate::services::calls::answer();
+            }
+            Wish::Call(CallWish::HangUp) => {
+                let _ = writeln!(log.stamp(), "call: ended by a tap");
+                crate::services::calls::hang_up();
+            }
+            Wish::Search(SearchWish::Sound) => {
+                let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
+                crate::services::tone::play();
+            }
+            Wish::Search(SearchWish::Again) => crate::services::search::again(),
+            Wish::Search(SearchWish::Connect(n)) => {
+                let _ = writeln!(log.stamp(), "search: place {} of the list was tapped", n + 1);
+                crate::services::search::connect(n);
+            }
+            Wish::Answer(accept) => crate::services::progress::decide(accept),
+            Wish::CancelTransfer => {
+                let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
+                crate::services::progress::cancel();
+            }
             Wish::Open(page) => {
                 if page == Page::Devices {
                     // From its first device, with no question up.
@@ -727,26 +753,12 @@ impl Display {
                         None => {}
                     }
                 } else if self.page == Page::Transfer {
-                    use crate::services::progress;
-                    if self.transfer.is_some_and(|(what, _)| what.is_offer()) {
-                        if let Some(accept) = confirm::answer_at(x, y) {
-                            progress::decide(accept);
-                        }
-                    } else if transfer::cancel_at(x, y) {
-                        let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
-                        progress::cancel();
+                    if let Some(wish) = self.transfer_screen.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Call {
-                    match self.call.and_then(|view| call::tap_at(x, y, &view)) {
-                        Some(call::Tap::Accept) => {
-                            let _ = writeln!(log.stamp(), "call: answered by a tap");
-                            crate::services::calls::answer();
-                        }
-                        Some(call::Tap::Reject) | Some(call::Tap::HangUp) => {
-                            let _ = writeln!(log.stamp(), "call: ended by a tap");
-                            crate::services::calls::hang_up();
-                        }
-                        None => {}
+                    if let Some(wish) = self.call.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Pair {
                     if let Some(wish) = self.pair.on(Message::Tap { x, y }) {
@@ -757,14 +769,8 @@ impl Display {
                         self.grant(wish, log);
                     }
                 } else if self.page == Page::Search {
-                    if search::play_at(x, y, &self.search) {
-                        let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
-                        crate::services::tone::play();
-                    } else if search::again_at(x, y, &self.search) {
-                        crate::services::search::again();
-                    } else if let Some(n) = search::device_at(x, y, &self.search) {
-                        let _ = writeln!(log.stamp(), "search: place {} of the list was tapped", n + 1);
-                        crate::services::search::connect(n);
+                    if let Some(wish) = self.search.on(Message::Tap { x, y }) {
+                        self.grant(wish, log);
                     }
                 } else if self.page == Page::Devices {
                     match devices::tap_at(x, y, &self.devices) {
@@ -1224,17 +1230,7 @@ impl Display {
             return repaint(&mut self.panel, self.t, &self.music, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Search {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                search::draw(&mut canvas, &area, &self.search);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.search, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Devices {
             let changes = self.t.damage[page].take(back);
@@ -1253,33 +1249,10 @@ impl Display {
             return repaint(&mut self.panel, self.t, &self.pair, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Call {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            // A call that is gone leaves the page in the same pass.
-            let view = self.call.unwrap_or(call::View { incoming: false, seconds: 0, number: [0; call::NUMBER_MAX], number_len: 0, sound: call::Sound::Phone });
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                call::draw(&mut canvas, &area, &view);
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.call, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Transfer {
-            let changes = self.t.damage[page].take(back);
-            if changes.is_empty() {
-                return None;
-            }
-            let (kind, percent) = self.transfer.unwrap_or((crate::logic::transfer::Transfer::Sending, 100));
-            let mut canvas = self.panel.canvas(frame);
-            for area in changes.rects(face::whole()) {
-                canvas.clip_to(&area);
-                transfer::draw(&mut canvas, &area, kind, percent, crate::services::progress::number(), crate::services::progress::name());
-            }
-            self.t.front[page] = back;
-            return Some((started, changes.area(face::whole())));
+            return repaint(&mut self.panel, self.t, &self.transfer_screen, self.page, back).map(|pixels| (started, pixels));
         }
         if self.page == Page::Sounds {
             return repaint(&mut self.panel, self.t, &self.sounds, self.page, back).map(|pixels| (started, pixels));
@@ -1735,16 +1708,16 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             });
             // The running time only matters while it is looked at.
             let shown = screen.page == Page::Call && screen.visible;
-            let same = match (now, screen.call) {
+            let same = match (now, screen.call_now) {
                 (Some(new), Some(old)) => old == call::View { seconds: if shown { new.seconds } else { old.seconds }, ..new },
                 (None, None) => true,
                 _ => false,
             };
             if !same {
-                let began = screen.call.is_none();
-                let answered = matches!((now, screen.call), (Some(new), Some(old)) if old.incoming && !new.incoming);
-                screen.call = now;
-                screen.t.damage[Page::Call.index()].add(face::whole());
+                let began = screen.call_now.is_none();
+                let answered = matches!((now, screen.call_now), (Some(new), Some(old)) if old.incoming && !new.incoming);
+                screen.call_now = now;
+                tell(&mut screen.call, Told::Call(now), &mut screen.t.damage[Page::Call.index()]);
                 screen.changed = true;
                 if now.is_none() {
                     if screen.page == Page::Call {
@@ -1774,7 +1747,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             Some(now) => {
                 if screen.transfer != Some(now) {
                     screen.transfer = Some(now);
-                    screen.t.damage[Page::Transfer.index()].add(face::whole());
+                    tell(&mut screen.transfer_screen, Told::Transfer(crate::services::progress::progress()), &mut screen.t.damage[Page::Transfer.index()]);
                     screen.changed = true;
                 }
                 screen.active_at = Instant::now();
@@ -1849,13 +1822,8 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 crate::services::tone::State::Played => search::Sound::Played,
                 crate::services::tone::State::Failed => search::Sound::Failed,
             };
-            let changes = crate::services::search::changes();
-            if screen.search.state != state || screen.search.kept != kept || screen.search.sound != sound || screen.search_changes != changes {
-                screen.search = search::View { state, list: crate::services::search::list(), chosen: crate::services::search::chosen(), kept, sound };
-                screen.search_changes = changes;
-                screen.t.damage[Page::Search.index()].add(face::whole());
-                screen.changed = true;
-            }
+            let now = search::Now { state, kept, sound, changes: crate::services::search::changes(), list: &crate::services::search::list, chosen: &crate::services::search::chosen };
+            screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.damage[Page::Search.index()]);
         }
         if screen.page != Page::Search {
             crate::services::tone::clear();

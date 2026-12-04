@@ -2880,6 +2880,86 @@ mod told_screens {
     }
 
     #[test]
+    fn a_phone_call() {
+        use crate::ui::call::{hang_up_rect, Call, Sound, View, NUMBER_MAX};
+        use crate::ui::screen::CallWish;
+        let mut call = Call::new();
+        // Without a call a tap asks for nothing.
+        let button = hang_up_rect().center();
+        assert_eq!(call.on(Message::Tap { x: button.x, y: button.y }), None);
+        let on = View { incoming: false, seconds: 3, number: [0; NUMBER_MAX], number_len: 0, sound: Sound::Phone };
+        call.on(Message::Told(Told::Call(Some(on))));
+        assert!(changed(&mut call));
+        // A call that is on can be ended.
+        assert_eq!(call.on(Message::Tap { x: button.x, y: button.y }), Some(Wish::Call(CallWish::HangUp)));
+        // Its time running on is a change; the same told again is none.
+        call.on(Message::Told(Told::Call(Some(View { seconds: 4, ..on }))));
+        assert!(changed(&mut call));
+        call.on(Message::Told(Told::Call(Some(View { seconds: 4, ..on }))));
+        assert!(!changed(&mut call));
+        call.on(Message::Told(Told::Call(None)));
+        assert!(changed(&mut call));
+    }
+
+    #[test]
+    fn a_transfer_and_a_question() {
+        use crate::logic::transfer::{Progress, Transfer};
+        use crate::ui::confirm::{no_rect, yes_rect};
+        use crate::ui::transfer::{cancel_rect, TransferScreen};
+        let mut screen = TransferScreen::new();
+        let (yes, no, cancel) = (yes_rect().center(), no_rect().center(), cancel_rect().center());
+        // A question is answered by its two buttons.
+        screen.on(Message::Told(Told::Transfer(Some(Progress::named(Transfer::OfferedGet, b"3:log/rust.log")))));
+        assert!(changed(&mut screen));
+        assert_eq!(screen.on(Message::Tap { x: yes.x, y: yes.y }), Some(Wish::Answer(true)));
+        assert_eq!(screen.on(Message::Tap { x: no.x, y: no.y }), Some(Wish::Answer(false)));
+        // A transfer under way can be ended, and its percent moving on
+        // is a change.
+        let receiving = Progress::begun(Transfer::Receiving);
+        screen.on(Message::Told(Told::Transfer(Some(receiving))));
+        assert!(changed(&mut screen));
+        assert_eq!(screen.on(Message::Tap { x: cancel.x, y: cancel.y }), Some(Wish::CancelTransfer));
+        screen.on(Message::Told(Told::Transfer(Some(receiving.at(1, 2)))));
+        assert!(changed(&mut screen));
+        screen.on(Message::Told(Told::Transfer(Some(receiving.at(1, 2)))));
+        assert!(!changed(&mut screen));
+    }
+
+    #[test]
+    fn the_search_for_headphones() {
+        use crate::logic::inquiry::{Found, List};
+        use crate::ui::screen::SearchWish;
+        use crate::ui::search::{again_rect, Kept, Now, Search, Sound, State};
+        use core::cell::Cell;
+        let fetched = Cell::new(0);
+        let list = || {
+            fetched.set(fetched.get() + 1);
+            List::new()
+        };
+        let chosen = || Found::NONE;
+        let mut search = Search::new();
+        let told = |search: &mut Search, state: State, changes: u8| {
+            let now = Now { state, kept: Kept::Unknown, sound: Sound::None, changes, list: &list, chosen: &chosen };
+            assert_eq!(search.on(Message::Told(Told::Search(&now))), None);
+        };
+        // The list is fetched when something about the search changed,
+        // and not again while nothing has.
+        told(&mut search, State::Searching, 1);
+        assert!(changed(&mut search));
+        assert_eq!(fetched.get(), 1);
+        told(&mut search, State::Searching, 1);
+        assert!(!changed(&mut search));
+        assert_eq!(fetched.get(), 1);
+        told(&mut search, State::Searching, 2);
+        assert!(changed(&mut search));
+        assert_eq!(fetched.get(), 2);
+        // After the search has ended its button searches once more.
+        told(&mut search, State::Ended, 2);
+        let again = again_rect().center();
+        assert_eq!(search.on(Message::Tap { x: again.x, y: again.y }), Some(Wish::Search(SearchWish::Again)));
+    }
+
+    #[test]
     fn the_satellite_receiver() {
         let mut position = Position::new();
         // The seconds counting up are a change each time.

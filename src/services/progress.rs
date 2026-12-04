@@ -9,7 +9,7 @@
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use crate::bus;
-use crate::logic::transfer::{Progress, Transfer, NAME_MAX};
+use crate::logic::transfer::{Progress, Transfer};
 
 static NOW: bus::State<Option<Progress>, 1> = bus::State::new(None);
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -51,19 +51,14 @@ pub fn end() {
     NOW.set(None);
 }
 
+/// What is under way, in full.
+pub fn progress() -> Option<Progress> {
+    NOW.get()
+}
+
 /// The transfer under way and how many percent of it are through.
 pub fn now() -> Option<(Transfer, u8)> {
     NOW.get().map(|progress| (progress.what, progress.percent))
-}
-
-/// The name of the file asked about; empty if none is.
-pub fn name() -> ([u8; NAME_MAX], u8) {
-    NOW.get().map_or(([0; NAME_MAX], 0), |progress| progress.name())
-}
-
-/// The number of the pairing asked about.
-pub fn number() -> u32 {
-    NOW.get().map_or(0, |progress| progress.number)
 }
 
 /// For the task that shows it: a reader that is woken when what is

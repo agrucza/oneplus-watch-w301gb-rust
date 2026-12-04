@@ -13,7 +13,8 @@ use embedded_graphics::primitives::Rectangle;
 
 use super::face::Time;
 use super::pages::Page;
-use super::{gps, music, pair};
+use super::{call, gps, music, pair, search};
+use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
 
 /// Everything a screen can be told.
@@ -44,6 +45,12 @@ pub enum Told<'a> {
     Pairing(pair::View),
     /// What the satellite receiver reports.
     Gps(gps::View),
+    /// The phone call there is, if any.
+    Call(Option<call::View>),
+    /// The transfer or question over Bluetooth, if there is one.
+    Transfer(Option<Progress>),
+    /// The search for headphones.
+    Search(&'a search::Now<'a>),
 }
 
 /// What the watch knows of itself and its wearer right now.
@@ -89,6 +96,29 @@ pub enum Wish {
     Sound(usize),
     /// Go to another screen.
     Open(Page),
+    Call(CallWish),
+    /// The wearer's answer to a question over Bluetooth.
+    Answer(bool),
+    /// End the transfer that is under way.
+    CancelTransfer,
+    Search(SearchWish),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SearchWish {
+    /// Play a sound to the headphones that are connected.
+    Sound,
+    /// Search once more.
+    Again,
+    /// Connect to the device at this place of the list.
+    Connect(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CallWish {
+    Answer,
+    /// End the call, or turn down the one that comes in.
+    HangUp,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
