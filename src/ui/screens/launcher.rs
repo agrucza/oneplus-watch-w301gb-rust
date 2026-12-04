@@ -20,10 +20,10 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::menu::Scroll;
+use crate::ui::widgets::scroll::Scroll;
 pub use crate::logic::apps::{App, Recent, APPS, SHELF};
-use super::screen::{Message, Screen, Wish};
-use super::theme::{self, BLACK, BONE, C, CYAN, GREEN, INK_3, SIGNAL, SIZE, STEEL, STEEL_2, YELLOW};
+use crate::ui::screen::{Message, Screen, Wish};
+use crate::ui::theme::{self, BLACK, BONE, C, CYAN, GREEN, INK_3, SIGNAL, SIZE, STEEL, STEEL_2, YELLOW};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_BELL, NW_ICON_COMPASS, NW_ICON_GEAR, NW_ICON_NOTE, NW_ICON_PIN, NW_ICON_PLAY, NW_ICON_POWER, NW_ICON_PULSE, NW_ICON_SIGNAL, NW_TITLE};
 

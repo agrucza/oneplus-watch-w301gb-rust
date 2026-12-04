@@ -2,7 +2,7 @@
 //! page to which. What the stock app does is in docs/hardware-plan.md,
 //! 3.1.
 
-use super::motion::Motion;
+use crate::ui::motion::Motion;
 use crate::ui::gestures::Direction;
 
 /// What the screen shows.
@@ -10,7 +10,7 @@ use crate::ui::gestures::Direction;
 pub enum Page {
     /// The watch face: the first of the pages side by side.
     Face,
-    /// The launcher beside it (`super::launcher`): the last of them.
+    /// The launcher beside it (`crate::ui::screens::launcher`): the last of them.
     /// Every other page is opened from it.
     Launcher,
     /// The page of status text, opened from the launcher.
@@ -27,32 +27,32 @@ pub enum Page {
     /// probably the one to arrange those pages on.
     Cards,
     /// Restart, power off and the way back to the stock firmware
-    /// (`super::power`).
+    /// (`crate::ui::screens::power`).
     Power,
-    /// A time of day being set (`super::picker`), opened from the
+    /// A time of day being set (`crate::ui::dialogs::picker`), opened from the
     /// settings and left by its two buttons.
     Picker,
-    /// The settings app: every setting, as a list (`super::menu`).
+    /// The settings app: every setting, as a list (`screens::settings`).
     Settings,
-    /// What the compass reports (`super::compass`).
+    /// What the compass reports (`crate::ui::screens::compass`).
     Compass,
-    /// The watch's sounds, to play (`super::sounds`).
+    /// The watch's sounds, to play (`crate::ui::screens::sounds`).
     Sounds,
-    /// What is going over Bluetooth (`super::transfer`).
+    /// What is going over Bluetooth (`crate::ui::overlays::transfer`).
     Transfer,
-    /// What the satellite receiver reports (`super::gps`).
+    /// What the satellite receiver reports (`crate::ui::screens::gps`).
     Gps,
-    /// Pairing a new device over Bluetooth (`super::pair`).
+    /// Pairing a new device over Bluetooth (`crate::ui::screens::settings::pair`).
     Pair,
-    /// The paired devices, to look at and to remove (`super::devices`).
+    /// The paired devices, to look at and to remove (`crate::ui::screens::settings::devices`).
     Devices,
-    /// The search for headphones (`super::search`).
+    /// The search for headphones (`crate::ui::screens::settings::search`).
     Search,
-    /// The music player (`super::music`).
+    /// The music player (`crate::ui::screens::music`).
     Music,
-    /// A phone call (`super::call`); it comes up by itself.
+    /// A phone call (`crate::ui::overlays::call`); it comes up by itself.
     Call,
-    /// The day's activity (`super::activity`).
+    /// The day's activity (`crate::ui::screens::activity`).
     Activity,
 }
 

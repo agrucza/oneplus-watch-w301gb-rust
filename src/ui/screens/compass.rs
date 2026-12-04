@@ -11,9 +11,9 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::{PrimitiveStyle, Rectangle, Triangle};
 
-use super::face::{direction, ring_segment};
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, STEEL_2};
+use crate::ui::screens::face::{direction, ring_segment};
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BONE, C, CHROME, CYAN, SIGNAL, STEEL_2};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 

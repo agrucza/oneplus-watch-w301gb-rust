@@ -12,9 +12,11 @@
 
 use embedded_graphics::primitives::Rectangle;
 
-use super::face::Time;
-use super::pages::Page;
-use super::{activity, call, compass, devices, gps, launcher, menu, music, pair, power, search, status};
+use crate::ui::screens::face::Time;
+use crate::ui::pages::Page;
+use super::overlays::call;
+use super::screens::settings::{self as list, devices, pair, search};
+use super::screens::{activity, compass, gps, launcher, music, power, status};
 use crate::logic::settings;
 use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
@@ -140,7 +142,7 @@ pub enum Wish {
     /// Open what the launcher's row stands for.
     Launch(launcher::App),
     /// What a row of the settings list leads to.
-    Menu(menu::Hit),
+    Menu(list::Hit),
     /// The value being set is given up (`None`) or saved: the time in
     /// seconds since midnight, or the number.
     Picked(Option<u32>),

@@ -6,7 +6,7 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_TITLE};
 pub use crate::logic::transfer::NAME_MAX;

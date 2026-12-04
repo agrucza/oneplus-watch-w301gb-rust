@@ -649,7 +649,7 @@ mod controls {
 /// `ui::power`: the rows of the power page.
 #[cfg(test)]
 mod power {
-    use crate::ui::power::{choice_at, row_rect, Choice, CHOICES};
+    use crate::ui::screens::power::{choice_at, row_rect, Choice, CHOICES};
     use embedded_graphics::prelude::*;
 
     #[test]
@@ -693,7 +693,7 @@ mod power {
 
 #[cfg(test)]
 mod face {
-    use crate::ui::face::{draw, overlap, rect, whole, Face, State, Time, ELEMENTS, SIZE};
+    use crate::ui::screens::face::{draw, overlap, rect, whole, Face, State, Time, ELEMENTS, SIZE};
     use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
@@ -902,7 +902,7 @@ mod face {
 #[cfg(test)]
 mod round {
     use crate::ui::theme::{C, SIZE};
-    use crate::ui::{power, status};
+    use crate::ui::screens::{power, status};
     use embedded_graphics::primitives::Rectangle;
 
     fn on_the_glass(r: &Rectangle) -> bool {
@@ -929,7 +929,7 @@ mod round {
 #[cfg(test)]
 mod settings {
     use crate::logic::settings::{within, HeartMonitor, Settings, Tap, FILE_SIZE, LEVELS, TIMEOUTS};
-    use crate::ui::quick::{brightness_rect, display_off_rect, switch_rect, tap_at, SWITCHES};
+    use crate::ui::screens::quick::{brightness_rect, display_off_rect, switch_rect, tap_at, SWITCHES};
     use crate::ui::theme::{C, SIZE};
 
     fn r_right(r: embedded_graphics::primitives::Rectangle) -> i32 {
@@ -959,7 +959,7 @@ mod settings {
                             [Body::NOT_SET, Body { male: Some(true), born: Some(1984), weight_kg: Some(82), height_cm: Some(181) }, Body { male: Some(false), born: None, weight_kg: None, height_cm: Some(100) }][(switches as usize / 3) % 3]
                         },
                         recent: {
-                            use crate::ui::launcher::APPS;
+                            use crate::ui::screens::launcher::APPS;
                             [[None; 3], [Some(APPS[3]), None, None], [Some(APPS[7]), Some(APPS[0]), Some(APPS[5])]][switches as usize % 3]
                         },
                     });
@@ -1093,7 +1093,7 @@ mod settings {
 
 #[cfg(test)]
 mod alerts {
-    use crate::ui::alerts::{card_rect, Alert, Alerts, Kind, SHOWN};
+    use crate::ui::screens::alerts::{card_rect, Alert, Alerts, Kind, SHOWN};
     use crate::ui::theme::{C, SIZE};
 
     #[test]
@@ -1182,7 +1182,7 @@ mod heart {
 
     /// The status page's HEART row (row 7), as text.
     fn row(measuring: bool, status: Option<u32>, bpm: Option<u32>, stopped: Option<Stop>, last: Option<u32>) -> String {
-        use crate::ui::status::{compose, text_of, Status};
+        use crate::ui::screens::status::{compose, text_of, Status};
         let lines = compose(&Status {
             time: None,
             uptime_s: 0,
@@ -1350,7 +1350,7 @@ mod stay {
 
 #[cfg(test)]
 mod picker {
-    use crate::ui::picker::{button_rect, wheels_rect, Outcome, Picker, PITCH};
+    use crate::ui::dialogs::picker::{button_rect, wheels_rect, Outcome, Picker, PITCH};
     use crate::ui::theme::{C, SIZE};
 
     /// Turn a wheel `dy` pixels down in steps of 20 ms, the last
@@ -1501,7 +1501,7 @@ mod picker {
 
 #[cfg(test)]
 mod apollo_messages {
-    use crate::ui::compass::{follow, name, whole_degrees};
+    use crate::ui::screens::compass::{follow, name, whole_degrees};
     use crate::drivers::apollo_messages::{compass, heart_monitor, heart_rate, Day, Readings, COMPASS, DAILY, HEART};
 
     /// The summary of the day's activity as it arrived on the watch
@@ -1629,7 +1629,7 @@ mod apollo_messages {
 
 #[cfg(test)]
 mod body {
-    use crate::ui::picker::{button_rect, Outcome, Picker};
+    use crate::ui::dialogs::picker::{button_rect, Outcome, Picker};
     use crate::logic::settings::{Body, Settings, Tap, FILE_SIZE};
     use crate::drivers::apollo::messages;
 
@@ -1672,7 +1672,7 @@ mod body {
 
     #[test]
     fn the_largest_file_fits() {
-        use crate::ui::launcher::App;
+        use crate::ui::screens::launcher::App;
         let settings = Settings {
             brightness: Some(3),
             display_off_s: 60,
@@ -1722,7 +1722,7 @@ mod body {
 
 #[cfg(test)]
 mod days {
-    use crate::ui::activity::past_rect;
+    use crate::ui::screens::activity::past_rect;
     use crate::ui::theme::{C, SIZE};
     use crate::logic::days::{fetch_due, Date, History, Total, FILE_SIZE, KEPT};
 
@@ -1851,7 +1851,7 @@ mod goal {
 
 #[cfg(test)]
 mod activity {
-    use crate::ui::activity::{hour_rect, Day, View};
+    use crate::ui::screens::activity::{hour_rect, Day, View};
     use crate::ui::theme::{C, SIZE};
     use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
@@ -1906,7 +1906,7 @@ mod activity {
             for step_goal in [0, 6_000, 15_000] {
                 let mut frame = Glass;
                 for past in [[None; 7], [Some((7, u32::MAX)); 7], [Some((0, 0)); 7]] {
-                    crate::ui::activity::draw(&mut frame, &whole, &View { day, step_goal, past });
+                    crate::ui::screens::activity::draw(&mut frame, &whole, &View { day, step_goal, past });
                 }
             }
         }
@@ -1944,7 +1944,7 @@ mod scaled_text {
 
 #[cfg(test)]
 mod launcher {
-    use crate::ui::launcher::{App, Launcher, APPS, UNIT};
+    use crate::ui::screens::launcher::{App, Launcher, APPS, UNIT};
     use crate::ui::theme::{C, SIZE};
 
     /// Drag the list by `dy` (up is negative), slowly, let go and wait
@@ -2079,7 +2079,8 @@ mod launcher {
 
 #[cfg(test)]
 mod menu {
-    use crate::ui::menu::{longest, tap_at, window, Hit, Row, Scroll, ROW, ROWS};
+    use crate::ui::screens::settings::{longest, tap_at, window, Hit, Row, ROW, ROWS};
+    use crate::ui::widgets::scroll::Scroll;
     use crate::logic::settings::Tap;
     use crate::ui::theme::{C, SIZE};
 
@@ -2244,7 +2245,7 @@ mod wav {
 #[cfg(test)]
 mod sounds {
     use crate::logic::sounds::{RECORD, SOUNDS};
-    use crate::ui::sounds::{row_rect, tap_at};
+    use crate::ui::screens::sounds::{row_rect, tap_at};
     use crate::ui::theme::{C, SIZE};
 
     #[test]
@@ -2266,8 +2267,8 @@ mod sounds {
 
 #[cfg(test)]
 mod transfer {
-    use crate::ui::confirm::{answer_at, no_rect, yes_rect};
-    use crate::ui::transfer::{cancel_at, cancel_rect, question};
+    use crate::ui::dialogs::confirm::{answer_at, no_rect, yes_rect};
+    use crate::ui::overlays::transfer::{cancel_at, cancel_rect, question};
     use crate::logic::transfer::{holds_keys, Progress, Transfer, NAME_MAX};
 
     #[test]
@@ -2349,7 +2350,7 @@ mod transfer {
 
 #[cfg(test)]
 mod gps {
-    use crate::ui::gps::degrees;
+    use crate::ui::screens::gps::degrees;
     use crate::drivers::apollo::messages::{gps, gps_time, Gps};
 
     fn varint(field: u8, mut value: u64, into: &mut Vec<u8>) {
@@ -2776,7 +2777,7 @@ mod music_titles {
 /// `ui::music`: the player's page.
 #[cfg(test)]
 mod music_page {
-    use crate::ui::music::*;
+    use crate::ui::screens::music::*;
 
     fn view(count: u8, current: u8) -> View {
         View { state: State::Stopped, count, current, percent: 0, first: first_shown(count as usize, current as usize) as u8, rows: [Row::NONE; ROWS], asking: None, volume: 1, volumes: 4 }
@@ -2815,7 +2816,7 @@ mod music_page {
         let mut asking = view(10, 5);
         asking.asking = Some(Row::new("Song.mp3"));
         assert_eq!(tap_at(227, 80, &asking), None);
-        let (no, yes) = (crate::ui::confirm::no_rect().center(), crate::ui::confirm::yes_rect().center());
+        let (no, yes) = (crate::ui::dialogs::confirm::no_rect().center(), crate::ui::dialogs::confirm::yes_rect().center());
         assert_eq!(tap_at(no.x, no.y, &asking), Some(Tap::Answer(false)));
         assert_eq!(tap_at(yes.x, yes.y, &asking), Some(Tap::Answer(true)));
     }
@@ -2834,11 +2835,11 @@ mod music_page {
 #[cfg(test)]
 mod told_screens {
     use crate::drivers::apollo::messages::Gps;
-    use crate::ui::gps::{Position, View as GpsView};
+    use crate::ui::screens::gps::{Position, View as GpsView};
     use crate::ui::pages::Page;
-    use crate::ui::pair::{devices_rect, search_rect, Pair, State as PairState, View as PairView};
+    use crate::ui::screens::settings::pair::{devices_rect, search_rect, Pair, State as PairState, View as PairView};
     use crate::ui::screen::{Message, Screen, Told, Wish};
-    use crate::ui::sounds::{row_rect, Sounds};
+    use crate::ui::screens::sounds::{row_rect, Sounds};
 
     /// Whether the screen says its picture changed; asking takes that
     /// away.
@@ -2882,7 +2883,7 @@ mod told_screens {
 
     #[test]
     fn a_phone_call() {
-        use crate::ui::call::{hang_up_rect, Call, Sound, View, NUMBER_MAX};
+        use crate::ui::overlays::call::{hang_up_rect, Call, Sound, View, NUMBER_MAX};
         use crate::ui::screen::CallWish;
         let mut call = Call::new();
         // Without a call a tap asks for nothing.
@@ -2905,8 +2906,8 @@ mod told_screens {
     #[test]
     fn a_transfer_and_a_question() {
         use crate::logic::transfer::{Progress, Transfer};
-        use crate::ui::confirm::{no_rect, yes_rect};
-        use crate::ui::transfer::{cancel_rect, TransferScreen};
+        use crate::ui::dialogs::confirm::{no_rect, yes_rect};
+        use crate::ui::overlays::transfer::{cancel_rect, TransferScreen};
         let mut screen = TransferScreen::new();
         let (yes, no, cancel) = (yes_rect().center(), no_rect().center(), cancel_rect().center());
         // A question is answered by its two buttons.
@@ -2930,7 +2931,7 @@ mod told_screens {
     fn the_search_for_headphones() {
         use crate::logic::inquiry::{Found, List};
         use crate::ui::screen::SearchWish;
-        use crate::ui::search::{again_rect, Kept, Now, Search, Sound, State};
+        use crate::ui::screens::settings::search::{again_rect, Kept, Now, Search, Sound, State};
         use core::cell::Cell;
         let fetched = Cell::new(0);
         let list = || {
@@ -2962,8 +2963,8 @@ mod told_screens {
 
     #[test]
     fn the_paired_devices() {
-        use crate::ui::confirm::yes_rect;
-        use crate::ui::devices::{Audio, Device, Devices, Paired};
+        use crate::ui::dialogs::confirm::yes_rect;
+        use crate::ui::screens::settings::devices::{Audio, Device, Devices, Paired};
         use crate::ui::screen::DeviceWish;
         // Three devices, in the table's places 0, 2 and 5.
         let device = |n: usize| [0usize, 2, 5].get(n).map(|&slot| Device { slot, kind: 1, address: [slot as u8; 6], serial: false, name: *b"HEADPHONES                      ", name_len: 10, audio: Audio::Off });
@@ -3017,7 +3018,7 @@ mod told_screens {
 
     #[test]
     fn the_compass_follows_with_a_delay() {
-        use crate::ui::compass::{Compass, Heading};
+        use crate::ui::screens::compass::{Compass, Heading};
         let mut compass = Compass::new();
         let told = |compass: &mut Compass, degrees: f32, now_ms: u64| {
             compass.on(Message::Told(Told::Compass { report: Some(Heading { degrees, calibrated: true }), now_ms }));
@@ -3049,7 +3050,7 @@ mod told_screens {
 
     #[test]
     fn power_is_chosen_first_and_done_by_a_second_tap() {
-        use crate::ui::power::{row_rect, Choice, Power};
+        use crate::ui::screens::power::{row_rect, Choice, Power};
         let mut power = Power::new();
         let (restart, off) = (row_rect(0).center(), row_rect(1).center());
         // The first tap chooses, and asks for nothing.
@@ -3078,7 +3079,7 @@ mod told_screens {
 
     #[test]
     fn the_status_page_names_the_rows_that_changed() {
-        use crate::ui::status::{line_rect, Board, Status, LINES};
+        use crate::ui::screens::status::{line_rect, Board, Status, LINES};
         let status = Status {
             time: None,
             uptime_s: 100,
@@ -3119,7 +3120,7 @@ mod told_screens {
 
     #[test]
     fn the_launcher_asks_for_what_a_row_opens() {
-        use crate::ui::launcher::{Launcher, APPS};
+        use crate::ui::screens::launcher::{Launcher, APPS};
         let mut launcher = Launcher::new([None; 3]);
         let at = launcher.row_rect(APPS[1]).unwrap().center();
         // The app comes onto the shelf, which changes the picture.
@@ -3140,7 +3141,7 @@ mod told_screens {
 
     #[test]
     fn the_settings_list_moves_and_names_what_changed() {
-        use crate::ui::menu::{moving_rect, window, Hit, List};
+        use crate::ui::screens::settings::{moving_rect, window, Hit, List};
         use crate::logic::settings::Tap;
         let settings = crate::logic::settings::Settings::START;
         let mut list = List::new(settings);
@@ -3168,7 +3169,7 @@ mod told_screens {
 
     #[test]
     fn the_picker_gives_its_value_on_save() {
-        use crate::ui::picker::{button_rect, wheels_rect, Picker};
+        use crate::ui::dialogs::picker::{button_rect, wheels_rect, Picker};
         let mut picker = Picker::new("T", 7 * 60 + 30);
         let (cancel, save) = (button_rect(0).center(), button_rect(1).center());
         assert_eq!(picker.on(Message::Tap { x: cancel.x, y: cancel.y }), Some(Wish::Picked(None)));
@@ -3204,8 +3205,8 @@ mod told_screens {
 /// asked for its wishes through `ui::screen`, with no watch behind it.
 #[cfg(test)]
 mod music_screen {
-    use crate::ui::confirm::{no_rect, yes_rect};
-    use crate::ui::music::{button_rect, volume_rect, Music, Row, State};
+    use crate::ui::dialogs::confirm::{no_rect, yes_rect};
+    use crate::ui::screens::music::{button_rect, volume_rect, Music, Row, State};
     use crate::ui::screen::{Message, Player, PlayerWish, Screen, Told, Track, Wish};
     use crate::logic::settings::VOLUMES;
 
@@ -3334,7 +3335,7 @@ mod music_screen {
 /// `ui::devices`: the audio button of a paired device.
 #[cfg(test)]
 mod devices_page {
-    use crate::ui::devices::*;
+    use crate::ui::screens::settings::devices::*;
 
     fn view(audio: Audio) -> View {
         View { count: 3, index: 0, kind: 2, address: [1, 2, 3, 4, 5, 6], serial: false, asking: false, unsaved: false, name: [b'a'; 32], name_len: 4, audio }
@@ -3358,7 +3359,7 @@ mod devices_page {
 /// `ui::alerts`: the Apollo's charge-fault bits.
 #[cfg(test)]
 mod charge_fault {
-    use crate::ui::alerts::Fault;
+    use crate::ui::screens::alerts::Fault;
 
     #[test]
     fn each_bit_is_its_cause_and_the_top_bit_none() {
@@ -3585,8 +3586,8 @@ mod call {
 /// `ui::call`: the call page.
 #[cfg(test)]
 mod call_page {
-    use crate::ui::call::*;
-    use crate::ui::confirm;
+    use crate::ui::overlays::call::*;
+    use crate::ui::dialogs::confirm;
 
     #[test]
     fn the_time() {

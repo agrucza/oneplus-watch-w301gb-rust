@@ -11,9 +11,9 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::pages::Page;
-use super::screen::{Message, Screen, Wish};
-use super::theme::{self, C, CHROME, GREEN, SIGNAL};
+use crate::ui::pages::Page;
+use crate::ui::screen::{Message, Screen, Wish};
+use crate::ui::theme::{self, C, CHROME, GREEN, SIGNAL};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_DIAMOND, NW_ICON_GRID, NW_MONO};
 
@@ -29,8 +29,8 @@ fn look(page: Page) -> Option<Look> {
     Some(match page {
         Page::Faces => Look { title: "FACES", color: SIGNAL, icon: &NW_ICON_DIAMOND, leave: "TAP TO GO BACK" },
         Page::Cards => Look { title: "PAGES", color: GREEN, icon: &NW_ICON_GRID, leave: "TAP TO GO BACK" },
-        // The panels are the settings (`super::settings`) and the alerts
-        // (`super::alerts`).
+        // The panels are the settings (`screens::quick`) and the alerts
+        // (`crate::ui::screens::alerts`).
         Page::Face | Page::Launcher | Page::Status | Page::Above | Page::Below | Page::Power | Page::Picker | Page::Settings | Page::Compass | Page::Sounds | Page::Transfer | Page::Gps | Page::Pair | Page::Devices | Page::Search | Page::Music | Page::Call | Page::Activity => return None,
     })
 }

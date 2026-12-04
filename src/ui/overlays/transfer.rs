@@ -7,9 +7,9 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::confirm::{self, Question};
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
+use crate::ui::dialogs::confirm::{self, Question};
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 use crate::logic::transfer::{Progress, Transfer};
@@ -65,7 +65,7 @@ pub fn cancel_rect() -> Rectangle {
 }
 
 /// The question an offer puts to the wearer, for the confirmation
-/// screen (`super::confirm`); `None` for a transfer under way. `number`
+/// screen (`crate::ui::dialogs::confirm`); `None` for a transfer under way. `number`
 /// is the one a pairing is to be compared by, `name` the file a PC
 /// asks for.
 pub fn question(transfer: Transfer, number: u32, name: ([u8; confirm::NAME_MAX], u8)) -> Option<Question> {

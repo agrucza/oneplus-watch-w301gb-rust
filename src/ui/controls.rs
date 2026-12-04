@@ -7,7 +7,7 @@
 //! reports its presses; short ones are told apart as click and double
 //! click here (`Taps`), long ones by the Apollo.
 
-use super::pages::Page;
+use crate::ui::pages::Page;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Button {

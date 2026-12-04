@@ -1,31 +1,14 @@
-//! Everything on the display. Still flat: the screens' files hold their
-//! drawing, `display` holds the rest; the folders of the design come with
-//! the screens' own interface.
+//! Everything on the display: the display task, the interface every
+//! screen has (`screen`), the screens, and what they share.
 
-pub mod activity;
-pub mod alerts;
-pub mod call;
-pub mod compass;
-pub mod confirm;
 pub mod controls;
-pub mod devices;
+pub mod dialogs;
 pub mod display;
-pub mod face;
 pub mod gestures;
-pub mod gps;
-pub mod launcher;
-pub mod menu;
 pub mod motion;
-pub mod music;
+pub mod overlays;
 pub mod pages;
-pub mod pair;
-pub mod panels;
-pub mod picker;
-pub mod power;
-pub mod quick;
 pub mod screen;
-pub mod search;
-pub mod sounds;
-pub mod status;
+pub mod screens;
 pub mod theme;
-pub mod transfer;
+pub mod widgets;

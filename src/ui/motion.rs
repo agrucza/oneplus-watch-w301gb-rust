@@ -1,7 +1,7 @@
 //! How the picture moves while one page gives way to another under the
 //! finger, and when letting go finishes the change.
 
-use super::face::SIZE;
+use crate::ui::screens::face::SIZE;
 
 /// How the picture moves while one page gives way to another.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

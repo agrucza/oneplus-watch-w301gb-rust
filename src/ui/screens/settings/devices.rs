@@ -7,9 +7,9 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::confirm::{self, Question};
-use super::screen::{DeviceWish, Message, Screen, Told, Wish};
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
+use crate::ui::dialogs::confirm::{self, Question};
+use crate::ui::screen::{DeviceWish, Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
 
@@ -225,7 +225,7 @@ pub fn tap_at(x: i32, y: i32, view: &View) -> Option<Tap> {
 /// The question before a device is removed.
 pub fn question(view: &View) -> Question {
     let detail = if view.serial { ["THIS IS THE PC THAT SENDS", "FIRMWARE AND FETCHES LOGS"] } else { ["IT WILL HAVE TO BE", "PAIRED AGAIN"] };
-    Question { title: "BLUETOOTH", color: SIGNAL, question: "REMOVE DEVICE?", detail, no: "KEEP", yes: "REMOVE", hint: "", number: None, name: ([0; super::confirm::NAME_MAX], 0), danger: true }
+    Question { title: "BLUETOOTH", color: SIGNAL, question: "REMOVE DEVICE?", detail, no: "KEEP", yes: "REMOVE", hint: "", number: None, name: ([0; crate::ui::dialogs::confirm::NAME_MAX], 0), danger: true }
 }
 
 /// An address as it is written, in capitals.

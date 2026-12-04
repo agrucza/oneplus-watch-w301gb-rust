@@ -24,8 +24,7 @@
   "src/drivers/apollo/messages.rs": 1,
   "src/drivers/panel.rs": 1,
   "src/ui/controls.rs": 1,
-  "src/ui/picker.rs": 1,
-  "src/ui/status.rs": 1
+  "src/ui/dialogs/picker.rs": 1
  },
  "layers": {
   "src/bus/shared.rs -> drivers": 1,
@@ -53,7 +52,7 @@
   "src/ui/display.rs -> hal": 5,
   "src/ui/display.rs -> services": 50,
   "src/ui/gestures.rs -> drivers": 1,
-  "src/ui/gps.rs -> drivers": 1
+  "src/ui/screens/gps.rs -> drivers": 1
  },
  "length": {
   "src/drivers/apollo/link.rs": 1467,
@@ -66,6 +65,6 @@
   "src/services/pairing.rs": 656,
   "src/services/storage.rs": 862,
   "src/services/update/server.rs": 1234,
-  "src/ui/display.rs": 1810
+  "src/ui/display.rs": 1814
  }
 }

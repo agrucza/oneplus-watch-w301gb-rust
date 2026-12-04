@@ -33,9 +33,9 @@ mod rings;
 
 use embedded_graphics::primitives::Rectangle;
 
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme;
-pub use super::theme::{whole, SIZE};
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme;
+pub use crate::ui::theme::{whole, SIZE};
 use crate::logic::font::Paint;
 pub use elements::{around, draw, key, overlap, rect, ELEMENTS};
 pub(super) use rings::{direction, ring_segment};

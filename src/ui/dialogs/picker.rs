@@ -18,8 +18,8 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::screen::{Message, Screen, Wish};
-use super::theme::{self, BLACK, BONE, C, CYAN, SIGNAL, STEEL, STEEL_2};
+use crate::ui::screen::{Message, Screen, Wish};
+use crate::ui::theme::{self, BLACK, BONE, C, CYAN, SIGNAL, STEEL, STEEL_2};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_NUMBER};
 

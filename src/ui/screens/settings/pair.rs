@@ -6,9 +6,9 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::pages::Page;
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, YELLOW};
+use crate::ui::pages::Page;
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
 

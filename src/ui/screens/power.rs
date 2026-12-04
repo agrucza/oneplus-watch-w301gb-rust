@@ -6,8 +6,8 @@ use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, SIGNAL, SIZE, YELLOW};
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, SIGNAL, SIZE, YELLOW};
 use crate::logic::font::{Art, Paint};
 use crate::logic::font_data::{NW_ICON_NEXT, NW_ICON_POWER, NW_ICON_SYNC, NW_MONO, NW_TITLE};
 

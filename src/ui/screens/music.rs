@@ -11,10 +11,10 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::confirm::{self, Question};
-use super::screen::{Message, Player, PlayerWish, Screen, Told, Wish};
+use crate::ui::dialogs::confirm::{self, Question};
+use crate::ui::screen::{Message, Player, PlayerWish, Screen, Told, Wish};
 use crate::logic::settings;
-use super::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
@@ -213,7 +213,7 @@ impl Screen for Music {
 
 /// The question before a file is deleted.
 pub fn question() -> Question {
-    Question { title: "MUSIC", color: SIGNAL, question: "DELETE FILE?", detail: ["IT IS TAKEN OFF", "THE WATCH"], no: "KEEP", yes: "DELETE", hint: "", number: None, name: ([0; super::confirm::NAME_MAX], 0), danger: true }
+    Question { title: "MUSIC", color: SIGNAL, question: "DELETE FILE?", detail: ["IT IS TAKEN OFF", "THE WATCH"], no: "KEEP", yes: "DELETE", hint: "", number: None, name: ([0; crate::ui::dialogs::confirm::NAME_MAX], 0), danger: true }
 }
 
 /// The first track to show so that the chosen one is in sight, with

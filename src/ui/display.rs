@@ -21,7 +21,11 @@ use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
 use crate::ui::screen::{Body, CallWish, DeviceWish, Message, Player, PlayerWish, Screen, SearchWish, Told, Track, Wish};
 use crate::logic::settings::{self, Settings};
-use crate::ui::{activity, alerts, call, compass, devices, face, gps, launcher, menu, music, pages, pair, panels, picker, power, quick, search, sounds, status, transfer};
+use crate::ui::dialogs::picker;
+use crate::ui::overlays::{call, transfer};
+use crate::ui::pages;
+use crate::ui::screens::settings::{devices, pair, search};
+use crate::ui::screens::{self, activity, alerts, compass, face, gps, launcher, music, panels, power, quick, sounds, status};
 
 // The pages share out exactly the frames the panel has.
 const _: () = assert!(pages::FRAMES == panel::FRAMES);
@@ -290,7 +294,7 @@ pub(crate) struct Display {
     picker: Option<(picker::Picker, PickFor)>,
     picker_from: Page,
     /// How far the settings app's list is moved.
-    list: menu::List,
+    list: screens::settings::List,
     /// Which page is shown.
     page: Page,
     /// The frame the panel was sent last, whole; `None` before the first
@@ -360,7 +364,7 @@ impl Display {
             activity: activity::Activity::new(),
             picker: None,
             picker_from: Page::Above,
-            list: menu::List::new(shared::settings()),
+            list: screens::settings::List::new(shared::settings()),
             page: Page::Face,
             on_screen: None,
             power: power::Power::new(),
@@ -614,9 +618,9 @@ impl Display {
             Wish::Setting(settings::Tap::PickWeight) => self.pick(PickFor::Weight, log),
             Wish::Setting(settings::Tap::PickHeight) => self.pick(PickFor::Height, log),
             Wish::Setting(tap) => self.set(tap, log),
-            Wish::Menu(menu::Hit::Quick) => self.go_to(Page::Above, log),
-            Wish::Menu(menu::Hit::Pair) => self.go_to(Page::Pair, log),
-            Wish::Menu(menu::Hit::Setting(tap)) => self.grant(Wish::Setting(tap), log),
+            Wish::Menu(screens::settings::Hit::Quick) => self.go_to(Page::Above, log),
+            Wish::Menu(screens::settings::Hit::Pair) => self.go_to(Page::Pair, log),
+            Wish::Menu(screens::settings::Hit::Setting(tap)) => self.grant(Wish::Setting(tap), log),
             Wish::Launch(app) => {
                 let _ = writeln!(log.stamp(), "launcher: {:?} opened", app);
                 if self.launcher.recent() != self.settings.recent {

@@ -1,5 +1,5 @@
 //! The status page: what the watch knows about itself, as a list of
-//! labels and values in the look of `super::theme`.
+//! labels and values in the look of `crate::ui::theme`.
 //!
 //! Under the title stands a line with date and time, then one row for
 //! each thing: its label on the left, its value beside it. Every value is
@@ -16,13 +16,13 @@ use core::fmt::{self, Write};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::primitives::Rectangle;
 
-use super::face::{overlap, Time};
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme::{self, BONE, C, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
+use crate::ui::screens::face::{overlap, Time};
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BONE, C, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
-pub use super::theme::whole;
+pub use crate::ui::theme::whole;
 
 /// What the page shows.
 pub struct Status {
@@ -128,8 +128,8 @@ impl Line {
     }
 }
 
-/// A row's value as text, for tests.
-#[allow(dead_code)]
+/// A row's value as text.
+#[cfg(test)]
 pub fn text_of(line: &Line) -> &str {
     line.as_str()
 }

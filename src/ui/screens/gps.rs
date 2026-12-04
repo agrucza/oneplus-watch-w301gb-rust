@@ -7,8 +7,8 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::screen::{Message, Screen, Told, Wish};
-use super::theme::{self, BONE, CHROME, CYAN, GREEN, STEEL, STEEL_2, YELLOW};
+use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BONE, CHROME, CYAN, GREEN, STEEL, STEEL_2, YELLOW};
 use crate::drivers::apollo::messages::Gps;
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};

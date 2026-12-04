@@ -5,9 +5,9 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
-use super::confirm;
-use super::screen::{CallWish, Message, Screen, Told, Wish};
-use super::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL, YELLOW};
+use crate::ui::dialogs::confirm;
+use crate::ui::screen::{CallWish, Message, Screen, Told, Wish};
+use crate::ui::theme::{self, BLACK, BONE, CHROME, GREEN, SIGNAL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_MONO, NW_NUMBER, NW_TITLE};
 
