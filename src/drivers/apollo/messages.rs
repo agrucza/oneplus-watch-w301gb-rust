@@ -774,7 +774,7 @@ impl<'a> Iterator for Fields<'a> {
 }
 
 /// The latest sensor values the Apollo has reported.
-#[derive(Default, Clone, Copy)]
+#[derive(Default, Clone, Copy, PartialEq)]
 pub struct Readings {
     /// Percent, millivolts, USB power present.
     pub battery: Option<(u32, f32, bool)>,

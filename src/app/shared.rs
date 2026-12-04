@@ -7,8 +7,9 @@
 //! hardware, so all they share is here:
 //!
 //! - `State`: what the main task knows that the display shows. The main
-//!   task puts a fresh copy here on every pass; the display task takes a
-//!   copy when it draws.
+//!   task sets it on every pass; it is a state on the bus (`crate::bus`),
+//!   so the display task is woken when it differs from the one before.
+//!   The same goes for the sound that plays and the past days' steps.
 //! - Events for the screen (clicks, wrist gestures, alerts), in a short
 //!   queue. A full queue drops the newest event; that is counted, and the
 //!   main task says so in the log. Light readings, four a second, have a
@@ -24,14 +25,15 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::channel::Channel;
+
+use crate::bus;
 
 use super::alerts::Alert;
 use super::controls::Action;
 use super::settings::Settings;
 use crate::drivers::apollo::messages::{Readings, WristGesture};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct State {
     /// The Apollo's latest sensor values; `None` without an Apollo.
     pub readings: Option<Readings>,
@@ -61,35 +63,36 @@ pub enum Event {
     Wake(&'static str),
 }
 
-static STATE: Mutex<CriticalSectionRawMutex, Cell<State>> = Mutex::new(Cell::new(State {
+static STATE: bus::State<State, 1> = bus::State::new(State {
     readings: None,
     lux: None,
     bluetooth_connected: false,
     measuring_heart: false,
     heart_stopped: None,
     stays: false,
-}));
-static EVENTS: Channel<CriticalSectionRawMutex, Event, 8> = Channel::new();
+});
+static EVENTS: bus::Commands<Event, 8> = bus::Commands::new();
 /// Light readings in lux, apart from the other events.
-static LIGHT: Channel<CriticalSectionRawMutex, u32, 4> = Channel::new();
+static LIGHT: bus::Commands<u32, 4> = bus::Commands::new();
 /// Events that found the queue full, since the last look.
 static LOST: AtomicU32 = AtomicU32::new(0);
 static VISIBLE: AtomicBool = AtomicBool::new(true);
 static POWER_OFF: AtomicBool = AtomicBool::new(false);
 static COMPASS: AtomicBool = AtomicBool::new(false);
 static GPS: AtomicBool = AtomicBool::new(false);
-/// The sound asked for and the sound playing, as numbers in
-/// `sounds::SOUNDS`; `NO_SOUND` for none.
+/// The sound asked for, as a number in `sounds::SOUNDS`; `NO_SOUND` for
+/// none.
 static SOUND: AtomicU8 = AtomicU8::new(NO_SOUND);
-static PLAYING: AtomicU8 = AtomicU8::new(NO_SOUND);
 const NO_SOUND: u8 = 0xFF;
+/// The sound that plays, as a number in `sounds::SOUNDS`.
+static PLAYING: bus::State<Option<u8>, 1> = bus::State::new(None);
 
 pub fn set_state(state: State) {
-    STATE.lock(|cell| cell.set(state));
+    STATE.set(state);
 }
 
 pub fn state() -> State {
-    STATE.lock(|cell| cell.get())
+    STATE.get()
 }
 
 /// Hand an event to the display task. A light reading that finds its
@@ -98,10 +101,10 @@ pub fn state() -> State {
 pub fn send(event: Event) {
     match event {
         Event::Light(lux) => {
-            let _ = LIGHT.try_send(lux);
+            let _ = LIGHT.send(lux);
         }
         event => {
-            if EVENTS.try_send(event).is_err() {
+            if !EVENTS.send(event) {
                 LOST.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -122,15 +125,44 @@ pub fn nudge() {
     NEWS.signal(());
 }
 
-/// Wait until there is an event for the screen, `limit` at most.
-pub async fn wait_event(limit: embassy_time::Duration) {
-    let any = embassy_futures::select::select3(EVENTS.ready_to_receive(), LIGHT.ready_to_receive(), NEWS.wait());
-    let _ = embassy_time::with_timeout(limit, any).await;
+/// The display task's ear: what it is woken by while it waits.
+pub struct Inbox {
+    state: Option<bus::Watcher<State, 1>>,
+    playing: Option<bus::Watcher<Option<u8>, 1>>,
+    past_days: Option<bus::Watcher<PastDays, 1>>,
+}
+
+impl Inbox {
+    /// For the one task that draws.
+    pub fn new() -> Self {
+        Self { state: STATE.watch(), playing: PLAYING.watch(), past_days: PAST_DAYS.watch() }
+    }
+
+    /// Wait until there is something for the screen, `limit` at most:
+    /// an event, a light reading, a nudge, or a change of what the
+    /// main task has set (`State`, the sound that plays, the past
+    /// days).
+    pub async fn wait(&mut self, limit: embassy_time::Duration) {
+        use embassy_futures::select::{select, select3};
+        let queued = select3(EVENTS.waiting(), LIGHT.waiting(), NEWS.wait());
+        let set = select3(changed(&mut self.state), changed(&mut self.playing), changed(&mut self.past_days));
+        let _ = embassy_time::with_timeout(limit, select(queued, set)).await;
+    }
+}
+
+/// Wait for a change through `watcher`; for ever if there is none.
+async fn changed<T: Clone + PartialEq + 'static>(watcher: &mut Option<bus::Watcher<T, 1>>) {
+    match watcher {
+        Some(watcher) => {
+            watcher.changed().await;
+        }
+        None => core::future::pending().await,
+    }
 }
 
 /// The next event for the screen, if there is one.
 pub fn next_event() -> Option<Event> {
-    EVENTS.try_receive().ok().or_else(|| LIGHT.try_receive().ok().map(Event::Light))
+    EVENTS.take().or_else(|| LIGHT.take().map(Event::Light))
 }
 
 pub fn set_visible(visible: bool) {
@@ -185,13 +217,12 @@ pub fn take_sound() -> Option<usize> {
 
 /// Say which sound plays, for the page that lists them.
 pub fn set_playing(n: Option<usize>) {
-    PLAYING.store(n.map_or(NO_SOUND, |n| n as u8), Ordering::Relaxed);
+    PLAYING.set(n.map(|n| n as u8));
 }
 
 /// The sound that plays, if one does.
 pub fn playing() -> Option<usize> {
-    let n = PLAYING.load(Ordering::Relaxed);
-    (n != NO_SOUND).then_some(n as usize)
+    PLAYING.get().map(|n| n as usize)
 }
 
 /// Ask the main task to have the Apollo switch the watch off.
@@ -207,16 +238,16 @@ pub fn take_power_off() -> bool {
 /// The steps of the seven days before today, the latest last, each
 /// with its weekday (1 = Monday); `None` for a day without a count.
 pub type PastDays = [Option<(u8, u32)>; 7];
-static PAST_DAYS: Mutex<CriticalSectionRawMutex, Cell<PastDays>> = Mutex::new(Cell::new([None; 7]));
+static PAST_DAYS: bus::State<PastDays, 1> = bus::State::new([None; 7]);
 
 /// The past days as the main task last put them.
 pub fn past_days() -> PastDays {
-    PAST_DAYS.lock(|cell| cell.get())
+    PAST_DAYS.get()
 }
 
 /// Put the past days there for the display task (the main task).
 pub fn set_past_days(days: PastDays) {
-    PAST_DAYS.lock(|cell| cell.set(days));
+    PAST_DAYS.set(days);
 }
 
 static SETTINGS: Mutex<CriticalSectionRawMutex, Cell<Settings>> = Mutex::new(Cell::new(Settings::START));

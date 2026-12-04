@@ -735,11 +735,6 @@ impl WearView {
     }
 }
 
-/// How long the main loop waits for something from the Bluetooth chip
-/// before its next pass: while anything is under way, and while the
-/// display is dark and nothing is. The second is bounded by what the
-/// loop does by the clock: the light sensor every 250 ms and the
-/// Apollo's heartbeat every second.
 /// How long the display task waits for news while the display is dark.
 /// Long, so that it does not end a stop for nothing: news ends the wait.
 const DARK_WAIT: Duration = Duration::from_secs(10);
@@ -767,14 +762,16 @@ const NAP_REPORT: Duration = Duration::from_secs(60);
 /// How long the main loop waits between passes while the processor may
 /// stop; a button or the Apollo ends the wait at once.
 const STOP_WAIT: Duration = Duration::from_secs(5);
+/// How long the main loop waits for something from the Bluetooth chip
+/// before its next pass: while anything is under way, and while the
+/// display is dark and nothing is.
 const BUSY_WAIT: Duration = Duration::from_millis(20);
 const QUIET_WAIT: Duration = Duration::from_millis(200);
 /// How often the watch vibrates for a call that comes in: two pulses
 /// of 0.4 s each time.
 const RING_EVERY: Duration = Duration::from_secs(2);
 
-/// The display goes dark after this long without a finger or a button.
-/// A value of our own; it becomes a setting once there are settings.
+// One brightness for each step the settings know.
 const _: () = assert!(settings::LEVELS as usize == BRIGHTNESS.len());
 
 /// How often the watch face is looked at for something that moved: about
@@ -2390,7 +2387,6 @@ impl Screen {
     }
 }
 
-/// How often the light sensor is read.
 /// How long after the message to the Apollo the STM32 switches itself
 /// off: time for the Apollo's acknowledgement (31 ms when measured) and
 /// for the log file.
@@ -2572,6 +2568,7 @@ impl Sensors {
 #[embassy_executor::task]
 async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! {
     let mut log = Log::get();
+    let mut inbox = shared::Inbox::new();
     let mut gestures = Gestures::new();
     // How often the loop went round, for the log.
     let (mut display_passes, mut display_passes_since) = (0u32, Instant::now());
@@ -2951,7 +2948,7 @@ async fn display_task(mut screen: Screen, mut touch: Option<touch::Touch>) -> ! 
         } else {
             // Dark: nothing to do until the main task has news (a button,
             // a wrist gesture, a request to switch off).
-            shared::wait_event(DARK_WAIT).await;
+            inbox.wait(DARK_WAIT).await;
         }
     }
 }

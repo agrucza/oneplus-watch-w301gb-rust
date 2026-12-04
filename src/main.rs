@@ -27,6 +27,7 @@
 mod app;
 mod board;
 mod boot;
+mod bus;
 mod drivers;
 mod hal;
 mod log;

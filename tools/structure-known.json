@@ -24,7 +24,7 @@
   "src/drivers/audio.rs -> services": 1
  },
  "length": {
-  "src/app.rs": 3928,
+  "src/app.rs": 3925,
   "src/app/face.rs": 613,
   "src/app/settings.rs": 530,
   "src/drivers/apollo/link.rs": 1420,
