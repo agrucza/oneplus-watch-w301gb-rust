@@ -211,13 +211,7 @@ pub struct Resources {
     pub _mosi: Peri<'static, peripherals::PA7>,
 }
 
-/// A lock the owner hands in: an exchange of a block is not begun while
-/// somebody else holds it, and nobody else gets it while one is under way.
-pub type Gate = &'static embassy_sync::mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, ()>;
-
 pub struct Apollo {
-    /// Held for each exchange of a block (see `Gate`).
-    gate: Gate,
     request: Input<'static>,
     ready: Output<'static>,
     have_data: Output<'static>,
@@ -352,7 +346,7 @@ pub struct Apollo {
 
 impl Apollo {
     /// Set up the link and let the Apollo run (reset pulse, then released).
-    pub async fn start(r: Resources, gate: Gate) -> Option<Self> {
+    pub async fn start(r: Resources) -> Option<Self> {
         let rx = cortex_m::singleton!(: [u8; BLOCK] = [0; BLOCK])?;
         let tx = cortex_m::singleton!(: [u8; BLOCK] = [0; BLOCK])?;
         unsafe {
@@ -382,7 +376,6 @@ impl Apollo {
         Timer::after_millis(2).await;
         reset.set_high();
         Some(Self {
-            gate,
             request,
             ready,
             have_data,
@@ -487,9 +480,6 @@ impl Apollo {
 
     /// Receive one block the Apollo has announced. False on timeout.
     async fn receive_block(&mut self) -> bool {
-        // Not while the owner's other work holds the gate (drawing).
-        let gate = self.gate;
-        let _turn = gate.lock().await;
         self.idle();
         unsafe {
             write_volatile((DMAMUX1 + 4 * (RX_CHANNEL - 1)) as *mut u32, REQUEST_SPI1_RX);
@@ -511,8 +501,6 @@ impl Apollo {
 
     /// Send the block in `self.tx`. False on timeout.
     async fn send_block(&mut self) -> bool {
-        let gate = self.gate;
-        let _turn = gate.lock().await;
         self.idle();
         unsafe {
             write_volatile((DMAMUX1 + 4 * (TX_CHANNEL - 1)) as *mut u32, REQUEST_SPI1_TX);

@@ -121,7 +121,7 @@ pub async fn run(spawner: Spawner, board: Board) {
             let _ = writeln!(log.stamp(), "audio codec supply (PB1) held off");
         }
         let _ = log.flush();
-        let mut apollo = apollo::Apollo::start(board.apollo, crate::services::turn::gate()).await;
+        let mut apollo = apollo::Apollo::start(board.apollo).await;
         if let Some(apollo) = apollo.as_mut() {
             apollo.set_revision(revision);
         }

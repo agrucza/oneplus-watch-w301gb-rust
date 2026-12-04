@@ -16,7 +16,6 @@
   "src/services/search.rs": 14,
   "src/services/storage.rs": 15,
   "src/services/tone.rs": 3,
-  "src/services/turn.rs": 1,
   "src/system/card.rs": 2,
   "src/system/start.rs": 1,
   "src/ui/display.rs": 2
@@ -43,17 +42,17 @@
   "src/system/sensors.rs -> services": 1,
   "src/system/sound.rs -> services": 11,
   "src/system/sound.rs -> ui": 1,
-  "src/system/start.rs -> services": 3,
+  "src/system/start.rs -> services": 2,
   "src/system/start.rs -> ui": 1,
   "src/ui/display.rs -> boot": 4,
   "src/ui/display.rs -> drivers": 4,
   "src/ui/display.rs -> hal": 5,
-  "src/ui/display.rs -> services": 61,
+  "src/ui/display.rs -> services": 52,
   "src/ui/gestures.rs -> drivers": 1,
   "src/ui/gps.rs -> drivers": 1
  },
  "length": {
-  "src/drivers/apollo/link.rs": 1479,
+  "src/drivers/apollo/link.rs": 1467,
   "src/drivers/apollo/messages.rs": 1214,
   "src/drivers/audio.rs": 1029,
   "src/drivers/cypress.rs": 530,
@@ -64,7 +63,7 @@
   "src/services/storage.rs": 933,
   "src/services/update/server.rs": 1234,
   "src/system/main_loop.rs": 544,
-  "src/ui/display.rs": 2107,
+  "src/ui/display.rs": 2094,
   "src/ui/face.rs": 613,
   "src/ui/settings.rs": 530
  }

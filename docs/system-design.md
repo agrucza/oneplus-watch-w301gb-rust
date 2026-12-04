@@ -155,7 +155,8 @@ milliseconds, the Apollo takes it for the next block. No piece of
 drawing is that short, so (a) cannot replace the lock, and (b) is
 more than is needed. What fits is a third way: the line is dropped
 in the interrupt that ends the transfer, as the frame's start already
-is. Not built; it has to be tried on the watch.
+is. Built in two steps (the interrupts, then the lock taken out);
+not yet tried on the watch.
 
 **Decision D2.** Proposed before that finding: (a), because with one level nothing ever
 runs in the middle of anything else, which keeps every unit simple;

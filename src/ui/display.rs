@@ -1728,20 +1728,16 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
         while let Some(event) = shared::next_event() {
             match event {
                 shared::Event::Act(action) => {
-                    let _turn = crate::services::turn::take().await;
                     screen.act(action, &mut log).await
                 }
                 shared::Event::Wrist(gesture) => {
-                    let _turn = crate::services::turn::take().await;
                     screen.gesture(gesture, &mut log).await;
                 }
                 shared::Event::Light(lux) => screen.ambient(lux),
                 shared::Event::Alert(alert, show) => {
-                    let _turn = crate::services::turn::take().await;
                     screen.alert(alert, show, &mut log).await;
                 }
                 shared::Event::Wake(why) => {
-                    let _turn = crate::services::turn::take().await;
                     screen.wake(why, &mut log).await;
                 }
             }
@@ -1832,7 +1828,6 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
                     } else if screen.page != Page::Call {
                         screen.call_back = Page::Face;
                     }
-                    let _turn = crate::services::turn::take().await;
                     let _ = writeln!(log.stamp(), "display: a phone call is shown");
                     if !screen.open(Page::Call, &mut log).await {
                         let _ = writeln!(log.stamp(), "display: the panel did not take the command");
@@ -1855,7 +1850,6 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
                 }
                 screen.active_at = Instant::now();
                 if screen.page != Page::Transfer || !screen.visible {
-                    let _turn = crate::services::turn::take().await;
                     let _ = writeln!(log.stamp(), "display: a transfer over Bluetooth is shown");
                     if !screen.open(Page::Transfer, &mut log).await {
                         let _ = writeln!(log.stamp(), "display: the panel did not take the command");
@@ -2000,7 +1994,6 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
         // A panel that did not come up when the display was lit is tried
         // again, for as long as the display is wanted.
         if screen.visible && screen.panel.retry_due() {
-            let _turn = crate::services::turn::take().await;
             screen.panel_visible(true, &mut log).await;
         }
         // The touch controller sleeps while the display is dark.
@@ -2032,7 +2025,6 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
         }
         let touched = touch.as_mut().and_then(|touch| touch.poll(&mut log));
         if touch.as_mut().is_some_and(|touch| touch.take_large_object()) {
-            let _turn = crate::services::turn::take().await;
             screen.covered(&mut log).await;
         }
         let gesture = gestures.feed(touched, Instant::now());
@@ -2054,14 +2046,9 @@ pub(crate) async fn display_task(mut screen: Screen, mut touch: Option<touch::To
             // begun goes back when the display shows again.
             screen.let_go();
         }
-        {
-            // Not while a block is being exchanged with the Apollo; see
-            // `services::turn`.
-            let _turn = crate::services::turn::take().await;
-            screen.fade(&mut log).await;
-            screen.idle(&mut log).await;
-            screen.update(state.readings.as_ref(), state.lux, state.bluetooth_connected, state.measuring_heart, &mut log).await;
-        }
+        screen.fade(&mut log).await;
+        screen.idle(&mut log).await;
+        screen.update(state.readings.as_ref(), state.lux, state.bluetooth_connected, state.measuring_heart, &mut log).await;
         display_passes += 1;
         if display_passes_since.elapsed() >= Duration::from_secs(30) {
             let _ = writeln!(log.stamp(), "display task: {} passes in 30 s", display_passes);
