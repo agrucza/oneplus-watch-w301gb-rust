@@ -1618,6 +1618,44 @@ carries the address, a byte for connected and a reason):
   trying for about 10 s.
 Only the loss out of reach names itself, by 0x0011 with reason 0x08.
 
+Built on that (2026-12-05, not seen on the watch; the numbers are a
+first value, the user has not settled them): the question in the same
+millisecond as the close is gone. A connection that ends stays ended
+until the phone connects or the watch starts again (the user's
+decision), unless the chip says that the phone's link was lost by a
+timeout: then the phone is asked again 30 s after the loss, then 60,
+120 and 300 s after the question before, then every 900 s for as long
+as it stays away, and also when the display comes on, at most once
+in 60 s. The same row runs after the question at the chip's set-up.
+The Bluetooth link is woken from its sleep for a question
+(`link_care`). It ends when the hands-free connection is up. The log
+names the reason of every link of the phone that goes. Still to be
+measured, a row each: whether the two endings without a reason look
+alike every time once the watch no longer asks at once, and whether
+the phone comes back by itself after its Bluetooth was off.
+
+Measured with that image, in rows (2026-12-05):
+- Ended in the phone's settings, three times: 0x0302, 0x0604 with
+  `00` 14 to 16 ms later, and 0x0011 with reason 0x13 0.11 to 0.21 s
+  after the close. The watch did not ask; the phone was connected by
+  hand each time.
+- Bluetooth switched off on the phone, four times: 0x0302, then
+  nothing for 2.1 s, then 0x0604 with `13` and 15 ms later 0x0011
+  with reason 0x13 (in one of the four the 0x0011 did not come). The
+  phone was back 96 to 111 s after the close each time, after 30 s
+  off, a minute of waiting and a connection by hand; that it would
+  come back by itself within the minute was not seen.
+- So both endings carry reason 0x13 once the watch leaves them
+  alone, and they differ in the 0x0604 packet: `00` at once for an
+  ending in the settings, `13` two seconds later for Bluetooth off,
+  seven of seven.
+- Out of reach, once: 0x0011 with reason 0x08 23 ms after the close;
+  the questions went out 30.0 s after the loss and 60.2 s after the
+  first, each given up after 10.2 s (0x0302 for handle 0); the third,
+  123 s after the second (the link slept and is looked at every 5 s),
+  found the phone: connection up 0.86 s later, the row ended. The
+  user saw the phone connected without having touched it.
+
 A record is removed with 0x0006 and its id, then the slot's id zeroed
 and the file saved. Every 30 minutes the stock app asks 0x0013 and
 switches the chip off and on after four unanswered.

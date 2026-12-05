@@ -216,7 +216,10 @@ impl LinkCare {
             // The chip has said nothing for long: the link is woken to
             // ask whether it is still there (below).
             let ask = !chip_calls && self.quiet_since.is_some() && self.chip_down.is_none() && self.chip_heard_at.elapsed() >= ALIVE_EVERY;
-            if self.quiet_since.is_none() || chip_calls || ask {
+            // The time has come to ask the phone for its connection
+            // again (`services::calls`).
+            let phone = server.calls.due();
+            if self.quiet_since.is_none() || chip_calls || ask || phone {
                 let opened = link.open();
                 self.woke_at = Instant::now();
                 if self.naps > 0 && (self.naps_since.elapsed() >= NAP_REPORT || !(opened && chip_calls)) {
@@ -256,7 +259,7 @@ impl LinkCare {
                         if opened { "awake" } else { "could NOT be woken" },
                         self.asleep_since.elapsed().as_secs(),
                         self.stop_waits,
-                        if chip_calls { "the chip called" } else if ask { "to ask the chip whether it is there" } else { "the quiet ended" }
+                        if chip_calls { "the chip called" } else if ask { "to ask the chip whether it is there" } else if phone { "to ask the phone for its connection" } else { "the quiet ended" }
                     );
                 }
                 self.quiet_since = None;

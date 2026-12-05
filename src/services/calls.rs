@@ -16,11 +16,18 @@
 //! The phone does not come back by itself after the watch has started
 //! again or the connection was lost (seen by the user), and the stock
 //! firmware leaves the way back to the phone's companion app, which
-//! this firmware has no use of. A trial, the user's decision: the
-//! phone is asked for the hands-free connection (0x0301, which the
-//! stock firmware sends once that app has connected) once when the
-//! chip has been set up and once when a connection that was up has
-//! closed, and never again by itself. The phone is the device whose
+//! this firmware has no use of. So the phone is asked for the
+//! hands-free connection from here (0x0301, which the stock firmware
+//! sends once that app has connected): once when the chip has been set
+//! up, and again and again, at growing distances (`ASK_AFTER`), after
+//! the chip has said that the link to the phone was lost by a timeout
+//! (0x0011 with reason 0x08: the phone out of reach, measured) or
+//! after the question at the set-up; while that goes on, also when
+//! the display comes on, at most once in `ASK_LIT_APART`. A
+//! connection that ends any other way stays ended until the phone
+//! connects or the watch starts again (the user's decision): ended
+//! in the phone's settings and Bluetooth switched off on the phone
+//! both come without a reason. The phone is the device whose
 //! hands-free connection last came up; its address is kept in a file
 //! (`phone_file`), since the table of paired devices does not say
 //! which of them is a phone.
@@ -30,7 +37,7 @@
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use embassy_time::Instant;
+use embassy_time::{Duration, Instant};
 
 use crate::bus;
 use crate::drivers::cypress::Link;
@@ -44,13 +51,34 @@ use crate::services::{pairing, storage};
 const PHONE_DIR: &str = "LOG";
 const PHONE_FILE: &str = "RUST.PHN";
 
-/// Why the phone is asked for the hands-free connection.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Why {
-    /// The chip has been set up, at a start or after it started again.
-    SetUp,
-    /// A connection that was up has closed.
-    Lost,
+/// The chip says that a link to a device has come or gone: the
+/// device's address first byte first, 1 for come, and a reason.
+const EVT_LINK: u16 = 0x0011;
+/// The reason of a link that was lost by a timeout.
+const REASON_TIMEOUT: u8 = 0x08;
+
+/// After a loss the phone is asked for its connection again after
+/// these many seconds, each counted from the question before; the
+/// last one holds for as long as the phone stays away. A question to
+/// a phone that is not there keeps the chip trying for about 10 s
+/// (measured).
+const ASK_AFTER: [u64; 5] = [30, 60, 120, 300, 900];
+/// While that goes on, a display that comes on asks too, but not
+/// within this long of the question before.
+const ASK_LIT_APART: Duration = Duration::from_secs(60);
+
+/// The phone is being asked for its connection again and again.
+#[derive(Clone, Copy)]
+struct Asking {
+    /// How many questions have gone out since the loss.
+    asked: usize,
+    last: Instant,
+}
+
+impl Asking {
+    fn due(&self) -> bool {
+        self.last.elapsed().as_secs() >= ASK_AFTER[self.asked.min(ASK_AFTER.len() - 1)]
+    }
 }
 
 /// The call, for the display task.
@@ -146,16 +174,20 @@ pub struct Calls {
     /// The device a hands-free connection is being opened to, as the
     /// chip names it (last byte first).
     opening: Option<[u8; 6]>,
-    /// The hands-free connection is up.
-    up: bool,
     /// The phone: the device whose hands-free connection last came up,
     /// the same way round. Read from its file at the first set-up.
     phone: Option<[u8; 6]>,
     phone_read: bool,
     /// The phone is another one than the file says.
     keep: bool,
-    /// The phone is to be asked for the hands-free connection.
-    ask: Option<Why>,
+    /// The chip has been set up: the phone is to be asked for the
+    /// hands-free connection.
+    ask: bool,
+    /// The phone is asked again and again, since a loss or since the
+    /// question at the set-up.
+    asking: Option<Asking>,
+    /// The display was lit at the last pass.
+    lit: bool,
 }
 
 /// The phone the file names, if there is a whole one.
@@ -205,7 +237,7 @@ fn paired_slot(address: [u8; 6]) -> Option<usize> {
 
 impl Calls {
     pub const fn new() -> Self {
-        Self { call: Call::new(), tell: false, opening: None, up: false, phone: None, phone_read: false, keep: false, ask: None }
+        Self { call: Call::new(), tell: false, opening: None, phone: None, phone_read: false, keep: false, ask: false, asking: None, lit: false }
     }
 
     /// True while a call comes in and is neither answered nor gone.
@@ -232,6 +264,11 @@ impl Calls {
     /// Take a packet from the chip if it belongs to the hands-free
     /// connection. Neither the phone's address nor a number is logged.
     pub fn event(&mut self, opcode: u16, payload: &[u8], log: &mut Log) -> bool {
+        if opcode == EVT_LINK {
+            self.link_gone(payload, log);
+            // Not taken: the packet is logged as it is, as before.
+            return false;
+        }
         let before = self.call;
         let Some(seen) = self.call.event(opcode, payload) else {
             return false;
@@ -261,25 +298,60 @@ impl Calls {
         match (opcode, seen) {
             (call::EVT_OPEN, _) => self.opening = call::opened_to(payload),
             (call::EVT_CONNECTED, Seen::Connection(_)) => {
-                self.up = true;
+                if self.asking.take().is_some() {
+                    let _ = writeln!(log.stamp(), "calls: the phone is back; it is no longer asked for its connection");
+                }
                 if self.opening.is_some() && self.opening != self.phone {
                     self.phone = self.opening;
                     self.keep = true;
                 }
             }
-            (_, Seen::Closed) => {
-                // Only a connection that was up is asked for again: one
-                // that closes while it is being opened would be asked
-                // for without end.
-                if core::mem::take(&mut self.up) {
-                    self.ask = Some(Why::Lost);
-                }
-                self.opening = None;
-            }
+            (_, Seen::Closed) => self.opening = None,
             _ => {}
         }
         self.publish(&before);
         true
+    }
+
+    /// The chip's word that a link has come or gone. If it is the
+    /// phone's link that has gone, the reason says whether the phone
+    /// is asked for its connection again.
+    fn link_gone(&mut self, payload: &[u8], log: &mut Log) {
+        let &[a, b, c, d, e, f, 0, reason, ..] = payload else {
+            return;
+        };
+        if self.phone != Some([f, e, d, c, b, a]) {
+            return;
+        }
+        let lost = reason == REASON_TIMEOUT;
+        if lost && self.asking.is_none() {
+            self.asking = Some(Asking { asked: 0, last: Instant::now() });
+        }
+        let _ = writeln!(log.stamp(), "calls: the link to the phone has gone, reason {:#04x}: {}", reason, if lost { "lost; the phone is asked for its connection again, first in 30 s" } else { "not a loss; the phone is not asked" });
+    }
+
+    /// True when the time has come to ask the phone for its
+    /// connection again: the main loop wakes the Bluetooth link for it.
+    pub fn due(&self) -> bool {
+        self.call.handle.is_none() && self.asking.is_some_and(|asking| asking.due())
+    }
+
+    /// Ask the phone for the hands-free connection, if a device is
+    /// known as the phone and still paired. True if the question went
+    /// out.
+    async fn ask_phone(&mut self, link: &mut Link, why: &str, log: &mut Log) -> bool {
+        let line = log.stamp();
+        let mut asked = false;
+        let _ = match (self.phone, self.phone.and_then(paired_slot)) {
+            (None, _) => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): no device is known as the phone yet", why),
+            (Some(_), None) => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): the device kept as the phone is no longer paired", why),
+            (Some(phone), Some(slot)) => {
+                asked = link.send(call::CMD_CONNECT, &phone).await;
+                writeln!(line, "calls: the phone, the device in slot {}, is asked for the hands-free connection ({}): {}", slot, why, if asked { "sent" } else { "NOT sent" })
+            }
+        };
+        let _ = log.flush();
+        asked
     }
 
     /// Send what is owed to the chip. Called by the main loop every
@@ -291,8 +363,8 @@ impl Calls {
             self.call = Call::new();
             self.tell = false;
             self.opening = None;
-            self.up = false;
-            self.ask = Some(Why::SetUp);
+            self.ask = true;
+            self.asking = None;
             self.publish(&before);
         }
         if !self.phone_read && storage::files().is_some() {
@@ -307,19 +379,29 @@ impl Calls {
                 keep_phone(phone, log);
             }
         }
-        if self.ask.is_some() && self.phone_read && link.is_open() {
-            let why = if self.ask.take() == Some(Why::SetUp) { "the chip is set up" } else { "its connection was lost" };
-            let line = log.stamp();
-            let _ = match (self.phone, self.phone.and_then(paired_slot)) {
-                _ if self.call.handle.is_some() => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): there is one", why),
-                (None, _) => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): no device is known as the phone yet", why),
-                (Some(_), None) => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): the device kept as the phone is no longer paired", why),
-                (Some(phone), Some(slot)) => {
-                    let sent = link.send(call::CMD_CONNECT, &phone).await;
-                    writeln!(line, "calls: the phone, the device in slot {}, is asked for the hands-free connection ({}): {}", slot, why, if sent { "sent" } else { "NOT sent" })
-                }
-            };
-            let _ = log.flush();
+        if self.ask && self.phone_read && link.is_open() {
+            self.ask = false;
+            if self.call.handle.is_some() {
+                let _ = writeln!(log.stamp(), "calls: the phone is not asked for the hands-free connection (the chip is set up): there is one");
+            } else if self.ask_phone(link, "the chip is set up", log).await {
+                // A phone that is not there now is asked again.
+                self.asking = Some(Asking { asked: 0, last: Instant::now() });
+            }
+        }
+        // The display has come on: a moment at which the wearer may be
+        // back with the phone.
+        let lit = crate::bus::shared::visible();
+        let came_on = lit && !core::mem::replace(&mut self.lit, lit);
+        if let (Some(asking), None, true) = (self.asking, self.call.handle, link.is_open()) {
+            let by_display = came_on && asking.last.elapsed() >= ASK_LIT_APART;
+            if asking.due() || by_display {
+                // A device that is no longer paired is not asked on.
+                let paired = self.phone.and_then(paired_slot).is_some();
+                self.ask_phone(link, if by_display { "the display came on" } else { "it was lost" }, log).await;
+                // Sent or not, the next question comes in its time; one
+                // for the display does not move the row on.
+                self.asking = paired.then(|| Asking { asked: asking.asked + if by_display { 0 } else { 1 }, last: Instant::now() });
+            }
         }
         if self.tell && link.is_open() {
             self.tell = false;
