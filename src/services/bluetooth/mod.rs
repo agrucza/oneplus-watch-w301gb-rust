@@ -1,5 +1,5 @@
 //! Bluetooth: everything the watch does over the Cypress chip but the
-//! PC's commands (`services::update`). Here the chip's set-up: give it
+//! PC's commands (`services::pc`). Here the chip's set-up: give it
 //! the watch's address (from the factory data) and the pairing keys
 //! that are stored, then make it connectable. Beside it, a file a job:
 //! pairing a device, the search for headphones and the audio

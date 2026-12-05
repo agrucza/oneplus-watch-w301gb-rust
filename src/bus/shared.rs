@@ -139,7 +139,7 @@ impl Inbox {
     /// For the one task that draws.
     pub fn new() -> Self {
         Self {
-            transfer: crate::services::progress::watch(),
+            transfer: crate::services::pc::progress::watch(),
             call: crate::services::bluetooth::calls::watch(),
         }
     }

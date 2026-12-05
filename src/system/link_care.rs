@@ -13,7 +13,7 @@ use embassy_time::{Duration, Instant};
 use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::services::bluetooth;
-use crate::services::update::server::{Activity, Server};
+use crate::services::pc::server::{Activity, Server};
 use crate::system::keeping::Keeping;
 
 /// Whether the Bluetooth link sleeps and the processor may stop while it
@@ -270,7 +270,7 @@ impl LinkCare {
                 // would not settle before something wakes it.
                 if !keep.settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
                     keep.settled = true;
-                    crate::services::update::server::settle(log);
+                    crate::services::pc::server::settle(log);
                 }
                 keep.save_clock_when_due(log);
                 // The log is written out now and then, awake.

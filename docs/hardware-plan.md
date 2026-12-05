@@ -1687,7 +1687,7 @@ Bluetooth): Bluetooth has a folder in each of the two layers,
 above; `services::bluetooth::reconnect` hands it the chip's packets,
 sends the question and keeps the phone's file; `calls` is again only
 about calls. The PC's commands and the handing out of the chip's
-packets are still `services/update/server.rs`. The log's lines about
+packets are `services/pc/server.rs`. The log's lines about
 the phone's link begin with "phone:". The
 tests found a fault of the first build, which the runs on the watch
 could not have shown: a display that came on asked only the first

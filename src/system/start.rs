@@ -13,7 +13,7 @@ use crate::bus::shared;
 use crate::drivers::{apollo, audio, buttons, light, panel, psram, touch};
 use crate::hal::{clocks, sdmmc};
 use crate::log::Log;
-use crate::services::update::server::Server;
+use crate::services::pc::server::Server;
 use crate::services::{bluetooth, clock, factory, storage};
 use crate::system::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::files::settings_load;

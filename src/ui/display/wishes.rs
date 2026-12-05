@@ -138,10 +138,10 @@ impl Display {
                     }
                 }
             }
-            Wish::Answer(accept) => crate::services::progress::decide(accept),
+            Wish::Answer(accept) => crate::services::pc::progress::decide(accept),
             Wish::CancelTransfer => {
                 let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
-                crate::services::progress::cancel();
+                crate::services::pc::progress::cancel();
             }
             Wish::Open(page) => {
                 if page == Page::Devices {

@@ -133,11 +133,11 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         }
         // A transfer over Bluetooth is shown as long as it lasts, with
         // the display lit, whatever was on it; afterwards the face.
-        match crate::services::progress::now() {
+        match crate::services::pc::progress::now() {
             Some(now) => {
                 if screen.transfer != Some(now) {
                     screen.transfer = Some(now);
-                    tell(&mut screen.transfer_screen, Told::Transfer(crate::services::progress::progress()), &mut screen.t.damage[Page::Transfer.index()]);
+                    tell(&mut screen.transfer_screen, Told::Transfer(crate::services::pc::progress::progress()), &mut screen.t.damage[Page::Transfer.index()]);
                     screen.changed = true;
                 }
                 screen.active_at = Instant::now();
@@ -162,7 +162,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // New devices can find the watch while the pairing page is
         // shown, and while a device that asked there is put to the
         // wearer.
-        let asked = crate::services::progress::now().is_some_and(|(what, _)| what == crate::logic::transfer::Transfer::OfferedPairing);
+        let asked = crate::services::pc::progress::now().is_some_and(|(what, _)| what == crate::logic::transfer::Transfer::OfferedPairing);
         crate::services::bluetooth::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
         // The chip may pair only while one of the two pages that pair
         // is shown, or that question (`services::bluetooth::pairing`).
@@ -358,7 +358,7 @@ fn power_do(choice: power::Choice, log: &mut Log) {
     match choice {
         power::Choice::Restart => {
             let _ = writeln!(log.stamp(), "power: restart chosen on the watch");
-            crate::services::update::server::settle(log);
+            crate::services::pc::server::settle(log);
         }
         power::Choice::Stock => {
             let _ = writeln!(log.stamp(), "power: return to the stock firmware chosen on the watch");

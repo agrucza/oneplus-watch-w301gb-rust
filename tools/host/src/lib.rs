@@ -1340,9 +1340,9 @@ mod stay {
 
     #[test]
     fn a_fault_is_kept_and_found_again() {
-        let panic = Fault::new(PANIC).at("src/services/update/server.rs", 912);
+        let panic = Fault::new(PANIC).at("src/services/pc/server.rs", 912);
         assert_eq!(Fault::decode(&panic.encode()), Some(panic));
-        assert_eq!((panic.file(), panic.line), ("src/services/update/server.rs", 912));
+        assert_eq!((panic.file(), panic.line), ("src/services/pc/server.rs", 912));
         // Of a long name the end is kept.
         let long = Fault::new(PANIC).at("/home/someone/.cargo/registry/src/index/some-crate-1.2.3/src/lib.rs", 5);
         assert_eq!(long.file().len(), 40);

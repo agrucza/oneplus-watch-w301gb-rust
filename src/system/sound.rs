@@ -13,7 +13,7 @@ use crate::drivers::audio;
 use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::services::clock;
-use crate::services::update::server::Server;
+use crate::services::pc::server::Server;
 use crate::system::sensors::Sensors;
 use crate::logic::sounds;
 

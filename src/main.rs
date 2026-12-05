@@ -4,7 +4,7 @@
 //! table at 0x0801_E000.
 //!
 //! There is no debug probe: images arrive over Bluetooth, through the stock
-//! firmware's updater or this app's own (`services::update`). Every boot
+//! firmware's updater or this app's own (`services::pc`). Every boot
 //! starts the same way:
 //!
 //!   1. first thing after boot, book the "return ticket" (`boot::ticket`):

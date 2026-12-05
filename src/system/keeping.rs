@@ -49,7 +49,7 @@ impl Keeping {
         // Ten minutes up: this start has settled (`logic::stay`).
         if !self.settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
             self.settled = true;
-            crate::services::update::server::settle(log);
+            crate::services::pc::server::settle(log);
         }
         // Trouble with the storage chip is said when there is more of it.
         let (trouble, restarts) = (storage::card_trouble(), storage::card_restarts());

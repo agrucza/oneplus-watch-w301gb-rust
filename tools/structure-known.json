@@ -14,7 +14,7 @@
   "src/services/bluetooth/tone.rs": 3,
   "src/services/clock.rs": 1,
   "src/services/factory.rs": 1,
-  "src/services/progress.rs": 3,
+  "src/services/pc/progress.rs": 3,
   "src/services/storage.rs": 14,
   "src/system/start.rs": 1,
   "src/ui/display/mod.rs": 2
@@ -71,7 +71,7 @@
   "src/hal/sdmmc.rs": 512,
   "src/services/bluetooth/music.rs": 684,
   "src/services/bluetooth/pairing.rs": 656,
-  "src/services/storage.rs": 862,
-  "src/services/update/server.rs": 1238
+  "src/services/pc/server.rs": 1238,
+  "src/services/storage.rs": 862
  }
 }

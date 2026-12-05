@@ -10,7 +10,7 @@ use crate::bus::shared;
 use crate::drivers::cypress::Link;
 use crate::drivers::{apollo, buttons};
 use crate::log::Log;
-use crate::services::update::server::{Activity, Server};
+use crate::services::pc::server::{Activity, Server};
 use crate::services::clock;
 use crate::ui::controls::{Action, Button, Press};
 use crate::system::battery::Battery;
@@ -74,16 +74,16 @@ pub(crate) async fn main_loop(
         // A transfer offered over Bluetooth is accepted by the upper
         // button too, here in the main task: that needs neither the touch
         // controller nor the display, nor the task that draws.
-        if presses[0].is_some() && crate::services::progress::now().is_some_and(|(what, _)| what.is_offer()) {
+        if presses[0].is_some() && crate::services::pc::progress::now().is_some_and(|(what, _)| what.is_offer()) {
             let _ = writeln!(log.stamp(), "button: the offered transfer is accepted");
-            crate::services::progress::decide(true);
+            crate::services::pc::progress::decide(true);
             presses[0] = None;
         }
         // A question that comes up over Bluetooth is felt: it waits
         // 30 s at most, and the wearer may not be looking. Once for
         // each question, in the quiet hours too, since it is asked by
         // somebody who waits for the answer.
-        let question = crate::services::progress::now().map(|(what, _)| what).filter(|what| what.is_offer());
+        let question = crate::services::pc::progress::now().map(|(what, _)| what).filter(|what| what.is_offer());
         if question != question_felt {
             question_felt = question;
             if let (Some(apollo), Some(what)) = (apollo.as_mut(), question) {
@@ -111,7 +111,7 @@ pub(crate) async fn main_loop(
                 Action::Restart => {
                     // The way out, done here and not by the display task.
                     let _ = writeln!(log.stamp(), "button: restarting");
-                    crate::services::update::server::settle(&mut log);
+                    crate::services::pc::server::settle(&mut log);
                     let _ = log.flush();
                     crate::hal::rtc::reset_on_the_second();
                 }

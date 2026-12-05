@@ -72,10 +72,10 @@ use embassy_time::{Duration, Instant, Timer};
 use crate::drivers::cypress::{self, Link};
 use crate::services::clock;
 use crate::log::Log;
-use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, services::progress};
+use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, services::pc::progress};
 use crate::logic::stay::{self, Mark};
 use crate::boot::ticket;
-use crate::services::update::package::{crc32_update, Package, PACKAGE_HEADER};
+use crate::services::pc::package::{crc32_update, Package, PACKAGE_HEADER};
 use crate::logic::playlist;
 use crate::services::storage::{self, FileReader, FileWriter, Partition};
 

@@ -33,7 +33,7 @@ use crate::logic::bluetooth::pair_table::{self, Refused, Table, FILE_LEN, RECORD
 use crate::services::storage::{self, FileReader, FileWriter};
 use crate::services::factory;
 use crate::log::Log;
-use crate::{logic::transfer::Transfer, services::progress};
+use crate::{logic::transfer::Transfer, services::pc::progress};
 
 /// How long the wearer has for the answer. The other side gives up
 /// after 30 s (Bluetooth's own limit for this question); a no sent

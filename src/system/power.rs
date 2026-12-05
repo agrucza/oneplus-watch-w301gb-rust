@@ -71,7 +71,7 @@ impl PowerOff {
             if let Some((audio, awake)) = sensors.audio.as_mut() {
                 audio.stop(awake, &mut sensors.bus, log);
             }
-            crate::services::update::server::settle(log);
+            crate::services::pc::server::settle(log);
             let _ = writeln!(log.stamp(), "power: entering the STM32's Shutdown mode");
             let _ = log.flush();
             crate::hal::shutdown::enter();
