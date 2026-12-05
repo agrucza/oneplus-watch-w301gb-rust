@@ -16,6 +16,7 @@ pub mod font_data;
 pub mod heart;
 pub mod inquiry;
 pub mod pair_table;
+pub mod phone_file;
 pub mod playlist;
 pub mod settings;
 pub mod sounds;

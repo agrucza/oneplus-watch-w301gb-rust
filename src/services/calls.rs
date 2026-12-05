@@ -13,7 +13,19 @@
 //! as the stock firmware does at that moment (0x08065722, 0x08064F30):
 //! 0x032B, and the volume step (0x0320).
 //!
-//! Numbers stay out of the log.
+//! The phone does not come back by itself after the watch has started
+//! again or the connection was lost (seen by the user), and the stock
+//! firmware leaves the way back to the phone's companion app, which
+//! this firmware has no use of. A trial, the user's decision: the
+//! phone is asked for the hands-free connection (0x0301, which the
+//! stock firmware sends once that app has connected) once when the
+//! chip has been set up and once when a connection that was up has
+//! closed, and never again by itself. The phone is the device whose
+//! hands-free connection last came up; its address is kept in a file
+//! (`phone_file`), since the table of paired devices does not say
+//! which of them is a phone.
+//!
+//! Numbers and addresses stay out of the log.
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +35,23 @@ use embassy_time::Instant;
 use crate::bus;
 use crate::drivers::cypress::Link;
 use crate::logic::call::{self, Call, Seen, Stage, NUMBER_MAX};
+use crate::logic::{pair_table, phone_file};
 use crate::log::Log;
+use crate::services::{pairing, storage};
+
+/// The file that says which paired device is the phone, beside the
+/// settings.
+const PHONE_DIR: &str = "LOG";
+const PHONE_FILE: &str = "RUST.PHN";
+
+/// Why the phone is asked for the hands-free connection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// The chip has been set up, at a start or after it started again.
+    SetUp,
+    /// A connection that was up has closed.
+    Lost,
+}
 
 /// The call, for the display task.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,11 +143,69 @@ pub struct Calls {
     call: Call,
     /// The phone is still to be told that the sound has come here.
     tell: bool,
+    /// The device a hands-free connection is being opened to, as the
+    /// chip names it (last byte first).
+    opening: Option<[u8; 6]>,
+    /// The hands-free connection is up.
+    up: bool,
+    /// The phone: the device whose hands-free connection last came up,
+    /// the same way round. Read from its file at the first set-up.
+    phone: Option<[u8; 6]>,
+    phone_read: bool,
+    /// The phone is another one than the file says.
+    keep: bool,
+    /// The phone is to be asked for the hands-free connection.
+    ask: Option<Why>,
+}
+
+/// The phone the file names, if there is a whole one.
+#[inline(never)]
+fn phone_kept(log: &mut Log) -> Option<[u8; 6]> {
+    let files = storage::files()?;
+    let mut text = [0u8; phone_file::FILE_SIZE];
+    let (_, n) = storage::read_tail(files, PHONE_DIR, PHONE_FILE, &mut text).ok()?;
+    let phone = phone_file::parse(&text[..n]);
+    if phone.is_none() {
+        let _ = writeln!(log.stamp(), "calls: the file that names the phone is not whole");
+    }
+    // The file writes the address first byte first.
+    phone.map(|mut address| {
+        address.reverse();
+        address
+    })
+}
+
+/// Write the phone's file. False if that could not be done.
+#[inline(never)]
+fn keep_phone(mut address: [u8; 6], log: &mut Log) -> bool {
+    let Some(files) = storage::files() else {
+        return false;
+    };
+    address.reverse();
+    let text = phone_file::text(address);
+    let written = (|| {
+        // The file has to exist before it can be rewritten.
+        storage::append(files, PHONE_DIR, PHONE_FILE, &[]).map_err(|_| 1u8)?;
+        let mut writer = storage::FileWriter::rewrite(files, &[PHONE_DIR], PHONE_FILE).map_err(|_| 2u8)?;
+        writer.write(&text).map_err(|()| 3u8)?;
+        writer.finish().map_err(|()| 4u8)
+    })();
+    let _ = match written {
+        Ok(()) => writeln!(log.stamp(), "calls: which device is the phone is written to its file"),
+        Err(step) => writeln!(log.stamp(), "calls: which device is the phone could NOT be written (step {})", step),
+    };
+    written.is_ok()
+}
+
+/// The slot of the table of paired devices that holds `address` (last
+/// byte first), if one does.
+fn paired_slot(address: [u8; 6]) -> Option<usize> {
+    (0..pair_table::SLOTS).find(|&slot| pairing::shown(slot).is_some_and(|(_, paired)| paired.iter().rev().eq(address.iter())))
 }
 
 impl Calls {
     pub const fn new() -> Self {
-        Self { call: Call::new(), tell: false }
+        Self { call: Call::new(), tell: false, opening: None, up: false, phone: None, phone_read: false, keep: false, ask: None }
     }
 
     /// True while a call comes in and is neither answered nor gone.
@@ -172,17 +258,68 @@ impl Calls {
         if self.call.sound_here && !before.sound_here {
             self.tell = true;
         }
+        match (opcode, seen) {
+            (call::EVT_OPEN, _) => self.opening = call::opened_to(payload),
+            (call::EVT_CONNECTED, Seen::Connection(_)) => {
+                self.up = true;
+                if self.opening.is_some() && self.opening != self.phone {
+                    self.phone = self.opening;
+                    self.keep = true;
+                }
+            }
+            (_, Seen::Closed) => {
+                // Only a connection that was up is asked for again: one
+                // that closes while it is being opened would be asked
+                // for without end.
+                if core::mem::take(&mut self.up) {
+                    self.ask = Some(Why::Lost);
+                }
+                self.opening = None;
+            }
+            _ => {}
+        }
         self.publish(&before);
         true
     }
 
-    /// Send what is owed to the chip. Called by the main loop every pass.
-    pub async fn poll(&mut self, link: &mut Link, log: &mut Log) {
+    /// Send what is owed to the chip. Called by the main loop every
+    /// pass; `transferring` says that a file is going over Bluetooth,
+    /// during which nothing else is written to the storage.
+    pub async fn poll(&mut self, link: &mut Link, transferring: bool, log: &mut Log) {
         if CHIP_FRESH.swap(false, Ordering::Relaxed) {
             let before = self.call;
             self.call = Call::new();
             self.tell = false;
+            self.opening = None;
+            self.up = false;
+            self.ask = Some(Why::SetUp);
             self.publish(&before);
+        }
+        if !self.phone_read && storage::files().is_some() {
+            self.phone_read = true;
+            if self.phone.is_none() {
+                self.phone = phone_kept(log);
+            }
+        }
+        if self.keep && !transferring {
+            self.keep = false;
+            if let Some(phone) = self.phone {
+                keep_phone(phone, log);
+            }
+        }
+        if self.ask.is_some() && self.phone_read && link.is_open() {
+            let why = if self.ask.take() == Some(Why::SetUp) { "the chip is set up" } else { "its connection was lost" };
+            let line = log.stamp();
+            let _ = match (self.phone, self.phone.and_then(paired_slot)) {
+                _ if self.call.handle.is_some() => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): there is one", why),
+                (None, _) => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): no device is known as the phone yet", why),
+                (Some(_), None) => writeln!(line, "calls: the phone is not asked for the hands-free connection ({}): the device kept as the phone is no longer paired", why),
+                (Some(phone), Some(slot)) => {
+                    let sent = link.send(call::CMD_CONNECT, &phone).await;
+                    writeln!(line, "calls: the phone, the device in slot {}, is asked for the hands-free connection ({}): {}", slot, why, if sent { "sent" } else { "NOT sent" })
+                }
+            };
+            let _ = log.flush();
         }
         if self.tell && link.is_open() {
             self.tell = false;

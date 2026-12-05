@@ -3616,6 +3616,50 @@ mod call_page {
     }
 }
 
+/// `logic::phone_file` and the address in the hands-free connection's
+/// opening: which paired device is the phone.
+#[cfg(test)]
+mod phone_file {
+    use crate::logic::call::opened_to;
+    use crate::logic::phone_file::{parse, text, FILE_SIZE};
+
+    const ADDRESS: [u8; 6] = [0xA1, 0xB2, 0xC3, 0x04, 0xE5, 0x0F];
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        let file = text(ADDRESS);
+        assert_eq!(file.len(), FILE_SIZE);
+        assert!(file.starts_with(b"A1B2C304E50F "));
+        assert!(file.ends_with(b"\n"));
+        assert_eq!(parse(&file), Some(ADDRESS));
+        assert_eq!(parse(&text([0; 6])), Some([0; 6]));
+    }
+
+    #[test]
+    fn a_file_that_is_not_whole_is_not_taken() {
+        let file = text(ADDRESS);
+        assert_eq!(parse(&file[..FILE_SIZE - 4]), None);
+        assert_eq!(parse(&[]), None);
+        // One character of the address changed.
+        let mut changed = file;
+        changed[3] = b'3';
+        assert_eq!(parse(&changed), None);
+        // Not hexadecimal.
+        let mut changed = file;
+        changed[0] = b'G';
+        assert_eq!(parse(&changed), None);
+    }
+
+    /// The opening carries the handle, the address and a status; only
+    /// one that was opened names a device.
+    #[test]
+    fn the_address_of_an_opened_connection() {
+        assert_eq!(opened_to(&[2, 0, 6, 5, 4, 3, 2, 1, 0]), Some([6, 5, 4, 3, 2, 1]));
+        assert_eq!(opened_to(&[2, 0, 6, 5, 4, 3, 2, 1, 4]), None);
+        assert_eq!(opened_to(&[2, 0, 6, 5, 4]), None);
+    }
+}
+
 /// `logic::clock_file`: the file the clock's time is saved in.
 #[cfg(test)]
 mod clock_file {

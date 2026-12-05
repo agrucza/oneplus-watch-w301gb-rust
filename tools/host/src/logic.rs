@@ -30,6 +30,8 @@ pub mod heart;
 pub mod inquiry;
 #[path = "../../../src/logic/pair_table.rs"]
 pub mod pair_table;
+#[path = "../../../src/logic/phone_file.rs"]
+pub mod phone_file;
 #[path = "../../../src/logic/playlist.rs"]
 pub mod playlist;
 #[path = "../../../src/logic/sounds.rs"]

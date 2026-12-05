@@ -48,6 +48,21 @@ pub const EVT_VOLUME: u16 = 0x0324;
 /// then text "i,v" with one digit each.
 pub const EVT_INDICATOR: u16 = 0x032A;
 
+/// Ask a device for the hands-free connection: its address, last byte
+/// first (the stock firmware's 0x08064D10, which sends it once the
+/// phone's companion app has connected).
+pub const CMD_CONNECT: u16 = 0x0301;
+
+/// The address of the device a hands-free connection is being opened
+/// to, as `EVT_OPEN` carries it and `CMD_CONNECT` takes it (last byte
+/// first); none if the connection was not opened.
+pub fn opened_to(payload: &[u8]) -> Option<[u8; 6]> {
+    match payload {
+        [_, _, a, b, c, d, e, f, 0, ..] => Some([*a, *b, *c, *d, *e, *f]),
+        _ => None,
+    }
+}
+
 /// Answer the call that comes in: handle (u16), 0 (u16).
 pub const CMD_ANSWER: u16 = 0x0322;
 /// End the call, or turn down the one that comes in: the same.

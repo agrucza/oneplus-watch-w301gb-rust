@@ -1565,8 +1565,58 @@ from `0x08068042`). On a connection of the phone in slot 0 it sends
 0x0603 with the phone's address and 0x0604 (`0x08067C2E`), if a flag
 of the app is set (`0x08067C84`); by the WICED names these are the
 keyboard service's host record and its connect, so not the phone's
-calls. Without the companion app that way does not exist here. What
-to do instead is the user's decision and not built.
+calls. Without the companion app that way does not exist here.
+
+A first trial (the user's decision; the question at a start measured on 2026-12-05, the one after a loss not seen):
+this firmware sends 0x0301 itself, with the phone's address last byte
+first as the stock app does, once when the chip has been set up (at a
+start, or after the chip started again) and once when a hands-free
+connection that was up has closed; never again by itself, and not
+when a connection closes that never came up. Whether the chip takes
+the command while nothing is connected to the phone is what the trial
+is to show: the log says that the phone was asked, and then either
+the connection's lines or "was not opened, status N". Which device is
+the phone the table of paired devices does not say (every device
+paired with this firmware has type 2), so the address of the device
+whose hands-free connection last came up is kept in `LOG/RUST.PHN`
+(`logic::phone_file`) and written when it changes; the phone has to
+connect once by hand before the watch knows it. A device kept there
+that is no longer in the table is not asked. Known and left for after
+the trial: a connection ended on the phone on purpose is asked for
+again at once, since the close does not say why; and one question
+right after a loss finds a phone that has gone out of reach still out
+of reach. How often to ask again is not decided.
+
+Measured, one restart with the phone beside the watch: the question
+went out 2.3 s after the start, 0.9 s after the chip was connectable;
+the chip took it with nothing connected and reported the connection
+to the phone 0.5 s later (0x0011), its encryption (0x0009) 0.36 s
+after that, the hands-free connection opened (0x0301, handle 1)
+0.9 s after the question and up (0x0303) 37 ms later, with the
+phone's three indicators as when the phone connects by itself. The
+user saw the watch connected on the phone without touching it. At
+the start before, with no file yet, the log said that no device was
+known as the phone; the phone was then connected by hand and the
+file written 40 ms after the connection was up.
+
+Measured the same day, the three ways a connection to the phone ends
+(one run each, in this order; the chip's connection event 0x0011
+carries the address, a byte for connected and a reason):
+- Ended in the phone's Bluetooth settings: the hands-free connection
+  closed (0x0302), 13 ms later 0x0604 with `00`; no 0x0011. The
+  trial's question went out in the same millisecond and the
+  connection was up again 0.97 s later, so the link itself was never
+  seen to go.
+- Bluetooth switched off on the phone: 0x0302 for the connection, the
+  question, and 86 ms later a 0x0302 for handle 0 (by its place the
+  question's failure); no 0x0011 and no 0x0604 in the 40 s until the
+  phone was connected by hand.
+- The watch carried out of reach: 0x0302 for the connection and 25 ms
+  later 0x0011 with connected 0 and reason 0x08; 0x0604 with `08`
+  5.1 s after the question, and the 0x0302 for handle 0 10.3 s after
+  it. So a question to a phone that is not there keeps the chip
+  trying for about 10 s.
+Only the loss out of reach names itself, by 0x0011 with reason 0x08.
 
 A record is removed with 0x0006 and its id, then the slot's id zeroed
 and the file saved. Every 30 minutes the stock app asks 0x0013 and

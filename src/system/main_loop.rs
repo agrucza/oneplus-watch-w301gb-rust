@@ -210,7 +210,8 @@ pub(crate) async fn main_loop(
         care.heard(activity, &mut link, &mut server, &mut log).await;
         server.pairing.poll(&mut link, &mut log).await;
         server.search.poll(&mut link, &mut log).await;
-        server.calls.poll(&mut link, &mut log).await;
+        let transferring = server.transferring();
+        server.calls.poll(&mut link, transferring, &mut log).await;
         server.tone.poll(&mut log);
         if let Some(files) = crate::services::storage::files() {
             let step = shared::settings().volume.min(3) as usize;
