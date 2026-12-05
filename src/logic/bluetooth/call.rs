@@ -53,6 +53,10 @@ pub const EVT_INDICATOR: u16 = 0x032A;
 /// phone's companion app has connected).
 pub const CMD_CONNECT: u16 = 0x0301;
 
+/// End a hands-free connection: its handle (u16). The stock firmware
+/// sends it for a connection that is up (0x08064D52).
+pub const CMD_DISCONNECT: u16 = 0x0302;
+
 /// The address of the device a hands-free connection is being opened
 /// to, as `EVT_OPEN` carries it and `CMD_CONNECT` takes it (last byte
 /// first); none if the connection was not opened.

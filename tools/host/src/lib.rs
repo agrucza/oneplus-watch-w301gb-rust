@@ -3643,7 +3643,7 @@ mod reconnect {
     /// A link with the phone's connection up, then closed at `at`.
     fn closed_at(at: u64) -> PhoneLink {
         let mut link = PhoneLink::new();
-        link.opened(HANDLE);
+        link.opened(HANDLE, 0);
         assert!(!link.up(HANDLE));
         assert!(link.connected());
         assert!(link.closed(HANDLE, at));
@@ -3669,7 +3669,7 @@ mod reconnect {
             assert!(!link.due(now));
         }
         // The phone is back: nobody is asked any more.
-        link.opened(HANDLE);
+        link.opened(HANDLE, 0);
         assert!(link.up(HANDLE));
         assert!(!link.due(now + 10_000 * S));
         assert_eq!(link.question(false, now + 10_000 * S), None);
@@ -3711,7 +3711,8 @@ mod reconnect {
         assert!(!link.due(1_000 * S));
         // A close of another connection is not the phone's.
         let mut link = PhoneLink::new();
-        link.opened(HANDLE);
+        link.opened(HANDLE, 0);
+        assert!(!link.up(HANDLE));
         assert!(!link.closed([0, 0], 50 * S));
         assert!(link.connected());
         assert!(!link.input_closed(&[0x13], 51 * S));
@@ -3765,6 +3766,45 @@ mod reconnect {
         link.chip_fresh();
         assert!(!link.connected());
         assert!(!link.due(10_000 * S));
+    }
+
+    /// As seen on the watch: a question that went out while the phone's
+    /// Bluetooth was coming on opened the connection, which then never
+    /// came up. The phone is not connected by that, and the row goes
+    /// on until it is.
+    #[test]
+    fn a_connection_that_is_only_opened_is_not_there() {
+        let mut link = closed_at(0);
+        assert!(link.input_closed(&[0x13], 2 * S));
+        assert_eq!(link.question(false, 32 * S), Some(Why::Lost));
+        link.asked(Why::Lost, true, 32 * S);
+        link.opened(HANDLE, 38 * S);
+        assert!(!link.connected());
+        // It has its time to come up; then it is to be closed, which
+        // is said once.
+        assert!(!link.due(42 * S));
+        assert_eq!(link.stuck(42 * S), None);
+        assert!(link.due(43 * S));
+        assert_eq!(link.stuck(43 * S), Some(HANDLE));
+        assert_eq!(link.stuck(44 * S), None);
+        assert!(!link.due(44 * S));
+        // The chip says it is closed; that is no ending of the phone's.
+        assert!(link.closed(HANDLE, 44 * S));
+        assert!(!link.input_closed(&[0x00], 44 * S));
+        // The row goes on.
+        assert!(!link.due(91 * S));
+        assert_eq!(link.question(false, 92 * S), Some(Why::Lost));
+        link.asked(Why::Lost, true, 92 * S);
+        // Opened again and up in its time: connected, nobody is asked
+        // any more, and nothing is closed.
+        link.opened(HANDLE, 93 * S);
+        assert!(link.up(HANDLE));
+        assert_eq!(link.stuck(200 * S), None);
+        assert!(link.connected());
+        assert!(!link.due(10_000 * S));
+        // Opened anew, it is not up again until it says so.
+        link.opened(HANDLE, 300 * S);
+        assert!(!link.connected());
     }
 
     /// The link's word: the address first byte first, 0 for gone, the

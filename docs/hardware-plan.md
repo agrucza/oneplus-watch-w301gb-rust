@@ -1693,6 +1693,65 @@ tests found a fault of the first build, which the runs on the watch
 could not have shown: a display that came on asked only the first
 time, since the display going dark was never taken note of.
 
+A connection that is opened and never comes up (seen 2026-12-05,
+one run): the question went out 32 s after Bluetooth was switched
+off on the phone, the phone's link came 7.2 s later (0x0011, while
+the chip was still trying; the user had just switched Bluetooth on
+again), 0x0301 opened the connection 0.4 s after that, and then
+nothing: no 0x0307, 0x0308 or 0x0303 in the three minutes the log
+goes on. The watch took the phone for connected, lit its word on the
+face and asked no more. Read in the stock app: it takes the phone for
+connected only at 0x0303 (its state 2) and sends 0x0301 again as
+long as that state is not reached (`0x08064D10`); 0x0301 itself only
+notes the address. Built the same (not seen on the watch): the phone
+is connected when its connection is up, and the row of questions
+goes on until then.
+
+Seen again with that build, the same way (Bluetooth on again 35 s
+after it was switched off, the first question under way): the link
+came 6.0 s after the question, 0x0301 0.36 s later, 0x0601 6 s after
+that, and no 0x0303. The phone showed the watch as connected; the
+watch's face did not show the phone. The questions that followed 60
+and 120 s later were sent and the chip said nothing at all to them.
+So a second 0x0301 does not bring such a connection up. Why it
+stays as it is is not known (a guess, not checked: the phone's
+Bluetooth was not ready for it yet). The stock app is never in this
+place: it asks only once the phone's app has connected.
+
+A trial for it (built, not seen on the watch): a connection that was
+opened and has not come up within 5 s (it takes 15 to 40 ms when it
+does) is closed with 0x0302 and its handle, the stock app's command
+for ending a connection that is up (`0x08064D52`); the Bluetooth
+link is woken for that. The row of questions goes on as it was, so
+the next one begins anew. What the chip does with 0x0302 for a
+connection that is only opened is what the trial is to show.
+One run with it (2026-12-05): Bluetooth was on again before the
+question went out, the link came 0.9 s after it and the connection
+was up 1.3 s after it; nothing stuck, nothing was closed. In the two
+runs that stuck, the link had come 6 to 7 s after the question, so
+Bluetooth had come on while the chip was already trying.
+Seen with it the same day, Bluetooth switched on 40 s after off: the
+link came 8.0 s after the question, 0x0301 0.4 s later, and nothing
+more. The closing went out 6.3 s after the opening (the link slept
+and was woken by the chip's 0x0601) and the chip answered with
+0x0302 for that handle 28 ms later. The next question of the row,
+61.9 s after the first, was answered at once: 0x0301 after 119 ms,
+up 18 ms later, the phone's word lit. So 0x0302 ends a connection
+that is only opened, and the question after it begins anew. From
+Bluetooth on to connected it took about 55 s, most of it the wait
+for the row's next question.
+
+A limit of telling the two endings apart (seen 2026-12-05, one run):
+Bluetooth was switched off on the phone 3.9 s after the hands-free
+connection had come up. No 0x0604 came at all, and 0x0011 with
+reason 0x13 came 134 ms after the close, so the watch took it for
+an ending in the phone's settings and did not ask. In every run
+before, 0x0601 had come 5 to 6 s after the connection was up (by the
+WICED names the input-device connection opened) before anything was
+ended; the 0x0604 that tells the endings apart is that connection's
+close. So within the first seconds of a connection the two endings
+cannot be told apart, and both stay ended.
+
 Seen on the watch (2026-12-05, one run, before that move): Bluetooth switched off on
 the phone was recognised 2.07 s after the close and before the
 link's own word (reason 0x13, 16 ms later); headphones connected

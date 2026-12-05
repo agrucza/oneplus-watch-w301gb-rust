@@ -115,7 +115,7 @@ impl Reconnect {
             (call::EVT_OPEN, &[low, high, ..]) => {
                 self.opening = call::opened_to(payload);
                 if self.opening.is_some() {
-                    self.link.opened([low, high]);
+                    self.link.opened([low, high], now_ms);
                 }
             }
             (call::EVT_CONNECTED, &[low, high, ..]) => {
@@ -209,6 +209,14 @@ impl Reconnect {
                 let sent = self.ask_phone(link, Why::SetUp, log).await;
                 self.link.asked(Why::SetUp, sent, now_ms);
             }
+        }
+        // A trial: a connection that was opened and has not come up is
+        // closed. The stock firmware is never in this place, since it
+        // asks only once the phone's app has connected.
+        if let Some(handle) = self.link.stuck(now_ms) {
+            let sent = link.send(call::CMD_DISCONNECT, &handle).await;
+            let _ = writeln!(log.stamp(), "phone: the hands-free connection was opened and has not come up; it is closed, handle {:02x} {:02x}: {}", handle[0], handle[1], if sent { "sent" } else { "NOT sent" });
+            let _ = log.flush();
         }
         if let Some(why) = self.link.question(crate::bus::shared::visible(), now_ms) {
             // A device that is no longer paired is not asked on.

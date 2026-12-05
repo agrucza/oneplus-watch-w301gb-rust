@@ -35,6 +35,13 @@ const CLOSED_BY_SWITCH: u8 = 0x13;
 /// that packet taken to be about the phone: it names no device.
 const CLOSED_WITHIN_MS: u64 = 5_000;
 
+/// A connection that is opened comes up within 40 ms when it does
+/// (measured, every time). One that has not after this long is taken
+/// to be stuck and is closed, so that the next question begins anew:
+/// a question sent again to a connection that stays open is not
+/// answered by the chip at all (measured, twice).
+const STUCK_AFTER_MS: u64 = 5_000;
+
 /// The phone is asked again after these many seconds, each counted
 /// from the question before (the first from the loss); the last one
 /// holds for as long as the phone stays away.
@@ -77,8 +84,17 @@ pub enum Gone {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PhoneLink {
-    /// The hands-free connection's handle, while there is one.
+    /// The hands-free connection's handle, from its opening on.
     handle: Option<[u8; 2]>,
+    /// When it was opened, until it is up or has been closed as stuck.
+    opened_at: Option<u64>,
+    /// That connection is up, not only opened: the phone has answered
+    /// on it. Only then is the phone connected, as in the stock
+    /// firmware, which asks again as long as its state is not
+    /// "connected" (0x08064D10). Seen on the watch: a connection
+    /// opened while the phone's Bluetooth was just coming on, which
+    /// never came up.
+    up: bool,
     /// The phone is asked again and again: how many questions have
     /// gone out since the loss, and when the last one did (or the
     /// loss was).
@@ -91,12 +107,12 @@ pub struct PhoneLink {
 
 impl PhoneLink {
     pub const fn new() -> Self {
-        Self { handle: None, asking: None, closed_at: None, lit: false }
+        Self { handle: None, opened_at: None, up: false, asking: None, closed_at: None, lit: false }
     }
 
-    /// The phone's hands-free connection is there.
+    /// The phone's hands-free connection is up.
     pub fn connected(&self) -> bool {
-        self.handle.is_some()
+        self.up
     }
 
     /// The chip has been set up afresh: it has no connection, and
@@ -105,14 +121,31 @@ impl PhoneLink {
         *self = Self { lit: self.lit, ..Self::new() };
     }
 
-    /// The hands-free connection is opened, with this handle.
-    pub fn opened(&mut self, handle: [u8; 2]) {
+    /// The hands-free connection is opened, with this handle. It is
+    /// not up yet.
+    pub fn opened(&mut self, handle: [u8; 2], now_ms: u64) {
         self.handle = Some(handle);
+        self.opened_at = Some(now_ms);
+        self.up = false;
+    }
+
+    /// The handle of a connection that was opened and has not come up
+    /// in its time: it is to be closed. Said once for each opening.
+    pub fn stuck(&mut self, now_ms: u64) -> Option<[u8; 2]> {
+        let handle = self.handle.filter(|_| self.stuck_now(now_ms))?;
+        self.opened_at = None;
+        Some(handle)
+    }
+
+    fn stuck_now(&self, now_ms: u64) -> bool {
+        !self.up && self.opened_at.is_some_and(|at| now_ms.saturating_sub(at) >= STUCK_AFTER_MS)
     }
 
     /// It is up. True if the phone was being asked, which ends here.
     pub fn up(&mut self, handle: [u8; 2]) -> bool {
         self.handle = Some(handle);
+        self.opened_at = None;
+        self.up = true;
         self.asking.take().is_some()
     }
 
@@ -122,6 +155,8 @@ impl PhoneLink {
             return false;
         }
         self.handle = None;
+        self.opened_at = None;
+        self.up = false;
         self.closed_at = Some(now_ms);
         true
     }
@@ -153,8 +188,13 @@ impl PhoneLink {
         true
     }
 
-    /// True when the time has come for the next question in the row.
+    /// True when there is something to send: a connection to close as
+    /// stuck, or the next question in the row.
     pub fn due(&self, now_ms: u64) -> bool {
+        self.stuck_now(now_ms) || self.question_due(now_ms)
+    }
+
+    fn question_due(&self, now_ms: u64) -> bool {
         !self.connected() && self.asking.is_some_and(|(asked, last)| now_ms.saturating_sub(last) >= 1000 * ASK_AFTER_S[asked.min(ASK_AFTER_S.len() - 1)])
     }
 
@@ -164,7 +204,7 @@ impl PhoneLink {
         let was_lit = core::mem::replace(&mut self.lit, lit);
         let came_on = lit && !was_lit;
         let (_, last) = self.asking.filter(|_| !self.connected())?;
-        if self.due(now_ms) {
+        if self.question_due(now_ms) {
             Some(Why::Lost)
         } else {
             (came_on && now_ms.saturating_sub(last) >= 1000 * ASK_LIT_APART_S).then_some(Why::Lit)
