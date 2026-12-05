@@ -40,6 +40,12 @@ pub struct State {
     /// The last light reading, in lux.
     pub lux: Option<u32>,
     pub bluetooth_connected: bool,
+    /// The phone's hands-free connection is there.
+    pub phone_connected: bool,
+    /// An audio device (headphones) is connected, and its name and
+    /// the name's length, as far as the watch knows one.
+    pub audio_connected: bool,
+    pub audio_name: ([u8; crate::logic::inquiry::NAME_MAX], u8),
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,
     /// The last one ended by itself a moment ago, and why.
@@ -70,6 +76,9 @@ static STATE: bus::State<State, 1> = bus::State::new(State {
     readings: None,
     lux: None,
     bluetooth_connected: false,
+    phone_connected: false,
+    audio_connected: false,
+    audio_name: ([0; crate::logic::inquiry::NAME_MAX], 0),
     measuring_heart: false,
     heart_stopped: None,
     stays: false,

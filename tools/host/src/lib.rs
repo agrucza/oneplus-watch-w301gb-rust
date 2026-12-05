@@ -755,6 +755,19 @@ mod face {
                     heart,
                     steps: battery.map(|(percent, _)| percent as u32 * 123),
                     step_goal: 10_000,
+                    // The phone alone, all three, an audio device alone
+                    // with a name longer than the row, and nobody.
+                    links: {
+                        use crate::ui::screen::Links;
+                        let mut name = [0u8; crate::logic::inquiry::NAME_MAX];
+                        name[..22].copy_from_slice(b"Headphones of the test");
+                        match (battery, heart) {
+                            (Some(_), Some(62)) => Links { phone: true, ..Links::NONE },
+                            (Some(_), Some(_)) => Links { phone: true, pc: true, audio: true, audio_name: (name, 22) },
+                            (Some(_), None) => Links { audio: true, audio_name: (name, 22), ..Links::NONE },
+                            _ => Links::NONE,
+                        }
+                    },
                 });
             }
         }
@@ -819,6 +832,7 @@ mod face {
         assert!(face.on(Message::Told(Told::Clock(state.time))).is_none());
         face.on(Message::Told(Told::Body(Body { battery: state.battery, heart: state.heart, steps: state.steps })));
         face.on(Message::Told(Told::StepGoal(state.step_goal)));
+        face.on(Message::Told(Told::Links(state.links)));
         let mut parts = Vec::new();
         face.changed(&mut |part| parts.push(part));
         parts
@@ -1196,6 +1210,7 @@ mod heart {
             heart_last: last,
             lux: None,
             bluetooth_connected: false,
+            phone_connected: false,
             worn: None,
             measuring_heart: measuring,
             heart_status: status,
@@ -3094,6 +3109,7 @@ mod told_screens {
             heart_last: None,
             lux: Some(40),
             bluetooth_connected: false,
+            phone_connected: false,
             worn: Some(true),
             measuring_heart: false,
             heart_status: None,
@@ -3616,6 +3632,33 @@ mod call_page {
     }
 }
 
+/// `ui::screen::Links`: when the face's row shows a name.
+#[cfg(test)]
+mod link_row {
+    use crate::logic::inquiry::NAME_MAX;
+    use crate::ui::screen::Links;
+
+    fn named(name: &[u8]) -> ([u8; NAME_MAX], u8) {
+        let mut kept = [0u8; NAME_MAX];
+        kept[..name.len()].copy_from_slice(name);
+        (kept, name.len() as u8)
+    }
+
+    #[test]
+    fn a_name_only_for_an_audio_device_that_alone_is_connected() {
+        let audio = Links { audio: true, audio_name: named(b"WH-1000XM4"), ..Links::NONE };
+        assert_eq!(audio.name(), Some("WH-1000XM4"));
+        // With the phone or the PC beside it, the three kinds.
+        assert_eq!(Links { phone: true, ..audio }.name(), None);
+        assert_eq!(Links { pc: true, ..audio }.name(), None);
+        // A device that has not said its name, and none connected.
+        assert_eq!(Links { audio: true, ..Links::NONE }.name(), None);
+        assert_eq!(Links { audio: false, ..audio }.name(), None);
+        // The phone alone: the watch knows no name for it.
+        assert_eq!(Links { phone: true, ..Links::NONE }.name(), None);
+    }
+}
+
 /// `logic::phone_file` and the address in the hands-free connection's
 /// opening: which paired device is the phone.
 #[cfg(test)]
@@ -3722,6 +3765,7 @@ mod status_time {
             heart_last: None,
             lux: None,
             bluetooth_connected: false,
+            phone_connected: false,
             worn: None,
             measuring_heart: false,
             heart_status: None,

@@ -38,8 +38,10 @@ const DATE: usize = FIRST_GLOW + 4;
 const FIRST_DIGIT: usize = DATE + 1;
 const HEART_PILL: usize = FIRST_DIGIT + 4;
 const MESSAGE_PILL: usize = HEART_PILL + 1;
+/// The row under the pills that says who is connected over Bluetooth.
+const LINK_ROW: usize = MESSAGE_PILL + 1;
 /// How many elements the face has.
-pub const ELEMENTS: usize = MESSAGE_PILL + 1;
+pub const ELEMENTS: usize = LINK_ROW + 1;
 
 // Where things are. Angles are tenths of a degree, clockwise from twelve.
 /// Ticks: outer radius, inner radius of every fifth and of the others,
@@ -69,6 +71,11 @@ const DIGIT_Y: [i32; 2] = [133, 220];
 /// The pills: left edges, top, width, height, and the cut of their corners.
 const PILL_X: [i32; 2] = [149, 231];
 const PILL: (i32, i32, i32, i32) = (309, 74, 30, 7);
+/// The row under them, as wide as both: its top and its height. Its
+/// lower corners stay inside the two arcs' ends.
+const LINKS: (i32, i32) = (345, 26);
+/// How far its words stay from its left and right edges.
+const LINK_PAD: i32 = 9;
 
 /// True if two rectangles share at least one pixel. Asked thousands of
 /// times a picture, so it is spelt out instead of built from the
@@ -151,6 +158,7 @@ pub fn rect(n: usize, s: &State) -> Rectangle {
         // As wide as the widest date, so that a shorter one leaves nothing behind.
         DATE => theme::tag_rect(C, TAG_Y, "WED 00 MAY"),
         FIRST_DIGIT..HEART_PILL => NW_HERO.rect(digit_at(n - FIRST_DIGIT).x, digit_at(n - FIRST_DIGIT).y, 1),
+        LINK_ROW => Rectangle::new(Point::new(PILL_X[0], LINKS.0), Size::new((PILL_X[1] + PILL.1 - PILL_X[0]) as u32, LINKS.1 as u32)),
         _ => Rectangle::new(Point::new(PILL_X[n - HEART_PILL], PILL.0), Size::new(PILL.1 as u32, PILL.2 as u32)),
     }
 }
@@ -168,6 +176,8 @@ pub fn key(n: usize, s: &State) -> u32 {
         DATE => s.time.map_or(0, |t| (t.weekday as u32) << 16 | (t.month as u32) << 8 | t.day as u32),
         FIRST_DIGIT..HEART_PILL => digit(n - FIRST_DIGIT, s).map_or(10, |d| d as u32),
         HEART_PILL => s.heart.map_or(u32::MAX, |bpm| bpm as u32),
+        // Who is connected, and the name if one is shown.
+        LINK_ROW => (s.links.phone as u32 | (s.links.pc as u32) << 1 | (s.links.audio as u32) << 2) ^ s.links.name().map_or(0, |name| name.bytes().fold(0x811C_9DC5u32, |sum, b| (sum ^ b as u32).wrapping_mul(0x0100_0193)) << 3),
         // The marker, the rim texts, and what has no data yet.
         _ => 0,
     }
@@ -274,6 +284,38 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, n: usize, s: &State) {
                 }
             }
             pill(target, clip, PILL_X[0], &NW_HEART, value.as_str(), SIGNAL);
+        }
+        LINK_ROW => {
+            let row = rect(n, s);
+            let (left, width) = (row.top_left.x + LINK_PAD, row.size.width as i32 - 2 * LINK_PAD);
+            let y = row.top_left.y + (row.size.height as i32 - NW_MONO.height as i32) / 2;
+            // An audio device that alone is connected is shown by its
+            // name, as far as the row has room for it.
+            if let Some(name) = s.links.name() {
+                let mut fits = name;
+                while NW_MONO.measure(fits) > width {
+                    // One character less; a name may hold some of more than a byte.
+                    fits = &fits[..fits.char_indices().last().map_or(0, |(at, _)| at)];
+                }
+                theme::frame(target, clip, &row, PILL.3, CYAN);
+                target.text(clip, left + (width - NW_MONO.measure(fits)) / 2, y, &NW_MONO, fits, CYAN);
+                return;
+            }
+            // Three words, each lit while its device is connected: the
+            // first at the left, the last at the right, the middle one
+            // between them. The outline is lit while any is.
+            let words = [("PHONE", s.links.phone), ("PC", s.links.pc), ("AUDIO", s.links.audio)];
+            let any = words.iter().any(|&(_, on)| on);
+            theme::frame(target, clip, &row, PILL.3, if any { CYAN } else { STEEL_2 });
+            let between = left + NW_MONO.measure(words[0].0) + (width - words.iter().map(|&(word, _)| NW_MONO.measure(word)).sum::<i32>()) / 2;
+            for (i, (word, on)) in words.into_iter().enumerate() {
+                let x = match i {
+                    0 => left,
+                    1 => between,
+                    _ => left + width - NW_MONO.measure(word),
+                };
+                target.text(clip, x, y, &NW_MONO, word, if on { CYAN } else { STEEL_2 });
+            }
         }
         _ => {
             // No count of unread messages yet.

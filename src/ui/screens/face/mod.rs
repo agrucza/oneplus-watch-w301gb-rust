@@ -33,7 +33,7 @@ mod rings;
 
 use embedded_graphics::primitives::Rectangle;
 
-use crate::ui::screen::{Message, Screen, Told, Wish};
+use crate::ui::screen::{Links, Message, Screen, Told, Wish};
 use crate::ui::theme;
 pub use crate::ui::theme::{whole, SIZE};
 use crate::logic::font::Paint;
@@ -53,6 +53,8 @@ pub struct State {
     pub steps: Option<u32>,
     /// The steps a day at which the steps' arc is full.
     pub step_goal: u32,
+    /// Who is connected over Bluetooth.
+    pub links: Links,
 }
 
 #[derive(Clone, Copy)]
@@ -80,7 +82,7 @@ pub struct Face {
 
 impl Face {
     pub const fn new() -> Self {
-        Self { state: State { time: None, battery: None, heart: None, steps: None, step_goal: 0 }, keys: [None; ELEMENTS], rects: [Rectangle::zero(); ELEMENTS] }
+        Self { state: State { time: None, battery: None, heart: None, steps: None, step_goal: 0, links: Links::NONE }, keys: [None; ELEMENTS], rects: [Rectangle::zero(); ELEMENTS] }
     }
 }
 
@@ -94,6 +96,7 @@ impl Screen for Face {
                 self.state.steps = body.steps;
             }
             Message::Told(Told::StepGoal(goal)) => self.state.step_goal = goal,
+            Message::Told(Told::Links(links)) => self.state.links = links,
             // The face has nothing to tap, and its picture keeps while
             // it is away.
             _ => {}

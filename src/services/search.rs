@@ -21,6 +21,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
 use crate::logic::inquiry::{self, Found, List};
+use crate::logic::pair_table;
 use crate::services::pairing;
 use crate::log::Log;
 
@@ -177,6 +178,23 @@ pub struct Search {
 }
 
 impl Search {
+    /// Whether an audio device is connected.
+    pub fn audio_connected(&self) -> bool {
+        connected()
+    }
+
+    /// The name the table of paired devices keeps for the audio device
+    /// that is connected, and its length; none while none is connected
+    /// or it has not said its name.
+    pub fn audio_name(&self) -> ([u8; inquiry::NAME_MAX], u8) {
+        if !connected() {
+            return ([0; inquiry::NAME_MAX], 0);
+        }
+        (0..pair_table::SLOTS)
+            .find(|&slot| pairing::shown(slot).is_some_and(|(_, address)| connected_to(address)))
+            .map_or(([0; inquiry::NAME_MAX], 0), pairing::shown_name)
+    }
+
     pub const fn new() -> Self {
         Self { running: false, since: Instant::from_ticks(0), reports: 0, connecting: None }
     }

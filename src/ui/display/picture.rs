@@ -34,6 +34,8 @@ impl Display {
         face.on(Message::Told(Told::Clock(time)));
         face.on(Message::Told(Told::Body(body)));
         face.on(Message::Told(Told::StepGoal(self.settings.step_goal)));
+        let state = shared::state();
+        face.on(Message::Told(Told::Links(Links { phone: state.phone_connected, pc: state.bluetooth_connected, audio: state.audio_connected, audio_name: state.audio_name })));
         let (damage, mut any) = (&mut self.t.damage[Page::Face.index()], false);
         face.changed(&mut |part| {
             damage.add(part);
@@ -252,6 +254,7 @@ impl Display {
             heart_last: readings.and_then(|r| r.heart_last).filter(|_| self.settings.heart_monitor != settings::HeartMonitor::Off),
             lux,
             bluetooth_connected,
+            phone_connected: shared::state().phone_connected,
             worn,
             measuring_heart,
             heart_status: readings.and_then(|r| crate::logic::heart::shown(r.heart_status, r.heart_failed)),

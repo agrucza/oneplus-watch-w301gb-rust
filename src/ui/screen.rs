@@ -21,6 +21,7 @@ use crate::logic::settings;
 use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
+use crate::logic::inquiry::NAME_MAX;
 
 /// Everything a screen can be told.
 pub enum Message<'a> {
@@ -45,6 +46,30 @@ pub enum Message<'a> {
     Told(Told<'a>),
 }
 
+/// Who is connected over Bluetooth: the phone (its hands-free
+/// connection), the PC (its serial connection), an audio device.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Links {
+    pub phone: bool,
+    pub pc: bool,
+    pub audio: bool,
+    /// The audio device's name and its length, where the watch knows
+    /// one. It knows none for the phone or the PC.
+    pub audio_name: ([u8; NAME_MAX], u8),
+}
+
+impl Links {
+    pub const NONE: Links = Links { phone: false, pc: false, audio: false, audio_name: ([0; NAME_MAX], 0) };
+
+    /// The name to show in place of the three kinds: the audio
+    /// device's, while it alone is connected and has said its name.
+    pub fn name(&self) -> Option<&str> {
+        let (name, len) = &self.audio_name;
+        let alone = self.audio && !self.phone && !self.pc;
+        core::str::from_utf8(name.get(..*len as usize)?).ok().filter(|name| alone && !name.is_empty())
+    }
+}
+
 /// What the system tells a screen about, one subject at a time. A screen
 /// takes the subjects it shows and lets the others pass.
 pub enum Told<'a> {
@@ -56,6 +81,8 @@ pub enum Told<'a> {
     Body(Body),
     /// The steps a day the wearer has set as the goal.
     StepGoal(u32),
+    /// Who is connected over Bluetooth.
+    Links(Links),
     /// The sound that plays, as a number in `logic::sounds`.
     Playing(Option<usize>),
     /// How far a pairing is.

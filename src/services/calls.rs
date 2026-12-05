@@ -21,13 +21,16 @@
 //! sends once that app has connected): once when the chip has been set
 //! up, and again and again, at growing distances (`ASK_AFTER`), after
 //! the chip has said that the link to the phone was lost by a timeout
-//! (0x0011 with reason 0x08: the phone out of reach, measured) or
-//! after the question at the set-up; while that goes on, also when
-//! the display comes on, at most once in `ASK_LIT_APART`. A
-//! connection that ends any other way stays ended until the phone
-//! connects or the watch starts again (the user's decision): ended
-//! in the phone's settings and Bluetooth switched off on the phone
-//! both come without a reason. The phone is the device whose
+//! (0x0011 with reason 0x08: the phone out of reach, measured), after
+//! Bluetooth was switched off on the phone, or after the question at
+//! the set-up; while that goes on, also when the display comes on, at
+//! most once in `ASK_LIT_APART`. A connection ended in the phone's
+//! settings stays ended until the phone connects or the watch starts
+//! again (the user's decisions). The last two both give reason 0x13;
+//! what tells them apart is the packet 0x0604 after the hands-free
+//! connection's close (measured, seven of seven): `00` within 16 ms
+//! for an ending in the settings, `13` about 2 s later for Bluetooth
+//! switched off. The phone is the device whose
 //! hands-free connection last came up; its address is kept in a file
 //! (`phone_file`), since the table of paired devices does not say
 //! which of them is a phone.
@@ -56,6 +59,14 @@ const PHONE_FILE: &str = "RUST.PHN";
 const EVT_LINK: u16 = 0x0011;
 /// The reason of a link that was lost by a timeout.
 const REASON_TIMEOUT: u8 = 0x08;
+/// Comes after the hands-free connection's close with one byte: by
+/// the WICED names the end of the input-device connection, and why.
+const EVT_INPUT_CLOSED: u16 = 0x0604;
+/// That byte when Bluetooth was switched off on the phone.
+const CLOSED_BY_SWITCH: u8 = 0x13;
+/// Only within this long of the close of the phone's connection is
+/// that packet taken to be about the phone: it names no device.
+const CLOSED_WITHIN: Duration = Duration::from_secs(5);
 
 /// After a loss the phone is asked for its connection again after
 /// these many seconds, each counted from the question before; the
@@ -188,6 +199,8 @@ pub struct Calls {
     asking: Option<Asking>,
     /// The display was lit at the last pass.
     lit: bool,
+    /// When the phone's hands-free connection closed.
+    closed_at: Option<Instant>,
 }
 
 /// The phone the file names, if there is a whole one.
@@ -237,7 +250,12 @@ fn paired_slot(address: [u8; 6]) -> Option<usize> {
 
 impl Calls {
     pub const fn new() -> Self {
-        Self { call: Call::new(), tell: false, opening: None, phone: None, phone_read: false, keep: false, ask: false, asking: None, lit: false }
+        Self { call: Call::new(), tell: false, opening: None, phone: None, phone_read: false, keep: false, ask: false, asking: None, lit: false, closed_at: None }
+    }
+
+    /// True while the phone's hands-free connection is there.
+    pub fn connected(&self) -> bool {
+        self.call.handle.is_some()
     }
 
     /// True while a call comes in and is neither answered nor gone.
@@ -267,6 +285,13 @@ impl Calls {
         if opcode == EVT_LINK {
             self.link_gone(payload, log);
             // Not taken: the packet is logged as it is, as before.
+            return false;
+        }
+        if opcode == EVT_INPUT_CLOSED {
+            if payload == [CLOSED_BY_SWITCH] && self.closed_at.take().is_some_and(|at| at.elapsed() <= CLOSED_WITHIN) && self.asking.is_none() {
+                self.asking = Some(Asking { asked: 0, last: Instant::now() });
+                let _ = writeln!(log.stamp(), "calls: Bluetooth was switched off on the phone; the phone is asked for its connection again, first in 30 s");
+            }
             return false;
         }
         let before = self.call;
@@ -306,7 +331,10 @@ impl Calls {
                     self.keep = true;
                 }
             }
-            (_, Seen::Closed) => self.opening = None,
+            (_, Seen::Closed) => {
+                self.opening = None;
+                self.closed_at = Some(Instant::now());
+            }
             _ => {}
         }
         self.publish(&before);
@@ -327,7 +355,7 @@ impl Calls {
         if lost && self.asking.is_none() {
             self.asking = Some(Asking { asked: 0, last: Instant::now() });
         }
-        let _ = writeln!(log.stamp(), "calls: the link to the phone has gone, reason {:#04x}: {}", reason, if lost { "lost; the phone is asked for its connection again, first in 30 s" } else { "not a loss; the phone is not asked" });
+        let _ = writeln!(log.stamp(), "calls: the link to the phone has gone, reason {:#04x}: {}", reason, if lost { "lost; the phone is asked for its connection again, first in 30 s" } else if self.asking.is_some() { "the phone is being asked for its connection" } else { "not a loss; the phone is not asked" });
     }
 
     /// True when the time has come to ask the phone for its

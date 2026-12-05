@@ -2,7 +2,7 @@
 //! file (PPM), to look at a design without the watch.
 //!
 //!   cargo run --bin preview -- OUT.ppm [MILLISECONDS] [boxes]
-//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|menu-body|menu-body-set|picker-born|picker-weight|activity|activity-none|activity-full|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status|status-restored
+//!   cargo run --bin preview -- OUT.ppm above|above-set|below|below-set|sounds|compass|compass-waiting|menu|menu-moved|menu-body|menu-body-set|picker-born|picker-weight|activity|activity-none|activity-full|launcher|launcher-shelf|launcher-moved|launcher-between|launcher-end|picker|picker-turning|picker-seconds|faces|cards|power|power-chosen|status|status-restored|status-phone|status-idle|face-no-link|face-all-links|face-audio|face-audio-long
 //!
 //! MILLISECONDS moves the animation; a third argument outlines every
 //! element's rectangle. Text is blended in software here, on black; on the
@@ -63,6 +63,16 @@ fn main() {
         heart: Some(62),
         steps: Some(6_412),
         step_goal: 10_000,
+        links: match args.get(2).map(String::as_str) {
+            Some("face-no-link") => w301_host::ui::screen::Links::NONE,
+            Some(page @ ("face-all-links" | "face-audio" | "face-audio-long")) => {
+                let name: &[u8] = if page == "face-audio-long" { b"Headphones with a long name" } else { b"WH-1000XM4" };
+                let mut kept = [0u8; logic::inquiry::NAME_MAX];
+                kept[..name.len()].copy_from_slice(name);
+                w301_host::ui::screen::Links { phone: page == "face-all-links", pc: page == "face-all-links", audio: true, audio_name: (kept, name.len() as u8) }
+            }
+            _ => w301_host::ui::screen::Links { phone: true, ..w301_host::ui::screen::Links::NONE },
+        },
     };
     let whole = face::whole();
     match args.get(2).map(String::as_str) {
@@ -237,7 +247,7 @@ fn main() {
         }
         Some("faces") => panels::draw(&mut frame, &whole, Page::Faces),
         Some("cards") => panels::draw(&mut frame, &whole, Page::Cards),
-        Some(page @ ("status" | "status-restored")) => {
+        Some(page @ ("status" | "status-restored" | "status-phone" | "status-idle")) => {
             use w301_host::ui::screens::status;
             let lines = status::compose(&status::Status {
                 time: state.time,
@@ -251,7 +261,8 @@ fn main() {
                 heart_bpm: None,
                 heart_last: Some(64),
                 lux: Some(143),
-                bluetooth_connected: true,
+                bluetooth_connected: !matches!(page, "status-phone" | "status-idle"),
+                phone_connected: page != "status-idle",
                 worn: Some(false),
                 measuring_heart: false,
                 heart_status: None,

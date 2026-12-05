@@ -51,6 +51,8 @@ pub struct Status {
     /// Ambient light in lux.
     pub lux: Option<u32>,
     pub bluetooth_connected: bool,
+    /// The phone's hands-free connection is there.
+    pub phone_connected: bool,
     /// Whether the watch is on the wrist, as it should be shown (see
     /// `display::WearView`).
     pub worn: Option<bool>,
@@ -305,7 +307,14 @@ pub fn compose(s: &Status) -> [Line; LINES] {
     });
 
     let mut link = Writer::new();
-    let _ = write!(link, "{}", if s.bluetooth_connected { "connected" } else { "idle" });
+    // Who is connected: the phone (for calls), the PC (its serial
+    // connection), both or nobody.
+    let _ = write!(link, "{}", match (s.phone_connected, s.bluetooth_connected) {
+        (true, true) => "phone + pc",
+        (true, false) => "phone",
+        (false, true) => "pc",
+        (false, false) => "idle",
+    });
 
     // The heart rate: a measurement by hand while one runs (what it
     // says of itself, or its rate), why the last one ended by itself
@@ -351,7 +360,7 @@ pub fn compose(s: &Status) -> [Line; LINES] {
         pressure.line(3, BONE),
         light.line(4, BONE),
         wear.line(5, BONE),
-        link.line(6, if s.bluetooth_connected { GREEN } else { CHROME }),
+        link.line(6, if s.bluetooth_connected || s.phone_connected { GREEN } else { CHROME }),
         heart.line(7, heart_color),
         up.line(8, BONE),
         brightness.line(9, CHROME),

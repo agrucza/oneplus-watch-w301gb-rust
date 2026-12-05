@@ -1656,6 +1656,36 @@ Measured with that image, in rows (2026-12-05):
   found the phone: connection up 0.86 s later, the row ended. The
   user saw the phone connected without having touched it.
 
+Decided by the user on that: Bluetooth switched off on the phone
+counts as a loss, an ending in the phone's settings stays ended.
+Built (not seen on the watch): 0x0604 with `13` within 5 s of the
+close of the phone's connection starts the same row of questions as
+reason 0x08 does; the packet names no device, hence the 5 s.
+
+Whether the phone is connected is shown (the user's wish, after rows
+of tests without anything to see; drawn with the preview, not seen on
+the watch): the status page's LINK row says PHONE, PC, PHONE + PC or
+IDLE, where it said CONNECTED for the PC alone; and the watch face
+has a row under its two pills, as wide as both, with the words PHONE,
+PC and AUDIO, each lit in cyan while that device is connected (the
+phone's hands-free connection, the PC's serial connection, an audio
+device) and dim while it is not; the row's outline is lit while any
+is. The user asked for the row and for names in it: an audio device
+that alone is connected is shown by its name, cut to the fourteen
+characters the row holds, in place of the three words. The watch
+knows no name for the phone or the PC (only an audio device says
+its own, 0x0514), so those keep their words.
+
+Seen on the watch (2026-12-05, one run): Bluetooth switched off on
+the phone was recognised 2.07 s after the close and before the
+link's own word (reason 0x13, 16 ms later); headphones connected
+meanwhile; the first question, 30.0 s after, found the phone, whose
+Bluetooth was on again, and the connection was up 1.5 s later. The
+user saw the row follow all of it, the headphones' name included.
+Stack 26,824 of 65,536 bytes. Not seen: an ending in the phone's
+settings with this image, the question when the display comes on,
+the distances beyond the third.
+
 A record is removed with 0x0006 and its id, then the slot's id zeroed
 and the file saved. Every 30 minutes the stock app asks 0x0013 and
 switches the chip off and on after four unanswered.

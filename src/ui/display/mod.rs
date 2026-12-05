@@ -28,7 +28,7 @@ use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
-use crate::ui::screen::{Body, CallWish, DeviceWish, Message, Player, PlayerWish, Screen, SearchWish, Told, Track, Wish};
+use crate::ui::screen::{Body, CallWish, DeviceWish, Links, Message, Player, PlayerWish, Screen, SearchWish, Told, Track, Wish};
 use crate::logic::settings::{self, Settings};
 use crate::ui::dialogs::picker;
 use crate::ui::overlays::{call, transfer};
