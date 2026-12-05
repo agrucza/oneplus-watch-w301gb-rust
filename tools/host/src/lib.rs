@@ -759,7 +759,7 @@ mod face {
                     // with a name longer than the row, and nobody.
                     links: {
                         use crate::ui::screen::Links;
-                        let mut name = [0u8; crate::logic::inquiry::NAME_MAX];
+                        let mut name = [0u8; crate::logic::bluetooth::inquiry::NAME_MAX];
                         name[..22].copy_from_slice(b"Headphones of the test");
                         match (battery, heart) {
                             (Some(_), Some(62)) => Links { phone: true, ..Links::NONE },
@@ -2458,11 +2458,11 @@ mod gps {
     }
 }
 
-/// `logic::pair_table`: the table of paired devices. Made-up devices
+/// `logic::bluetooth::pair_table`: the table of paired devices. Made-up devices
 /// throughout.
 #[cfg(test)]
 mod pair_table {
-    use crate::logic::pair_table::*;
+    use crate::logic::bluetooth::pair_table::*;
 
     fn made(id: u16, last: u8) -> [u8; RECORD_LEN] {
         let mut r = [0x5A; RECORD_LEN];
@@ -2581,10 +2581,10 @@ mod pair_table {
     }
 }
 
-/// `logic::inquiry`: a found device's report and the list of them.
+/// `logic::bluetooth::inquiry`: a found device's report and the list of them.
 #[cfg(test)]
 mod inquiry {
-    use crate::logic::inquiry::*;
+    use crate::logic::bluetooth::inquiry::*;
 
     fn report(last: u8, class: [u8; 3], fields: &[u8]) -> Vec<u8> {
         let mut r = vec![last, 0, 0, 0, 0, 2];
@@ -2945,7 +2945,7 @@ mod told_screens {
 
     #[test]
     fn the_search_for_headphones() {
-        use crate::logic::inquiry::{Found, List};
+        use crate::logic::bluetooth::inquiry::{Found, List};
         use crate::ui::screen::SearchWish;
         use crate::ui::screens::settings::search::{again_rect, Kept, Now, Search, Sound, State};
         use core::cell::Cell;
@@ -3472,10 +3472,10 @@ mod runtime {
     }
 }
 
-/// `logic::call`: a phone call as the Bluetooth chip reports it.
+/// `logic::bluetooth::call`: a phone call as the Bluetooth chip reports it.
 #[cfg(test)]
 mod call {
-    use crate::logic::call::*;
+    use crate::logic::bluetooth::call::*;
 
     const HANDLE: [u8; 2] = [2, 0];
     fn indicator(i: u8, v: u8) -> [u8; 8] {
@@ -3632,10 +3632,155 @@ mod call_page {
     }
 }
 
+/// `logic::bluetooth::reconnect`: when the phone is asked for its connection again.
+#[cfg(test)]
+mod reconnect {
+    use crate::logic::bluetooth::reconnect::*;
+
+    const HANDLE: [u8; 2] = [1, 0];
+    const S: u64 = 1000;
+
+    /// A link with the phone's connection up, then closed at `at`.
+    fn closed_at(at: u64) -> PhoneLink {
+        let mut link = PhoneLink::new();
+        link.opened(HANDLE);
+        assert!(!link.up(HANDLE));
+        assert!(link.connected());
+        assert!(link.closed(HANDLE, at));
+        assert!(!link.connected());
+        link
+    }
+
+    /// As measured out of reach: the close, the link's word with reason
+    /// 0x08, and then the questions at their distances for as long as
+    /// the phone stays away.
+    #[test]
+    fn a_lost_phone_is_asked_at_growing_distances() {
+        let mut link = closed_at(100 * S);
+        assert_eq!(link.link_gone(0x08, 100 * S), Gone::Lost);
+        let mut now = 100 * S;
+        for after in [30, 60, 120, 300, 900, 900, 900] {
+            assert!(!link.due(now + (after - 1) * S));
+            assert_eq!(link.question(false, now + (after - 1) * S), None);
+            now += after * S;
+            assert!(link.due(now));
+            assert_eq!(link.question(false, now), Some(Why::Lost));
+            link.asked(Why::Lost, true, now);
+            assert!(!link.due(now));
+        }
+        // The phone is back: nobody is asked any more.
+        link.opened(HANDLE);
+        assert!(link.up(HANDLE));
+        assert!(!link.due(now + 10_000 * S));
+        assert_eq!(link.question(false, now + 10_000 * S), None);
+    }
+
+    /// As measured: ended in the phone's settings, the packet with 00
+    /// comes at once and the link's word gives reason 0x13.
+    #[test]
+    fn a_connection_ended_on_the_phone_stays_ended() {
+        let mut link = closed_at(50 * S);
+        assert!(!link.input_closed(&[0x00], 50 * S + 15));
+        assert_eq!(link.link_gone(0x13, 50 * S + 150), Gone::Ended);
+        assert!(!link.due(50 * S + 100_000 * S));
+        // Not for a display that comes on either.
+        assert_eq!(link.question(true, 60 * S + 100 * S), None);
+    }
+
+    /// As measured: Bluetooth switched off, the packet with 13 comes
+    /// two seconds after the close, the link's word after it.
+    #[test]
+    fn bluetooth_switched_off_on_the_phone_is_a_loss() {
+        let mut link = closed_at(50 * S);
+        assert!(link.input_closed(&[0x13], 52 * S + 100));
+        assert_eq!(link.link_gone(0x13, 52 * S + 115), Gone::Asked);
+        assert!(!link.due(82 * S));
+        assert!(link.due(82 * S + 100));
+    }
+
+    /// The packet names no device: it counts only shortly after the
+    /// close of the phone's connection, and once.
+    #[test]
+    fn the_packet_counts_only_after_the_phones_close() {
+        // No close at all.
+        let mut link = PhoneLink::new();
+        assert!(!link.input_closed(&[0x13], 10 * S));
+        // Too long after it.
+        let mut link = closed_at(50 * S);
+        assert!(!link.input_closed(&[0x13], 55 * S + 1));
+        assert!(!link.due(1_000 * S));
+        // A close of another connection is not the phone's.
+        let mut link = PhoneLink::new();
+        link.opened(HANDLE);
+        assert!(!link.closed([0, 0], 50 * S));
+        assert!(link.connected());
+        assert!(!link.input_closed(&[0x13], 51 * S));
+        // Longer packets and other reasons say nothing.
+        let mut link = closed_at(50 * S);
+        assert!(!link.input_closed(&[0x13, 0], 51 * S));
+        assert!(!link.input_closed(&[0x08], 51 * S));
+        assert!(!link.input_closed(&[], 51 * S));
+    }
+
+    /// While the phone is asked, a display that comes on asks too, but
+    /// not within a minute of the question before, and it does not
+    /// move the row on.
+    #[test]
+    fn a_display_that_comes_on_asks_too() {
+        let mut link = closed_at(0);
+        assert_eq!(link.link_gone(0x08, 0), Gone::Lost);
+        for now in [30 * S, 90 * S, 210 * S] {
+            assert_eq!(link.question(false, now), Some(Why::Lost));
+            link.asked(Why::Lost, true, now);
+        }
+        // The next in the row would be 300 s on, at 510 s.
+        // On within the minute: nothing.
+        assert_eq!(link.question(true, 250 * S), None);
+        // Still on a minute later: it did not come on then.
+        assert_eq!(link.question(true, 280 * S), None);
+        // Off and on again: asked, and the row's distance stays 300 s,
+        // counted from this question.
+        assert_eq!(link.question(false, 281 * S), None);
+        assert_eq!(link.question(true, 282 * S), Some(Why::Lit));
+        link.asked(Why::Lit, true, 282 * S);
+        assert!(!link.due(581 * S));
+        assert!(link.due(582 * S));
+    }
+
+    /// The question at the chip's set-up starts the row if it went
+    /// out; a device that is no longer the phone ends it.
+    #[test]
+    fn the_row_begins_with_the_question_at_the_set_up() {
+        let mut link = PhoneLink::new();
+        link.asked(Why::SetUp, false, 2 * S);
+        assert!(!link.due(1_000 * S));
+        link.asked(Why::SetUp, true, 2 * S);
+        assert!(link.due(32 * S));
+        assert_eq!(link.question(false, 32 * S), Some(Why::Lost));
+        link.asked(Why::Lost, false, 32 * S);
+        assert!(!link.due(10_000 * S));
+        // A chip set up afresh has no connection and asks nobody.
+        let mut link = closed_at(0);
+        assert_eq!(link.link_gone(0x08, 0), Gone::Lost);
+        link.chip_fresh();
+        assert!(!link.connected());
+        assert!(!link.due(10_000 * S));
+    }
+
+    /// The link's word: the address first byte first, 0 for gone, the
+    /// reason. The address comes back the other way round.
+    #[test]
+    fn the_word_that_a_link_has_gone() {
+        assert_eq!(gone(&[1, 2, 3, 4, 5, 6, 0, 0x08]), Some(([6, 5, 4, 3, 2, 1], 0x08)));
+        assert_eq!(gone(&[1, 2, 3, 4, 5, 6, 1, 0x00]), None);
+        assert_eq!(gone(&[1, 2, 3, 4, 5, 6, 0]), None);
+    }
+}
+
 /// `ui::screen::Links`: when the face's row shows a name.
 #[cfg(test)]
 mod link_row {
-    use crate::logic::inquiry::NAME_MAX;
+    use crate::logic::bluetooth::inquiry::NAME_MAX;
     use crate::ui::screen::Links;
 
     fn named(name: &[u8]) -> ([u8; NAME_MAX], u8) {
@@ -3659,12 +3804,12 @@ mod link_row {
     }
 }
 
-/// `logic::phone_file` and the address in the hands-free connection's
+/// `logic::bluetooth::phone_file` and the address in the hands-free connection's
 /// opening: which paired device is the phone.
 #[cfg(test)]
 mod phone_file {
-    use crate::logic::call::opened_to;
-    use crate::logic::phone_file::{parse, text, FILE_SIZE};
+    use crate::logic::bluetooth::call::opened_to;
+    use crate::logic::bluetooth::phone_file::{parse, text, FILE_SIZE};
 
     const ADDRESS: [u8; 6] = [0xA1, 0xB2, 0xC3, 0x04, 0xE5, 0x0F];
 

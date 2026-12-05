@@ -6,10 +6,10 @@ pub mod alert;
 pub mod apps;
 #[path = "../../../src/logic/settings.rs"]
 pub mod settings;
+#[path = "../../../src/logic/bluetooth/mod.rs"]
+pub mod bluetooth;
 #[path = "../../../src/logic/brightness.rs"]
 pub mod brightness;
-#[path = "../../../src/logic/call.rs"]
-pub mod call;
 #[path = "../../../src/logic/clock_file.rs"]
 pub mod clock_file;
 #[path = "../../../src/logic/crc8.rs"]
@@ -26,12 +26,6 @@ pub mod font;
 pub mod font_data;
 #[path = "../../../src/logic/heart.rs"]
 pub mod heart;
-#[path = "../../../src/logic/inquiry.rs"]
-pub mod inquiry;
-#[path = "../../../src/logic/pair_table.rs"]
-pub mod pair_table;
-#[path = "../../../src/logic/phone_file.rs"]
-pub mod phone_file;
 #[path = "../../../src/logic/playlist.rs"]
 pub mod playlist;
 #[path = "../../../src/logic/sounds.rs"]

@@ -27,7 +27,7 @@ pub(crate) struct Sound {
     event: Option<usize>,
     /// The recording, to be played back on the next pass.
     replay: Option<usize>,
-    /// A sound is on its way to headphones (`services::tone`).
+    /// A sound is on its way to headphones (`services::bluetooth::tone`).
     to_headphones: bool,
     /// A phone call's sound on the watch: whether bringing it up was
     /// tried since the phone handed it over, and the volume step set.
@@ -83,7 +83,7 @@ impl Sound {
                 if !self.ringing {
                     let _ = writeln!(log.stamp(), "call: ringing");
                     if server.music.active() {
-                        crate::services::music::command(crate::services::music::Command::Stop);
+                        crate::services::bluetooth::music::command(crate::services::bluetooth::music::Command::Stop);
                     }
                 }
                 if self.ring_vibrated.is_none_or(|at| at.elapsed() >= RING_EVERY) {
@@ -122,7 +122,7 @@ impl Sound {
             let quiet_hours = clock::now().is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
             let happened = self.event.take().filter(|_| settings.event_sounds && !quiet_hours);
             // The button on the page of headphones plays the message's sound.
-            let tapped = tapped.or(crate::services::tone::take_asked().then_some(sounds::MESSAGE));
+            let tapped = tapped.or(crate::services::bluetooth::tone::take_asked().then_some(sounds::MESSAGE));
             // A sound on its way to headphones has ended.
             if self.to_headphones && !server.tone.playing() {
                 self.to_headphones = false;
@@ -147,9 +147,9 @@ impl Sound {
             // watch's volume setting; one the
             // chip cannot be given, and the recording, to the speaker.
             let start = match start {
-                Some(n) if n < sounds::SOUNDS.len() && crate::services::search::connected() && !server.music.active() => {
-                    let volume = crate::services::tone::HEADPHONES[settings.volume.min(3) as usize];
-                    if server.tone.start(link, sensors.image, sounds::SOUNDS[n].1, volume, crate::services::search::remote().0, log).await {
+                Some(n) if n < sounds::SOUNDS.len() && crate::services::bluetooth::search::connected() && !server.music.active() => {
+                    let volume = crate::services::bluetooth::tone::HEADPHONES[settings.volume.min(3) as usize];
+                    if server.tone.start(link, sensors.image, sounds::SOUNDS[n].1, volume, crate::services::bluetooth::search::remote().0, log).await {
                         self.to_headphones = true;
                         shared::set_playing(Some(n));
                         None
@@ -188,7 +188,7 @@ impl Sound {
         // it back or the call is over. A watch sound that is playing
         // is cut first; none starts while the call's sound is here.
         {
-            use crate::services::calls::{set_sound, Sound};
+            use crate::services::bluetooth::calls::{set_sound, Sound};
             let wanted = server.calls.voice();
             if wanted.is_none() {
                 self.voice_tried = false;

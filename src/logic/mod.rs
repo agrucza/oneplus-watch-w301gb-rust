@@ -4,8 +4,8 @@
 
 pub mod alert;
 pub mod apps;
+pub mod bluetooth;
 pub mod brightness;
-pub mod call;
 pub mod clock_file;
 pub mod crc8;
 pub mod damage;
@@ -14,9 +14,6 @@ pub mod fault;
 pub mod font;
 pub mod font_data;
 pub mod heart;
-pub mod inquiry;
-pub mod pair_table;
-pub mod phone_file;
 pub mod playlist;
 pub mod settings;
 pub mod sounds;

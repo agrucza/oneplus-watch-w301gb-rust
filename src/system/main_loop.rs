@@ -132,7 +132,7 @@ pub(crate) async fn main_loop(
                 readings: apollo.as_ref().map(|a| a.readings),
                 lux: sensors.last_lux,
                 bluetooth_connected: server.connected,
-                phone_connected: server.calls.connected(),
+                phone_connected: server.reconnect.connected(),
                 audio_connected: server.search.audio_connected(),
                 audio_name: server.search.audio_name(),
                 measuring_heart: heart.measuring(),
@@ -213,13 +213,14 @@ pub(crate) async fn main_loop(
         care.heard(activity, &mut link, &mut server, &mut log).await;
         server.pairing.poll(&mut link, &mut log).await;
         server.search.poll(&mut link, &mut log).await;
+        let chip_fresh = server.calls.poll(&mut link, &mut log).await;
         let transferring = server.transferring();
-        server.calls.poll(&mut link, transferring, &mut log).await;
+        server.reconnect.poll(&mut link, chip_fresh, transferring, &mut log).await;
         server.tone.poll(&mut log);
         if let Some(files) = crate::services::storage::files() {
             let step = shared::settings().volume.min(3) as usize;
-            let headphones = (crate::services::tone::HEADPHONES[step], crate::services::search::remote().0);
-            server.music.poll(&mut link, sensors.image, files, crate::services::search::connected(), crate::services::search::handle(), headphones, &mut log).await;
+            let headphones = (crate::services::bluetooth::tone::HEADPHONES[step], crate::services::bluetooth::search::remote().0);
+            server.music.poll(&mut link, sensors.image, files, crate::services::bluetooth::search::connected(), crate::services::bluetooth::search::handle(), headphones, &mut log).await;
         }
         care.silent_caller(activity, &mut link, &mut server, &mut log).await;
         keep.save_log_when_idle(activity == Activity::Idle && !server.transferring(), &mut log);

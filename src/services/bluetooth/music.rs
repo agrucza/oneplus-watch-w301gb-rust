@@ -480,7 +480,7 @@ impl Music {
                 true
             }
             cypress::EVT_AUDIO_STARTED if self.playing.is_some() => {
-                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[crate::services::tone::FULL]).await;
+                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[crate::services::bluetooth::tone::FULL]).await;
                 let _ = writeln!(log.stamp(), "music: the chip says it has started; its full level {}", if sent { "sent" } else { "NOT sent" });
                 self.ask_headphones(link, log).await;
                 true

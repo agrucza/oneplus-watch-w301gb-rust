@@ -45,7 +45,7 @@ pub struct State {
     /// An audio device (headphones) is connected, and its name and
     /// the name's length, as far as the watch knows one.
     pub audio_connected: bool,
-    pub audio_name: ([u8; crate::logic::inquiry::NAME_MAX], u8),
+    pub audio_name: ([u8; crate::logic::bluetooth::inquiry::NAME_MAX], u8),
     /// A heart-rate measurement is running.
     pub measuring_heart: bool,
     /// The last one ended by itself a moment ago, and why.
@@ -78,7 +78,7 @@ static STATE: bus::State<State, 1> = bus::State::new(State {
     bluetooth_connected: false,
     phone_connected: false,
     audio_connected: false,
-    audio_name: ([0; crate::logic::inquiry::NAME_MAX], 0),
+    audio_name: ([0; crate::logic::bluetooth::inquiry::NAME_MAX], 0),
     measuring_heart: false,
     heart_stopped: None,
     stays: false,
@@ -132,7 +132,7 @@ pub fn take_lost() -> u32 {
 /// The display task's ear: what it is woken by while it waits.
 pub struct Inbox {
     transfer: Option<bus::Watcher<Option<crate::logic::transfer::Progress>, 1>>,
-    call: Option<bus::Watcher<crate::services::calls::Told, 1>>,
+    call: Option<bus::Watcher<crate::services::bluetooth::calls::Told, 1>>,
 }
 
 impl Inbox {
@@ -140,7 +140,7 @@ impl Inbox {
     pub fn new() -> Self {
         Self {
             transfer: crate::services::progress::watch(),
-            call: crate::services::calls::watch(),
+            call: crate::services::bluetooth::calls::watch(),
         }
     }
 

@@ -29,7 +29,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
-use crate::logic::pair_table::{self, Refused, Table, FILE_LEN, RECORD_LEN, SLOTS};
+use crate::logic::bluetooth::pair_table::{self, Refused, Table, FILE_LEN, RECORD_LEN, SLOTS};
 use crate::services::storage::{self, FileReader, FileWriter};
 use crate::services::factory;
 use crate::log::Log;

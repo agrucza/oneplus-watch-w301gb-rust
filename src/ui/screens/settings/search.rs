@@ -12,7 +12,7 @@ use crate::ui::screen::{Message, Screen, SearchWish, Told, Wish};
 use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO, NW_TITLE};
-use crate::logic::inquiry::{Found, List};
+use crate::logic::bluetooth::inquiry::{Found, List};
 
 /// How far the search is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -1579,7 +1579,7 @@ the connection's lines or "was not opened, status N". Which device is
 the phone the table of paired devices does not say (every device
 paired with this firmware has type 2), so the address of the device
 whose hands-free connection last came up is kept in `LOG/RUST.PHN`
-(`logic::phone_file`) and written when it changes; the phone has to
+(`logic::bluetooth::phone_file`) and written when it changes; the phone has to
 connect once by hand before the watch knows it. A device kept there
 that is no longer in the table is not asked. Known and left for after
 the trial: a connection ended on the phone on purpose is asked for
@@ -1676,7 +1676,24 @@ characters the row holds, in place of the three words. The watch
 knows no name for the phone or the PC (only an audio device says
 its own, 0x0514), so those keep their words.
 
-Seen on the watch (2026-12-05, one run): Bluetooth switched off on
+Where it lives (2026-12-05, after the user asked why this stood in
+the unit for calls, and why none of Bluetooth's files said
+Bluetooth): Bluetooth has a folder in each of the two layers,
+`services/bluetooth/` (the chip's set-up in `mod.rs`; `pairing`,
+`search`, `reconnect`, `calls`, `music`, `tone`) and
+`logic/bluetooth/` (`call`, `inquiry`, `pair_table`, `phone_file`,
+`reconnect`). The rule for asking the phone is
+`logic::bluetooth::reconnect`, tested on the PC against the rows
+above; `services::bluetooth::reconnect` hands it the chip's packets,
+sends the question and keeps the phone's file; `calls` is again only
+about calls. The PC's commands and the handing out of the chip's
+packets are still `services/update/server.rs`. The log's lines about
+the phone's link begin with "phone:". The
+tests found a fault of the first build, which the runs on the watch
+could not have shown: a display that came on asked only the first
+time, since the display going dark was never taken note of.
+
+Seen on the watch (2026-12-05, one run, before that move): Bluetooth switched off on
 the phone was recognised 2.07 s after the close and before the
 link's own word (reason 0x13, 16 ms later); headphones connected
 meanwhile; the first question, 30.0 s after, found the phone, whose
@@ -1838,7 +1855,7 @@ Decided by the user: the search is a button on the pairing page; only
 audio devices are listed; a pairing question for a headset the wearer
 tapped is answered with yes without asking again. Built: `SEARCH` on
 the pairing page opens a page on which the search runs while it is
-shown (`services::search`, `services::inquiry` for the report and the
+shown (`services::bluetooth::search`, `services::inquiry` for the report and the
 list, tested on the PC); the five audio devices with the strongest
 signal are listed by name, strongest first (the user's decision,
 after the first search brought in neighbours' devices too); after the
@@ -1881,7 +1898,7 @@ bytes, then the bytes), where the request's two numbers stand
 (0x08096E06: bytes 2..3 and 4..5) and which piece answers it
 (0x080642D6), and the end (0x0806767C: 0x0509 `02 00`). From the side
 notes only: the silence around the samples (0x080678FC).
-`services::tone` sends a sound file that way. The stock firmware
+`services::bluetooth::tone` sends a sound file that way. The stock firmware
 answers a request from its interrupt handler; here the main loop
 does, which is fast enough:
 
@@ -1961,7 +1978,7 @@ five (what the chip holds ahead and drops), and the chip's numbers
 are counted from there. The file played to its end; 0.55 s after the
 end was told the chip sent 0x0512 with 1.
 
-Built: `services::music` and `services::playlist` (the list and the
+Built: `services::bluetooth::music` and `services::playlist` (the list and the
 pieces, tested on the PC). The list is the music folder's `.mp3` and
 `.aac` files, then the one that came with the watch; up to 24, names
 up to 64 bytes. A request is answered with the piece it names, read
@@ -2102,7 +2119,7 @@ call that runs on the phone is shown too, with a button to end it;
 and the incoming call is built from the code and marked as not
 measured until one arrives. Built: `services::call` follows the call
 from those packets (tested on the PC against the measured order),
-`services::calls` hands it to the display and sends the two
+`services::bluetooth::calls` hands it to the display and sends the two
 commands, and the page `app::call` comes up by itself, lighting the
 display once: CALL IS ON with the running time and HANG UP, or
 INCOMING CALL with the number and REJECT and ACCEPT. The page can be
@@ -2168,7 +2185,7 @@ settings and program files are now read in pieces of 512 bytes, so
 none of them needs a buffer of its size), the main loop brings it up
 when the phone hands the sound over and takes it down when the phone
 takes it back or the call is over, cutting a watch sound that plays,
-and `services::calls` sends the two commands. The amplifier's voice
+and `services::bluetooth::calls` sends the two commands. The amplifier's voice
 settings are a file on the log volume like its other two,
 `3:log/AW8896CV.BIN`, cut from the user's own copy of the stock app
 outside the repository. The volume step is the phone's last one, and
@@ -2217,7 +2234,7 @@ the repository; the vibration's effect type is not one this firmware
 sends). Decided by the user: sound and vibration; both repeat until
 the call is answered or gone; in the quiet hours the page alone; with
 headphones connected the sound goes to them. Built in the main loop:
-while `services::calls` has a call coming in, the watch vibrates
+while `services::bluetooth::calls` has a call coming in, the watch vibrates
 every 2 s (two pulses of 0.4 s, 0.2 s apart, the Apollo's kind 84 as
 for the other vibrations) and plays the call sound through the
 existing path for sounds of things that happen, again whenever it has
@@ -2337,7 +2354,7 @@ Decided by the user: on the watch and from the PC; on the watch by a
 long press on a file's name, which asks first; the file that came
 with the watch like any other. Built: a long press on a name of the
 music page puts up the confirmation screen with the name (`KEEP`,
-`DELETE`); a yes has `services::music` stop music that plays, delete
+`DELETE`); a yes has `services::bluetooth::music` stop music that plays, delete
 the file, take its lines out of the list of titles and read the
 folders again. `tools/ota.sh music-ls` lists the files for the PC
 (`AT^W301MUSIC?` after a yes to an offer of a file from the watch:

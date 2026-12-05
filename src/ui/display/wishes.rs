@@ -20,7 +20,7 @@ impl Display {
 
     /// Do what a screen asks of the system (`screen::Wish`).
     pub(super) fn grant(&mut self, wish: Wish, log: &mut Log) {
-        use crate::services::music::{command, delete, Command};
+        use crate::services::bluetooth::music::{command, delete, Command};
         match wish {
             Wish::Player(PlayerWish::Play(n)) => command(Command::Play(n)),
             Wish::Player(PlayerWish::Stop) => command(Command::Stop),
@@ -36,33 +36,33 @@ impl Display {
             Wish::Sound(n) => shared::request_sound(n),
             Wish::Call(CallWish::Answer) => {
                 let _ = writeln!(log.stamp(), "call: answered by a tap");
-                crate::services::calls::answer();
+                crate::services::bluetooth::calls::answer();
             }
             Wish::Call(CallWish::HangUp) => {
                 let _ = writeln!(log.stamp(), "call: ended by a tap");
-                crate::services::calls::hang_up();
+                crate::services::bluetooth::calls::hang_up();
             }
             Wish::Search(SearchWish::Sound) => {
                 let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
-                crate::services::tone::play();
+                crate::services::bluetooth::tone::play();
             }
-            Wish::Search(SearchWish::Again) => crate::services::search::again(),
+            Wish::Search(SearchWish::Again) => crate::services::bluetooth::search::again(),
             Wish::Search(SearchWish::Connect(n)) => {
                 let _ = writeln!(log.stamp(), "search: place {} of the list was tapped", n + 1);
-                crate::services::search::connect(n);
+                crate::services::bluetooth::search::connect(n);
             }
             Wish::Devices(DeviceWish::Connect(slot)) => {
                 let _ = writeln!(log.stamp(), "devices: connecting to the device in slot {} was asked for by a tap", slot);
-                crate::services::search::connect_paired(slot);
+                crate::services::bluetooth::search::connect_paired(slot);
             }
             Wish::Devices(DeviceWish::Disconnect) => {
                 let _ = writeln!(log.stamp(), "devices: ending the audio connection was asked for by a tap");
-                crate::services::search::disconnect();
+                crate::services::bluetooth::search::disconnect();
             }
-            // The main task does it (`services::pairing`).
+            // The main task does it (`services::bluetooth::pairing`).
             Wish::Devices(DeviceWish::Remove(slot)) => {
                 let _ = writeln!(log.stamp(), "devices: removing the device in slot {} was asked for by a tap", slot);
-                crate::services::pairing::request_remove(slot);
+                crate::services::bluetooth::pairing::request_remove(slot);
             }
             // Done by the display task on its next pass.
             Wish::Power(choice) => self.power_do = Some(choice),
@@ -98,7 +98,7 @@ impl Display {
                     launcher::App::Sound => Page::Sounds,
                     launcher::App::Music => {
                         // Files may have come since it was last open.
-                        crate::services::music::rescan();
+                        crate::services::bluetooth::music::rescan();
                         Page::Music
                     }
                     launcher::App::Power => Page::Power,

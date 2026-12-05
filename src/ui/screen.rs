@@ -21,7 +21,7 @@ use crate::logic::settings;
 use crate::logic::alert::Alert;
 use crate::logic::transfer::Progress;
 use crate::logic::font::Paint;
-use crate::logic::inquiry::NAME_MAX;
+use crate::logic::bluetooth::inquiry::NAME_MAX;
 
 /// Everything a screen can be told.
 pub enum Message<'a> {

@@ -1,6 +1,17 @@
-//! Bluetooth as the watch: give the Cypress chip the watch's address (from
-//! the factory data) and the pairing keys the stock firmware stored, then
-//! make it connectable.
+//! Bluetooth: everything the watch does over the Cypress chip but the
+//! PC's commands (`services::update`). Here the chip's set-up: give it
+//! the watch's address (from the factory data) and the pairing keys
+//! that are stored, then make it connectable. Beside it, a file a job:
+//! pairing a device, the search for headphones and the audio
+//! connection, coming back together with the phone, phone calls,
+//! music and sounds to headphones.
+
+pub mod calls;
+pub mod music;
+pub mod pairing;
+pub mod reconnect;
+pub mod search;
+pub mod tone;
 
 use core::fmt::Write;
 
@@ -8,7 +19,7 @@ use embassy_time::Duration;
 
 use crate::drivers::cypress;
 use crate::log::Log;
-use crate::logic::pair_table;
+use crate::logic::bluetooth::pair_table;
 use crate::services::factory;
 
 /// Stored pairings: `2:bluethooth_pair.cfg`, a raw copy of the stock app's
@@ -88,7 +99,7 @@ pub async fn configure(link: &mut cypress::Link, log: &mut Log) -> bool {
 
         // 3. Pairing keys from the stock app's file on volume 2, or
         // from the second copy if that file is not there in its length.
-        let Some(table) = crate::services::pairing::load(log) else {
+        let Some(table) = crate::services::bluetooth::pairing::load(log) else {
             break 'setup false;
         };
         let mut pushed = 0;
@@ -123,7 +134,7 @@ pub async fn configure(link: &mut cypress::Link, log: &mut Log) -> bool {
         // connection; without it the chip answers with its own.
         // A chip that does not take it is still made connectable: the
         // name is not worth losing the connection to the PC over.
-        if !link.command(log, cypress::CMD_SET_LOCAL_NAME, &crate::services::pairing::name(address)).await {
+        if !link.command(log, cypress::CMD_SET_LOCAL_NAME, &crate::services::bluetooth::pairing::name(address)).await {
             let _ = writeln!(log.stamp(), "cypress: the name was NOT taken");
         }
 
@@ -137,8 +148,8 @@ pub async fn configure(link: &mut cypress::Link, log: &mut Log) -> bool {
     );
 
     // Not to be found again, whatever it was before.
-    crate::services::pairing::chip_set_up();
-    crate::services::search::chip_set_up();
-    crate::services::calls::chip_set_up();
+    crate::services::bluetooth::pairing::chip_set_up();
+    crate::services::bluetooth::search::chip_set_up();
+    crate::services::bluetooth::calls::chip_set_up();
     connectable
 }

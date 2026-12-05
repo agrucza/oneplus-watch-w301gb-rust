@@ -217,8 +217,8 @@ impl LinkCare {
             // ask whether it is still there (below).
             let ask = !chip_calls && self.quiet_since.is_some() && self.chip_down.is_none() && self.chip_heard_at.elapsed() >= ALIVE_EVERY;
             // The time has come to ask the phone for its connection
-            // again (`services::calls`).
-            let phone = server.calls.due();
+            // again (`services::bluetooth::reconnect`).
+            let phone = server.reconnect.due();
             if self.quiet_since.is_none() || chip_calls || ask || phone {
                 let opened = link.open();
                 self.woke_at = Instant::now();

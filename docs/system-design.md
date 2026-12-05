@@ -121,7 +121,7 @@ that waits by itself. Proposed:
 | Task | Owns | Waits for |
 |---|---|---|
 | `apollo` | the Apollo link | its request line, commands, its own timers |
-| `bluetooth` | the Bluetooth chip's line, and the protocols that share it: the PC's commands, pairing, search, calls, music, tones | bytes from the chip, the chip's wake line, commands, deadlines |
+| `bluetooth` | the Bluetooth chip's line, and the protocols that share it: the PC's commands, pairing, search, the link to the phone, calls, music, tones | bytes from the chip, the chip's wake line, commands, deadlines |
 | `storage` | the storage chip and the file system | commands |
 | `audio` | codec, amplifier, the sound port | commands, the port |
 | `display` | panel, display link, touch controller | touch, messages for the shown screen, the second if wanted, frame times |
@@ -292,6 +292,7 @@ src/
       mod.rs            the chip's line and its sleep
       pc.rs             the PC's commands: update, files, time
       pairing.rs  search.rs  calls.rs  music.rs  tones.rs
+      reconnect.rs      which device is the phone, and asking it back
     storage.rs
     audio.rs
     light.rs

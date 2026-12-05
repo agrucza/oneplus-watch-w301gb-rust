@@ -99,7 +99,7 @@ impl Progress {
 
 /// Whether the file named by `what` ("<volume>:<path>") is one of the
 /// two that hold the keys of the paired devices: the stock firmware's
-/// pairing file and the second copy (`services::pairing`). Told by how
+/// pairing file and the second copy (`services::bluetooth::pairing`). Told by how
 /// the file's own name begins, whatever the folder and the case, so
 /// that no other spelling of the path gets them asked about as an
 /// ordinary file.

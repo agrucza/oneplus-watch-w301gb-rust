@@ -210,11 +210,12 @@ pub struct Server {
     /// A peer is connected to the serial port.
     pub connected: bool,
     /// Pairing a new device: it gets the chip's packets that are its own.
-    pub pairing: crate::services::pairing::Pairing,
-    pub search: crate::services::search::Search,
-    pub calls: crate::services::calls::Calls,
-    pub tone: crate::services::tone::Tone,
-    pub music: crate::services::music::Music,
+    pub pairing: crate::services::bluetooth::pairing::Pairing,
+    pub search: crate::services::bluetooth::search::Search,
+    pub calls: crate::services::bluetooth::calls::Calls,
+    pub reconnect: crate::services::bluetooth::reconnect::Reconnect,
+    pub tone: crate::services::bluetooth::tone::Tone,
+    pub music: crate::services::bluetooth::music::Music,
 }
 
 use crate::boot::{kept, BUILD};
@@ -284,12 +285,13 @@ impl Server {
             first_contact_deadline: Instant::now() + FIRST_CONTACT_LIMIT,
             image_partition,
             connected: false,
-            pairing: crate::services::pairing::Pairing::new(),
-            search: crate::services::search::Search::new(),
-            calls: crate::services::calls::Calls::new(),
-            tone: crate::services::tone::Tone::new(),
+            pairing: crate::services::bluetooth::pairing::Pairing::new(),
+            search: crate::services::bluetooth::search::Search::new(),
+            calls: crate::services::bluetooth::calls::Calls::new(),
+            reconnect: crate::services::bluetooth::reconnect::Reconnect::new(),
+            tone: crate::services::bluetooth::tone::Tone::new(),
             music_in: None,
-            music: crate::services::music::Music::new(),
+            music: crate::services::bluetooth::music::Music::new(),
         })
     }
 
@@ -428,7 +430,7 @@ impl Server {
             let deleted = storage::delete(files, MUSIC_DIR, short).is_ok();
             let _ = writeln!(log.stamp(), "music: the file did not arrive whole or could not be written (complete {}, closed {}, write failed {}); {} {}", complete, closed, music.failed, short, if deleted { "is deleted" } else { "could NOT be deleted" });
         }
-        crate::services::music::rescan();
+        crate::services::bluetooth::music::rescan();
         stored
     }
 
@@ -447,7 +449,7 @@ impl Server {
             let _ = writeln!(log.stamp(), "music: no file is taken while music plays");
             return false;
         }
-        let known = playlist::index_short(crate::services::music::read_index(files), title).filter(|s| s.len() == 12);
+        let known = playlist::index_short(crate::services::bluetooth::music::read_index(files), title).filter(|s| s.len() == 12);
         let mut short = [0u8; 12];
         match known {
             Some(known) => short.copy_from_slice(known.as_bytes()),
@@ -591,8 +593,8 @@ impl Server {
             return Activity::Idle;
         };
         // Music or a sound on its way to headphones: the chip's request
-        // is answered at once, with the link (`services::music`,
-        // `services::tone`). The music comes first; what neither takes
+        // is answered at once, with the link (`services::bluetooth::music`,
+        // `services::bluetooth::tone`). The music comes first; what neither takes
         // is only logged.
         let streaming = self.tone.playing() || self.music.active();
         if matches!(
@@ -640,7 +642,7 @@ impl Server {
                     // Who it is, for the page of paired devices: the
                     // peer's address comes first, last byte first.
                     if packet.payload.len() >= 6 {
-                        crate::services::pairing::serial_peer(&packet.payload[..6]);
+                        crate::services::bluetooth::pairing::serial_peer(&packet.payload[..6]);
                     }
                     let _ = writeln!(log.stamp(), "bluetooth: peer connected");
                 }
@@ -658,6 +660,7 @@ impl Server {
                 }
                 EVT_SPP_TX_COMPLETE => {} // one per answer we send; not worth a log line
                 _ => {
+                    self.reconnect.event(opcode, packet.payload, log);
                     if !self.pairing.event(opcode, packet.payload, log) && !self.search.event(opcode, packet.payload, log) && !self.calls.event(opcode, packet.payload, log) {
                         cypress::log_packet(log, &packet);
                     }
@@ -972,8 +975,8 @@ impl Server {
         if list_music {
             // A line a file: what the player calls it, a tab, its size.
             let mut sent = Ok(false);
-            for n in 0..crate::services::music::count() {
-                let Some(track) = crate::services::music::track(n) else {
+            for n in 0..crate::services::bluetooth::music::count() {
+                let Some(track) = crate::services::bluetooth::music::track(n) else {
                     break;
                 };
                 let mut line = [0u8; playlist::NAME_MAX + 16];
@@ -990,7 +993,7 @@ impl Server {
             if sent.is_ok() {
                 sent = spp_send(link, handle, b"OK\r\n").await;
             }
-            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", crate::services::music::count(), sent.map(|_| ()));
+            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", crate::services::bluetooth::music::count(), sent.map(|_| ()));
         }
         if let Some((name, n)) = remove_music {
             let name = core::str::from_utf8(&name[..n]).unwrap_or("");

@@ -67,7 +67,7 @@ fn main() {
             Some("face-no-link") => w301_host::ui::screen::Links::NONE,
             Some(page @ ("face-all-links" | "face-audio" | "face-audio-long")) => {
                 let name: &[u8] = if page == "face-audio-long" { b"Headphones with a long name" } else { b"WH-1000XM4" };
-                let mut kept = [0u8; logic::inquiry::NAME_MAX];
+                let mut kept = [0u8; logic::bluetooth::inquiry::NAME_MAX];
                 kept[..name.len()].copy_from_slice(name);
                 w301_host::ui::screen::Links { phone: page == "face-all-links", pc: page == "face-all-links", audio: true, audio_name: (kept, name.len() as u8) }
             }
@@ -100,7 +100,7 @@ fn main() {
         }
         Some("search") | Some("search-ended") | Some("search-connected") => {
             use w301_host::ui::screens::settings::search::{Kept, State, View};
-            use w301_host::logic::inquiry::{parse, List};
+            use w301_host::logic::bluetooth::inquiry::{parse, List};
             let mut list = List::new();
             for (n, name) in ["WH-1000XM4", "Kitchen Speaker", "", "Living Room TV", "[TV] Samsung 7 Series (55)"].iter().enumerate() {
                 let mut report = vec![n as u8, 0, 0, 0, 0, 0, 0x04, 0x04, 0x24, 0xD0 - 8 * n as u8];
