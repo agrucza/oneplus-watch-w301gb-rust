@@ -10,7 +10,7 @@
 
 use w301_host::ui::screens::face;
 use w301_host::ui::pages::Page;
-use w301_host::ui::screens::panels;
+use w301_host::ui::screens::placeholders;
 use w301_host::logic;
 
 use embedded_graphics::pixelcolor::raw::RawU16;
@@ -95,11 +95,11 @@ fn main() {
             let asking = args.get(2).map(|s| s.as_str()) == Some("devices-ask");
             let mut name = [0u8; 32];
             name[..10].copy_from_slice(b"WH-1000XM4");
-            let view = w301_host::ui::screens::settings::devices::View { count: 3, index: 1, kind: 2, address: [0x02, 0x1A, 0x7D, 0x00, 0x3C, 0x5E], serial: false, asking, unsaved: false, name, name_len: 10, audio: w301_host::ui::screens::settings::devices::Audio::Off };
-            w301_host::ui::screens::settings::devices::draw(&mut frame, &whole, &view);
+            let view = w301_host::ui::screens::bluetooth::devices::View { count: 3, index: 1, kind: 2, address: [0x02, 0x1A, 0x7D, 0x00, 0x3C, 0x5E], serial: false, asking, unsaved: false, name, name_len: 10, audio: w301_host::ui::screens::bluetooth::devices::Audio::Off };
+            w301_host::ui::screens::bluetooth::devices::draw(&mut frame, &whole, &view);
         }
         Some("search") | Some("search-ended") | Some("search-connected") => {
-            use w301_host::ui::screens::settings::search::{Kept, State, View};
+            use w301_host::ui::screens::bluetooth::headphones::{Kept, State, View};
             use w301_host::logic::bluetooth::inquiry::{parse, List};
             let mut list = List::new();
             for (n, name) in ["WH-1000XM4", "Kitchen Speaker", "", "Living Room TV", "[TV] Samsung 7 Series (55)"].iter().enumerate() {
@@ -116,7 +116,7 @@ fn main() {
                 Some("search-ended") => (State::Ended, Kept::Unknown),
                 _ => (State::Connected, Kept::Yes),
             };
-            w301_host::ui::screens::settings::search::draw(&mut frame, &whole, &View { state, list, chosen: list.items[0], kept, sound: w301_host::ui::screens::settings::search::Sound::None });
+            w301_host::ui::screens::bluetooth::headphones::draw(&mut frame, &whole, &View { state, list, chosen: list.items[0], kept, sound: w301_host::ui::screens::bluetooth::headphones::Sound::None });
         }
         Some("music") | Some("music-none") | Some("music-ask") => {
             use w301_host::ui::screens::music::{draw, Row, State, View, ROWS};
@@ -142,7 +142,7 @@ fn main() {
                 _ => Sound::Phone,
             } });
         }
-        Some("pair") => w301_host::ui::screens::settings::pair::draw(&mut frame, &whole, &w301_host::ui::screens::settings::pair::View { state: w301_host::ui::screens::settings::pair::State::Ready, suffix: *b"1A2B" }),
+        Some("pair") => w301_host::ui::screens::bluetooth::pair::draw(&mut frame, &whole, &w301_host::ui::screens::bluetooth::pair::View { state: w301_host::ui::screens::bluetooth::pair::State::Ready, suffix: *b"1A2B" }),
         Some(which @ ("offer" | "offer-get" | "offer-keys" | "offer-list" | "offer-stock" | "offer-test" | "offer-time")) => {
             use w301_host::logic::transfer::{Transfer, NAME_MAX};
             let (kind, file): (Transfer, &[u8]) = match which {
@@ -237,16 +237,16 @@ fn main() {
             w301_host::ui::screens::alerts::draw(&mut frame, &whole, &alerts)
         }
         Some("alerts-battery") => {
-            use w301_host::ui::screens::alerts::{Alert, Alerts, Fault, Kind};
+            use w301_host::ui::screens::alerts::{Alert, Alerts, ChargeFault, Kind};
             let mut alerts = Alerts::new();
-            alerts.add(Alert { kind: Kind::ChargeFault(Fault::Charger), at: Some((9, 14)) });
-            alerts.add(Alert { kind: Kind::ChargeFault(Fault::BatteryCold), at: Some((9, 14)) });
+            alerts.add(Alert { kind: Kind::ChargeFault(ChargeFault::Charger), at: Some((9, 14)) });
+            alerts.add(Alert { kind: Kind::ChargeFault(ChargeFault::BatteryCold), at: Some((9, 14)) });
             alerts.add(Alert { kind: Kind::CriticalBattery, at: Some((16, 40)) });
             alerts.add(Alert { kind: Kind::Empty, at: Some((17, 5)) });
             w301_host::ui::screens::alerts::draw(&mut frame, &whole, &alerts)
         }
-        Some("faces") => panels::draw(&mut frame, &whole, Page::Faces),
-        Some("cards") => panels::draw(&mut frame, &whole, Page::Cards),
+        Some("faces") => placeholders::draw(&mut frame, &whole, Page::Faces),
+        Some("cards") => placeholders::draw(&mut frame, &whole, Page::Cards),
         Some(page @ ("status" | "status-restored" | "status-phone" | "status-idle")) => {
             use w301_host::ui::screens::status;
             let lines = status::compose(&status::Status {
@@ -261,7 +261,7 @@ fn main() {
                 heart_bpm: None,
                 heart_last: Some(64),
                 lux: Some(143),
-                bluetooth_connected: !matches!(page, "status-phone" | "status-idle"),
+                pc_connected: !matches!(page, "status-phone" | "status-idle"),
                 phone_connected: page != "status-idle",
                 worn: Some(false),
                 measuring_heart: false,

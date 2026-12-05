@@ -35,7 +35,7 @@ impl Display {
         face.on(Message::Told(Told::Body(body)));
         face.on(Message::Told(Told::StepGoal(self.settings.step_goal)));
         let state = shared::state();
-        face.on(Message::Told(Told::Links(Links { phone: state.phone_connected, pc: state.bluetooth_connected, audio: state.audio_connected, audio_name: state.audio_name })));
+        face.on(Message::Told(Told::Links(Links { phone: state.phone_connected, pc: state.pc_connected, audio: state.audio_connected, audio_name: state.audio_name })));
         let (damage, mut any) = (&mut self.t.damage[Page::Face.index()], false);
         face.changed(&mut |part| {
             damage.add(part);
@@ -51,7 +51,7 @@ impl Display {
         &mut self,
         readings: Option<&Readings>,
         lux: Option<u32>,
-        bluetooth_connected: bool,
+        pc_connected: bool,
         measuring_heart: bool,
         log: &mut Log,
     ) {
@@ -59,7 +59,7 @@ impl Display {
         let uptime_s = now.as_secs();
         let new_second = self.drawn_for != Some(uptime_s);
         if self.visible && self.pull.is_some() {
-            self.pull_on(now, readings, lux, bluetooth_connected, measuring_heart, log).await;
+            self.pull_on(now, readings, lux, pc_connected, measuring_heart, log).await;
             return;
         }
         // The activity page follows the Apollo's summary of the day and
@@ -106,7 +106,7 @@ impl Display {
             return;
         }
         self.panel.settle().await;
-        if let Some((started, pixels)) = self.draw(now, new_second, readings, lux, bluetooth_connected, measuring_heart, log) {
+        if let Some((started, pixels)) = self.draw(now, new_second, readings, lux, pc_connected, measuring_heart, log) {
             self.present(started, pixels, uptime_s, log).await;
         } else if self.on_screen != Some(self.front_frame(self.page)) {
             // Nothing to draw, but the page's picture is not the one on
@@ -128,7 +128,7 @@ impl Display {
         new_second: bool,
         readings: Option<&Readings>,
         lux: Option<u32>,
-        bluetooth_connected: bool,
+        pc_connected: bool,
         measuring_heart: bool,
         log: &mut Log,
     ) -> Option<(Instant, u32)> {
@@ -214,7 +214,7 @@ impl Display {
             let Some((picker, _)) = self.picker.as_ref() else {
                 // Nothing to set: the page's changes are taken all the
                 // same, so that it does not ask to be drawn for ever.
-                return repaint(&mut self.panel, self.t, &panels::Still(self.page), self.page, back).map(|pixels| (started, pixels));
+                return repaint(&mut self.panel, self.t, &placeholders::Still(self.page), self.page, back).map(|pixels| (started, pixels));
             };
             return repaint(&mut self.panel, self.t, picker, self.page, back).map(|pixels| (started, pixels));
         }
@@ -226,8 +226,8 @@ impl Display {
         }
         // These pages always look the same: one is drawn where a
         // frame does not have it yet, and never again.
-        if panels::draws(self.page) {
-            return repaint(&mut self.panel, self.t, &panels::Still(self.page), self.page, back).map(|pixels| (started, pixels));
+        if placeholders::draws(self.page) {
+            return repaint(&mut self.panel, self.t, &placeholders::Still(self.page), self.page, back).map(|pixels| (started, pixels));
         }
         // The status page: told what there is to show, then repainted
         // where its lines changed.
@@ -244,7 +244,7 @@ impl Display {
             time_restored: shared::state().clock_restored,
             uptime_s,
             battery: readings.and_then(|r| r.battery),
-            minutes_left: crate::services::runtime::minutes_left(),
+            minutes_left: crate::services::battery_life::minutes_left(),
             charge_fault: readings.is_some_and(|r| r.charge_fault != 0),
             temperatures: readings.and_then(|r| r.temperatures),
             barometer: readings.and_then(|r| r.barometer),
@@ -253,7 +253,7 @@ impl Display {
             // latest value it called valid.
             heart_last: readings.and_then(|r| r.heart_last).filter(|_| self.settings.heart_monitor != settings::HeartMonitor::Off),
             lux,
-            bluetooth_connected,
+            pc_connected,
             phone_connected: shared::state().phone_connected,
             worn,
             measuring_heart,
@@ -287,7 +287,7 @@ impl Display {
     /// finger is; once it has let go, a short run takes it to the end or
     /// back to the start.
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn pull_on(&mut self, now: Instant, readings: Option<&Readings>, lux: Option<u32>, bluetooth_connected: bool, measuring_heart: bool, log: &mut Log) {
+    pub(super) async fn pull_on(&mut self, now: Instant, readings: Option<&Readings>, lux: Option<u32>, pc_connected: bool, measuring_heart: bool, log: &mut Log) {
         let Some(mut pull) = self.pull.take() else {
             return;
         };
@@ -304,7 +304,7 @@ impl Display {
             self.page = pull.target;
             self.drawn_for = Some(now.as_secs());
             self.panel.settle().await;
-            let _ = self.draw(now, true, readings, lux, bluetooth_connected, measuring_heart, log);
+            let _ = self.draw(now, true, readings, lux, pc_connected, measuring_heart, log);
             pull.shown = Some(0);
             pull.prepared = began.elapsed();
         }

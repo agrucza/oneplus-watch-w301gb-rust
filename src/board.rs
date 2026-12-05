@@ -203,7 +203,7 @@ pub struct SensorBus {
 impl SensorBus {
     /// Open the bus at 100 kHz. A transfer gives up after 10 ms, so a
     /// stuck bus cannot hold the main loop for long.
-    pub fn open(self) -> light::Bus {
+    pub fn open(self) -> light::I2c2Bus {
         let mut config = i2c::Config::default();
         config.frequency = Hertz(100_000);
         config.timeout = Duration::from_millis(10);

@@ -353,7 +353,7 @@ impl Panel {
     ///
     /// On: the whole start-up again, with the brightness at zero. The
     /// panel's frame memory was lost with its power, so the caller has to
-    /// send a picture; the brightness follows it (`light`).
+    /// send a picture; the brightness follows it (the display task's `lighting`).
     ///
     /// False if a command was not taken or the start-up failed.
     pub async fn set_visible(&mut self, visible: bool, log: &mut Log) -> bool {

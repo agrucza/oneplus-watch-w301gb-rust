@@ -74,7 +74,7 @@ use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Timer};
 
 use crate::boot::watchdog;
-use crate::drivers::light::Bus;
+use crate::drivers::light::I2c2Bus;
 use crate::drivers::psram;
 use crate::log::Log;
 use crate::services::storage::{self, Partition};
@@ -323,18 +323,18 @@ fn codec_read(spi: &mut CodecBus<'_>, select: &mut Output<'_>, address: u32) -> 
     u16::from_be_bytes([frame[6], frame[7]])
 }
 
-fn amplifier_read(bus: &mut Bus, register: u8) -> Option<u16> {
+fn amplifier_read(bus: &mut I2c2Bus, register: u8) -> Option<u16> {
     let mut value = [0u8; 2];
     bus.blocking_write_read(AMPLIFIER, &[register], &mut value).ok().map(|()| u16::from_be_bytes(value))
 }
 
-fn amplifier_write(bus: &mut Bus, register: u8, value: u16) -> bool {
+fn amplifier_write(bus: &mut I2c2Bus, register: u8, value: u16) -> bool {
     let v = value.to_be_bytes();
     bus.blocking_write(AMPLIFIER, &[register, v[0], v[1]]).is_ok()
 }
 
 /// Set and clear bits of an amplifier register.
-fn amplifier_change(bus: &mut Bus, register: u8, clear: u16, set: u16) -> bool {
+fn amplifier_change(bus: &mut I2c2Bus, register: u8, clear: u16, set: u16) -> bool {
     match amplifier_read(bus, register) {
         Some(value) => amplifier_write(bus, register, value & !clear | set),
         None => false,
@@ -344,7 +344,7 @@ fn amplifier_change(bus: &mut Bus, register: u8, clear: u16, set: u16) -> bool {
 /// Write a file's words into the amplifier's memory from `at` on: the
 /// address once, then the words in pieces, each word high byte first
 /// (the files hold them low byte first).
-fn amplifier_load(bus: &mut Bus, at: u16, words: &[u8]) -> bool {
+fn amplifier_load(bus: &mut I2c2Bus, at: u16, words: &[u8]) -> bool {
     if !amplifier_write(bus, 0x40, at) {
         return false;
     }
@@ -411,7 +411,7 @@ impl Audio {
     /// again. True if the sound is on its way: then `stop` has to follow
     /// once `finished` says so.
     #[allow(clippy::too_many_arguments)]
-    pub async fn start(&mut self, codec_awake: &mut Output<'static>, bus: &mut Bus, image: Partition, files: Partition, sound: Sound, volume: u32, log: &mut Log) -> bool {
+    pub async fn start(&mut self, codec_awake: &mut Output<'static>, bus: &mut I2c2Bus, image: Partition, files: Partition, sound: Sound, volume: u32, log: &mut Log) -> bool {
         if self.live.is_some() {
             return false;
         }
@@ -469,7 +469,7 @@ impl Audio {
     /// port, and nothing else; the amplifier stays off. True if the
     /// recording is on its way: then `stop` has to follow once `finished`
     /// says so.
-    pub async fn record(&mut self, codec_awake: &mut Output<'static>, bus: &mut Bus, image: Partition, files: Partition, log: &mut Log) -> bool {
+    pub async fn record(&mut self, codec_awake: &mut Output<'static>, bus: &mut I2c2Bus, image: Partition, files: Partition, log: &mut Log) -> bool {
         if self.live.is_some() {
             return false;
         }
@@ -501,7 +501,7 @@ impl Audio {
     /// volume step. True if it is up: then `stop` has to follow when
     /// the sound goes back to the phone.
     #[allow(clippy::too_many_arguments)]
-    pub async fn voice(&mut self, codec_awake: &mut Output<'static>, bus: &mut Bus, image: Partition, files: Partition, wide: bool, level: u8, log: &mut Log) -> bool {
+    pub async fn voice(&mut self, codec_awake: &mut Output<'static>, bus: &mut I2c2Bus, image: Partition, files: Partition, wide: bool, level: u8, log: &mut Log) -> bool {
         if self.live.is_some() {
             return false;
         }
@@ -564,7 +564,7 @@ impl Audio {
     /// Take codec and amplifier down again (0x080A9A78): the amplifier
     /// muted and powered down, then the supplies, the buses, the clock
     /// and the resets.
-    pub fn stop(&mut self, codec_awake: &mut Output<'static>, bus: &mut Bus, log: &mut Log) {
+    pub fn stop(&mut self, codec_awake: &mut Output<'static>, bus: &mut I2c2Bus, log: &mut Log) {
         let Some(live) = self.live.take() else {
             return;
         };
@@ -692,7 +692,7 @@ fn codec_program(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Parti
 /// `volume` is the call's. Leaves the
 /// amplifier as it is if a step fails; the caller takes everything down.
 #[allow(clippy::too_many_arguments)]
-async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut Bus, image: Partition, files: Partition, codec_file: &str, rate: u32, volume: u32, amplifier: bool, input: Option<u32>, voice: bool, log: &mut Log) -> bool {
+async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut I2c2Bus, image: Partition, files: Partition, codec_file: &str, rate: u32, volume: u32, amplifier: bool, input: Option<u32>, voice: bool, log: &mut Log) -> bool {
     let id = codec_read(codec, select, 0);
     if id != 0x6370 {
         let _ = writeln!(log.stamp(), "sound: the codec's register 0 reads {:#06x}, not 0x6370", id);
@@ -1018,7 +1018,7 @@ async fn send(port: &Port, ring: &mut [u16], file: Option<(Partition, &'static s
 
 /// Wait for the amplifier's PLL to lock to the codec's bit clock: five
 /// looks, 2 ms apart.
-async fn pll_locked(bus: &mut Bus) -> bool {
+async fn pll_locked(bus: &mut I2c2Bus) -> bool {
     for _ in 0..5 {
         if amplifier_read(bus, 0x01).is_some_and(|status| status & 1 != 0) {
             return true;

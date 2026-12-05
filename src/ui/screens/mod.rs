@@ -3,12 +3,13 @@
 
 pub mod activity;
 pub mod alerts;
+pub mod bluetooth;
 pub mod compass;
 pub mod face;
 pub mod gps;
 pub mod launcher;
 pub mod music;
-pub mod panels;
+pub mod placeholders;
 pub mod power;
 pub mod quick;
 pub mod settings;

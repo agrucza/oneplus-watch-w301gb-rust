@@ -17,14 +17,14 @@ pub enum Kind {
     /// The battery is empty and the watch switches itself off.
     Empty,
     /// The Apollo finds something wrong with charging.
-    ChargeFault(Fault),
+    ChargeFault(ChargeFault),
 }
 
 /// What the Apollo can find wrong with charging: the bits of its
 /// charge-fault value, as its firmware sets them (its routine at
 /// 0x77820). The stock app acts on `Charger` and `Voltage` only.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Fault {
+pub enum ChargeFault {
     /// The side on the skin at 42 C or more, twice in a row.
     SkinWarm,
     /// The battery at 50 to 55 C on the charger.
@@ -41,20 +41,20 @@ pub enum Fault {
     Voltage,
 }
 
-impl Fault {
+impl ChargeFault {
     /// Each fault with its bit.
-    pub const ALL: [(u8, Fault); 7] = [
-        (0x01, Fault::SkinWarm),
-        (0x02, Fault::BatteryWarm),
-        (0x04, Fault::BatteryCold),
-        (0x08, Fault::BatteryHot),
-        (0x10, Fault::SkinHot),
-        (0x20, Fault::Charger),
-        (0x40, Fault::Voltage),
+    pub const ALL: [(u8, ChargeFault); 7] = [
+        (0x01, ChargeFault::SkinWarm),
+        (0x02, ChargeFault::BatteryWarm),
+        (0x04, ChargeFault::BatteryCold),
+        (0x08, ChargeFault::BatteryHot),
+        (0x10, ChargeFault::SkinHot),
+        (0x20, ChargeFault::Charger),
+        (0x40, ChargeFault::Voltage),
     ];
 
     /// The faults whose bits are set in `mask`.
-    pub fn of(mask: u8) -> impl Iterator<Item = Fault> {
+    pub fn of(mask: u8) -> impl Iterator<Item = ChargeFault> {
         Self::ALL.into_iter().filter(move |(bit, _)| mask & bit != 0).map(|(_, fault)| fault)
     }
 }

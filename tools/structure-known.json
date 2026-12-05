@@ -6,6 +6,7 @@
   "src/hal/sdmmc.rs": 5,
   "src/hal/stop.rs": 1,
   "src/hal/wake.rs": 5,
+  "src/services/battery_life.rs": 1,
   "src/services/bluetooth/calls.rs": 4,
   "src/services/bluetooth/music.rs": 12,
   "src/services/bluetooth/pairing.rs": 14,
@@ -14,7 +15,6 @@
   "src/services/clock.rs": 1,
   "src/services/factory.rs": 1,
   "src/services/progress.rs": 3,
-  "src/services/runtime.rs": 1,
   "src/services/storage.rs": 14,
   "src/system/start.rs": 1,
   "src/ui/display/mod.rs": 2

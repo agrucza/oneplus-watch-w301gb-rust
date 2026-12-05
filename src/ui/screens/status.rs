@@ -34,7 +34,7 @@ pub struct Status {
     /// Percent, millivolts, USB power present.
     pub battery: Option<(u32, f32, bool)>,
     /// The minutes the battery will last, where there is a figure
-    /// (`services::runtime`).
+    /// (`services::battery_life`).
     pub minutes_left: Option<u32>,
     /// The Apollo finds something wrong with charging.
     pub charge_fault: bool,
@@ -50,7 +50,7 @@ pub struct Status {
     pub heart_last: Option<u32>,
     /// Ambient light in lux.
     pub lux: Option<u32>,
-    pub bluetooth_connected: bool,
+    pub pc_connected: bool,
     /// The phone's hands-free connection is there.
     pub phone_connected: bool,
     /// Whether the watch is on the wrist, as it should be shown (see
@@ -71,7 +71,7 @@ pub struct Status {
 }
 
 /// The screen itself (`ui::screen`).
-pub struct Board {
+pub struct StatusScreen {
     /// The rows' values as they are now; `None` before it was first
     /// told anything.
     now: Option<[Line; LINES]>,
@@ -79,13 +79,13 @@ pub struct Board {
     handed: Option<[Line; LINES]>,
 }
 
-impl Board {
+impl StatusScreen {
     pub const fn new() -> Self {
         Self { now: None, handed: None }
     }
 }
 
-impl Screen for Board {
+impl Screen for StatusScreen {
     fn on(&mut self, message: Message) -> Option<Wish> {
         if let Message::Told(Told::Status(status)) = message {
             self.now = Some(compose(status));
@@ -309,7 +309,7 @@ pub fn compose(s: &Status) -> [Line; LINES] {
     let mut link = Writer::new();
     // Who is connected: the phone (for calls), the PC (its serial
     // connection), both or nobody.
-    let _ = write!(link, "{}", match (s.phone_connected, s.bluetooth_connected) {
+    let _ = write!(link, "{}", match (s.phone_connected, s.pc_connected) {
         (true, true) => "phone + pc",
         (true, false) => "phone",
         (false, true) => "pc",
@@ -360,7 +360,7 @@ pub fn compose(s: &Status) -> [Line; LINES] {
         pressure.line(3, BONE),
         light.line(4, BONE),
         wear.line(5, BONE),
-        link.line(6, if s.bluetooth_connected || s.phone_connected { GREEN } else { CHROME }),
+        link.line(6, if s.pc_connected || s.phone_connected { GREEN } else { CHROME }),
         heart.line(7, heart_color),
         up.line(8, BONE),
         brightness.line(9, CHROME),

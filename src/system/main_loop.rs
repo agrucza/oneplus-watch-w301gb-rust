@@ -131,7 +131,7 @@ pub(crate) async fn main_loop(
             shared::set_state(shared::State {
                 readings: apollo.as_ref().map(|a| a.readings),
                 lux: sensors.last_lux,
-                bluetooth_connected: server.connected,
+                pc_connected: server.connected,
                 phone_connected: server.reconnect.connected(),
                 audio_connected: server.search.audio_connected(),
                 audio_name: server.search.audio_name(),

@@ -11,7 +11,7 @@ use embedded_graphics::primitives::Rectangle;
 use crate::ui::screen::{Message, Screen, Told, Wish};
 use crate::ui::theme::{self, BONE, CHROME, GREEN, SIGNAL, SIZE, YELLOW};
 use crate::logic::font::Paint;
-pub use crate::logic::alert::{Alert, Fault, Kind};
+pub use crate::logic::alert::{Alert, ChargeFault, Kind};
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
 /// How many alerts the page has room for.
@@ -73,13 +73,13 @@ fn look(kind: Kind) -> (Rgb565, &'static str, &'static str) {
             SIGNAL,
             "CHARGE FAULT",
             match fault {
-                Fault::SkinWarm => "SKIN SIDE OVER 42 C",
-                Fault::BatteryWarm => "BATTERY OVER 50 C",
-                Fault::BatteryCold => "BATTERY AT FREEZING",
-                Fault::BatteryHot => "BATTERY OVER 55 C",
-                Fault::SkinHot => "SKIN SIDE OVER 60 C",
-                Fault::Charger => "CHARGER INPUT FAULT",
-                Fault::Voltage => "VOLTAGE OVER 4.5 V",
+                ChargeFault::SkinWarm => "SKIN SIDE OVER 42 C",
+                ChargeFault::BatteryWarm => "BATTERY OVER 50 C",
+                ChargeFault::BatteryCold => "BATTERY AT FREEZING",
+                ChargeFault::BatteryHot => "BATTERY OVER 55 C",
+                ChargeFault::SkinHot => "SKIN SIDE OVER 60 C",
+                ChargeFault::Charger => "CHARGER INPUT FAULT",
+                ChargeFault::Voltage => "VOLTAGE OVER 4.5 V",
             },
         ),
     }

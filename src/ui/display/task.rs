@@ -192,27 +192,27 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         if screen.page == Page::Search && screen.visible {
             use crate::services::bluetooth::search::State;
             let state = match crate::services::bluetooth::search::state() {
-                State::Starting => search::State::Starting,
-                State::Searching => search::State::Searching,
-                State::Ended => search::State::Ended,
-                State::Failed => search::State::Failed,
-                State::Connecting => search::State::Connecting,
-                State::Connected => search::State::Connected,
-                State::NotConnected => search::State::NotConnected,
-                State::Full => search::State::Full,
+                State::Starting => headphones::State::Starting,
+                State::Searching => headphones::State::Searching,
+                State::Ended => headphones::State::Ended,
+                State::Failed => headphones::State::Failed,
+                State::Connecting => headphones::State::Connecting,
+                State::Connected => headphones::State::Connected,
+                State::NotConnected => headphones::State::NotConnected,
+                State::Full => headphones::State::Full,
             };
             let kept = match crate::services::bluetooth::pairing::stage() {
-                crate::services::bluetooth::pairing::Stage::Paired => search::Kept::Yes,
-                crate::services::bluetooth::pairing::Stage::NotKept | crate::services::bluetooth::pairing::Stage::Full => search::Kept::No,
-                _ => search::Kept::Unknown,
+                crate::services::bluetooth::pairing::Stage::Paired => headphones::Kept::Yes,
+                crate::services::bluetooth::pairing::Stage::NotKept | crate::services::bluetooth::pairing::Stage::Full => headphones::Kept::No,
+                _ => headphones::Kept::Unknown,
             };
             let sound = match crate::services::bluetooth::tone::state() {
-                crate::services::bluetooth::tone::State::Idle => search::Sound::None,
-                crate::services::bluetooth::tone::State::Playing => search::Sound::Playing,
-                crate::services::bluetooth::tone::State::Played => search::Sound::Played,
-                crate::services::bluetooth::tone::State::Failed => search::Sound::Failed,
+                crate::services::bluetooth::tone::State::Idle => headphones::Sound::None,
+                crate::services::bluetooth::tone::State::Playing => headphones::Sound::Playing,
+                crate::services::bluetooth::tone::State::Played => headphones::Sound::Played,
+                crate::services::bluetooth::tone::State::Failed => headphones::Sound::Failed,
             };
-            let now = search::Now { state, kept, sound, changes: crate::services::bluetooth::search::changes(), list: &crate::services::bluetooth::search::list, chosen: &crate::services::bluetooth::search::chosen };
+            let now = headphones::Now { state, kept, sound, changes: crate::services::bluetooth::search::changes(), list: &crate::services::bluetooth::search::list, chosen: &crate::services::bluetooth::search::chosen };
             screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.damage[Page::Search.index()]);
         }
         if screen.page != Page::Search {
@@ -331,7 +331,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         }
         screen.fade(&mut log).await;
         screen.idle(&mut log).await;
-        screen.update(state.readings.as_ref(), state.lux, state.bluetooth_connected, state.measuring_heart, &mut log).await;
+        screen.update(state.readings.as_ref(), state.lux, state.pc_connected, state.measuring_heart, &mut log).await;
         display_passes += 1;
         if display_passes_since.elapsed() >= Duration::from_secs(30) {
             let _ = writeln!(log.stamp(), "display task: {} passes in 30 s", display_passes);

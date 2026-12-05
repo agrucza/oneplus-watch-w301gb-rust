@@ -318,7 +318,7 @@ choice back. Restart and the return to stock work.
    read), PF3 as input with pull-down and that pull-down kept through
    PWR_PDCRF, then Shutdown mode (0x0804C9EA). No wake-up pin is enabled
    there. This firmware does the same 500 ms after the message
-   (`hal::power::shutdown`), without the power-down of the other chips,
+   (`hal::shutdown::enter`), without the power-down of the other chips,
    Measured: the display stays dark, the lower button does nothing,
    the clock keeps running.
 3. Switching on. Measured: on the charger the Apollo wakes and restarts
@@ -2341,7 +2341,7 @@ charge-fault value: the stock app's handler logs exactly these four
 time, the percent and the millivolts and nothing else. Decided by the
 user: the watch works the time out itself from how fast the percent
 fell since the charger came off, and shows it on the status page.
-Built (`services::runtime`): the gauge counts whole percent, so the
+Built (`services::battery_life`): the gauge counts whole percent, so the
 fall is taken from the first step down that was seen to the last, and
 there is no figure before the second step; the time since the last
 step counts for one step at most. The figure stands behind the voltage

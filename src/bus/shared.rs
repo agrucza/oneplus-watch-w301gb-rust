@@ -39,7 +39,7 @@ pub struct State {
     pub readings: Option<Readings>,
     /// The last light reading, in lux.
     pub lux: Option<u32>,
-    pub bluetooth_connected: bool,
+    pub pc_connected: bool,
     /// The phone's hands-free connection is there.
     pub phone_connected: bool,
     /// An audio device (headphones) is connected, and its name and
@@ -75,7 +75,7 @@ pub enum Event {
 static STATE: bus::State<State, 1> = bus::State::new(State {
     readings: None,
     lux: None,
-    bluetooth_connected: false,
+    pc_connected: false,
     phone_connected: false,
     audio_connected: false,
     audio_name: ([0; crate::logic::bluetooth::inquiry::NAME_MAX], 0),

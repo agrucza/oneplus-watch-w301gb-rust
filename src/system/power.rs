@@ -74,7 +74,7 @@ impl PowerOff {
             crate::services::update::server::settle(log);
             let _ = writeln!(log.stamp(), "power: entering the STM32's Shutdown mode");
             let _ = log.flush();
-            crate::hal::power::shutdown();
+            crate::hal::shutdown::enter();
         }
     }
 }

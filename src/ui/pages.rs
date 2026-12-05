@@ -42,11 +42,11 @@ pub enum Page {
     Transfer,
     /// What the satellite receiver reports (`crate::ui::screens::gps`).
     Gps,
-    /// Pairing a new device over Bluetooth (`crate::ui::screens::settings::pair`).
+    /// Pairing a new device over Bluetooth (`crate::ui::screens::bluetooth::pair`).
     Pair,
-    /// The paired devices, to look at and to remove (`crate::ui::screens::settings::devices`).
+    /// The paired devices, to look at and to remove (`crate::ui::screens::bluetooth::devices`).
     Devices,
-    /// The search for headphones (`crate::ui::screens::settings::search`).
+    /// The search for headphones (`crate::ui::screens::bluetooth::headphones`).
     Search,
     /// The music player (`crate::ui::screens::music`).
     Music,

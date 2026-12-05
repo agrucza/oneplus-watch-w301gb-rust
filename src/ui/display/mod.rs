@@ -2,10 +2,10 @@
 //! the light, and one of every screen (`ui::screens`). The screens hold
 //! their own state and logic; here is what lies between them and the
 //! hardware. In parts: `task` (the loop), `input`, `wishes`, `picture`,
-//! `light`.
+//! `lighting`.
 
 mod input;
-mod light;
+mod lighting;
 mod picture;
 mod task;
 mod wishes;
@@ -33,8 +33,8 @@ use crate::logic::settings::{self, Settings};
 use crate::ui::dialogs::picker;
 use crate::ui::overlays::{call, transfer};
 use crate::ui::pages;
-use crate::ui::screens::settings::{devices, pair, search};
-use crate::ui::screens::{self, activity, alerts, compass, face, gps, launcher, music, panels, power, quick, sounds, status};
+use crate::ui::screens::bluetooth::{devices, headphones, pair};
+use crate::ui::screens::{self, activity, alerts, compass, face, gps, launcher, music, placeholders, power, quick, sounds, status};
 
 // The pages share out exactly the frames the panel has.
 const _: () = assert!(pages::FRAMES == panel::FRAMES);
@@ -195,7 +195,7 @@ struct Tracking {
     /// each of its elements showed and where.
     face: face::Face,
     /// The status page (`ui::status`): here for its lines.
-    status: status::Board,
+    status: status::StatusScreen,
     /// For every page (`Page::index`): what has changed on its picture
     /// since each of its frames was drawn. At first that is everything.
     damage: [Damage; Page::COUNT],
@@ -220,7 +220,7 @@ impl Tracking {
     const fn new() -> Self {
         Self {
             face: face::Face::new(),
-            status: status::Board::new(),
+            status: status::StatusScreen::new(),
             damage: [const { Damage::new() }; Page::COUNT],
             front: [0; Page::COUNT],
         }
@@ -283,7 +283,7 @@ pub(crate) struct Display {
     devices: devices::Devices,
     /// What the search for headphones shows, and the number of the
     /// list it was made from.
-    search: search::Search,
+    search: headphones::Search,
     /// The music player's screen.
     music: music::Music,
     /// The phone call the call page shows, and the page it came up
@@ -362,7 +362,7 @@ impl Display {
             gps_since: None,
             pair: pair::Pair::new(),
             devices: devices::Devices::new(),
-            search: search::Search::new(),
+            search: headphones::Search::new(),
             music: music::Music::new(),
             call: call::Call::new(),
             call_now: None,

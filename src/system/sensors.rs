@@ -24,7 +24,7 @@ pub(crate) const LIGHT_FIRST_READING: Duration = Duration::from_millis(400);
 
 /// The sensor bus and what is on it.
 pub(crate) struct Sensors {
-    pub(crate) bus: light::Bus,
+    pub(crate) bus: light::I2c2Bus,
     /// Sound, and the pin that wakes the codec; `None` on a board
     /// revision whose steps are not known.
     pub(crate) audio: Option<(audio::Audio, embassy_stm32::gpio::Output<'static>)>,

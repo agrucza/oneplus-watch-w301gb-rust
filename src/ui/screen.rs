@@ -15,7 +15,8 @@ use embedded_graphics::primitives::Rectangle;
 use crate::ui::screens::face::Time;
 use crate::ui::pages::Page;
 use super::overlays::call;
-use super::screens::settings::{self as list, devices, pair, search};
+use super::screens::bluetooth::{devices, headphones, pair};
+use super::screens::settings as list;
 use super::screens::{activity, compass, gps, launcher, music, power, status};
 use crate::logic::settings;
 use crate::logic::alert::Alert;
@@ -94,7 +95,7 @@ pub enum Told<'a> {
     /// The transfer or question over Bluetooth, if there is one.
     Transfer(Option<Progress>),
     /// The search for headphones.
-    Search(&'a search::Now<'a>),
+    Search(&'a headphones::Now<'a>),
     /// The paired devices.
     Devices(&'a devices::Paired<'a>),
     /// The compass's latest report, if it has made one, and the time

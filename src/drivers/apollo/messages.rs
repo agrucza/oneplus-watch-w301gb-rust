@@ -688,7 +688,7 @@ pub fn goal_reached(payload: &[u8]) -> Option<(u8, f32)> {
 /// then runs (0x54164) stops the sensors, switches supply pins and puts
 /// the Apollo itself to sleep. Measured: the Apollo acknowledges, then
 /// takes no more messages, and the STM32 keeps running; switching the
-/// STM32 off is the STM32's own step (`hal::power::shutdown`). On the
+/// STM32 off is the STM32's own step (`hal::shutdown::enter`). On the
 /// charger the STM32 was restarted within 10 s of the message.
 pub fn power_off() -> Encoder {
     Encoder::new().number(1, POWER_OFF_BY_WEARER)
@@ -780,7 +780,7 @@ pub struct Readings {
     pub battery: Option<(u32, f32, bool)>,
     /// What the Apollo finds wrong with charging, one bit a cause
     /// (field 7 of the battery message; the bits are named in
-    /// `logic::alert::Fault`). 0 while nothing is.
+    /// `logic::alert::ChargeFault`). 0 while nothing is.
     pub charge_fault: u8,
     /// Three temperature sensors, degrees Celsius.
     pub temperatures: Option<[f32; 3]>,

@@ -35,7 +35,7 @@ const DBGMCU_CR: *mut u32 = 0xE004_2004 as *mut u32;
 /// reset pulse on PG12 does not wake it), which leaves a watch without
 /// sensors and lower button. Measured as well: on the charger the Apollo
 /// wakes and restarts the STM32 through the reset line.
-pub fn shutdown() -> ! {
+pub fn enter() -> ! {
     cortex_m::interrupt::disable();
     super::rtc::hand_back();
     unsafe {

@@ -32,7 +32,7 @@ use embassy_time::Timer;
 
 use crate::log::Log;
 
-pub type Bus = I2c<'static, Blocking, Master>;
+pub type I2c2Bus = I2c<'static, Blocking, Master>;
 
 const STK_ADDRESS: u8 = 0x45;
 const ALTERNATIVE_ADDRESS: u8 = 0x53;
@@ -83,7 +83,7 @@ pub struct Raw {
 }
 
 /// Log every address on the bus that answers. Returns how many did.
-pub fn scan(bus: &mut Bus, log: &mut Log) -> usize {
+pub fn scan(bus: &mut I2c2Bus, log: &mut Log) -> usize {
     let _ = write!(log.stamp(), "sensor bus: devices at");
     let mut found = 0;
     for address in 0x08..0x78u8 {
@@ -99,7 +99,7 @@ pub fn scan(bus: &mut Bus, log: &mut Log) -> usize {
 impl LightSensor {
     /// Look for the sensor, reset it, give it the stock settings and switch
     /// light measurement on. `factor` is the watch's calibration factor.
-    pub async fn start(bus: &mut Bus, factor: f32, log: &mut Log) -> Option<Self> {
+    pub async fn start(bus: &mut I2c2Bus, factor: f32, log: &mut Log) -> Option<Self> {
         let mut id = [0u8];
         match bus.blocking_write_read(STK_ADDRESS, &[REG_PRODUCT_ID], &mut id) {
             Ok(()) => {
@@ -132,7 +132,7 @@ impl LightSensor {
 
     /// Reset, the stock settings, light measurement on. False at the
     /// first step that is not accepted.
-    async fn set_up(bus: &mut Bus, log: &mut Log) -> bool {
+    async fn set_up(bus: &mut I2c2Bus, log: &mut Log) -> bool {
         if bus.blocking_write(STK_ADDRESS, &[REG_SOFT_RESET, 0xFF]).is_err() {
             let _ = writeln!(log.stamp(), "light sensor: reset not accepted");
             return false;
@@ -147,7 +147,7 @@ impl LightSensor {
         true
     }
 
-    fn state(bus: &mut Bus) -> Option<u8> {
+    fn state(bus: &mut I2c2Bus) -> Option<u8> {
         let mut state = [0u8];
         bus.blocking_write_read(STK_ADDRESS, &[REG_STATE], &mut state).ok()?;
         Some(state[0])
@@ -157,27 +157,27 @@ impl LightSensor {
     /// reads another value than right after it was switched on, or
     /// cannot be read. Gives what it read. With nothing to compare
     /// against (`on_state`) it is never taken as lost.
-    pub fn lost(&mut self, bus: &mut Bus) -> Option<Option<u8>> {
+    pub fn lost(&mut self, bus: &mut I2c2Bus) -> Option<Option<u8>> {
         let on = self.on_state?;
         let now = Self::state(bus);
         (now != Some(on)).then_some(now)
     }
 
     /// Set a sensor that was lost up again. True if it took everything.
-    pub async fn restart(&mut self, bus: &mut Bus, log: &mut Log) -> bool {
+    pub async fn restart(&mut self, bus: &mut I2c2Bus, log: &mut Log) -> bool {
         Self::set_up(bus, log).await
     }
 
     /// Stop measuring: the state register back to 0, which is what it
     /// holds after the reset and before "ALS on". The settings stay.
     /// False if the sensor did not take it.
-    pub fn standby(&mut self, bus: &mut Bus) -> bool {
+    pub fn standby(&mut self, bus: &mut I2c2Bus) -> bool {
         bus.blocking_write(STK_ADDRESS, &[REG_STATE, 0]).is_ok()
     }
 
     /// Measure again after `standby`. The first value takes as long as
     /// after the start.
-    pub fn measure(&mut self, bus: &mut Bus) -> bool {
+    pub fn measure(&mut self, bus: &mut I2c2Bus) -> bool {
         bus.blocking_write(STK_ADDRESS, &[REG_STATE, STATE_ALS_ON]).is_ok()
     }
 
@@ -201,7 +201,7 @@ impl LightSensor {
     }
 
     /// The latest raw values, or `None` if the sensor did not answer.
-    pub fn read(&mut self, bus: &mut Bus) -> Option<Raw> {
+    pub fn read(&mut self, bus: &mut I2c2Bus) -> Option<Raw> {
         let mut data = [0u8; 4];
         bus.blocking_write_read(STK_ADDRESS, &[REG_DATA_ALS], &mut data).ok()?;
         Some(Raw { light: u16::from_be_bytes([data[0], data[1]]), second: u16::from_be_bytes([data[2], data[3]]) })

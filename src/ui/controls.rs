@@ -2,8 +2,9 @@
 //! which action. The table can be changed while the firmware runs; what
 //! it holds at start is `Bindings::new`.
 //!
-//! The upper button is wired to this processor and is read here, press
-//! and release (`Hold`). The lower one is wired to the Apollo, which
+//! The upper button is wired to this processor; its presses are told
+//! apart here from how long it is held (`Hold`), the reading itself is
+//! `system::input`'s. The lower one is wired to the Apollo, which
 //! reports its presses; short ones are told apart as click and double
 //! click here (`Taps`), long ones by the Apollo.
 

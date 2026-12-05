@@ -1,7 +1,7 @@
 //! What the firmware does with the drivers.
 
 pub mod bluetooth;
-pub mod runtime;
+pub mod battery_life;
 pub mod clock;
 pub mod factory;
 pub mod progress;

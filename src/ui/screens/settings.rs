@@ -7,9 +7,6 @@
 //! time lead to the page for setting one. The list follows the finger
 //! and runs on a little when it is let go.
 
-pub mod devices;
-pub mod pair;
-pub mod search;
 
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;

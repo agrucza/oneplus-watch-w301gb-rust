@@ -1209,7 +1209,7 @@ mod heart {
             heart_bpm: bpm,
             heart_last: last,
             lux: None,
-            bluetooth_connected: false,
+            pc_connected: false,
             phone_connected: false,
             worn: None,
             measuring_heart: measuring,
@@ -2853,7 +2853,7 @@ mod told_screens {
     use crate::drivers::apollo::messages::Gps;
     use crate::ui::screens::gps::{Position, View as GpsView};
     use crate::ui::pages::Page;
-    use crate::ui::screens::settings::pair::{devices_rect, search_rect, Pair, State as PairState, View as PairView};
+    use crate::ui::screens::bluetooth::pair::{devices_rect, search_rect, Pair, State as PairState, View as PairView};
     use crate::ui::screen::{Message, Screen, Told, Wish};
     use crate::ui::screens::sounds::{row_rect, Sounds};
 
@@ -2947,7 +2947,7 @@ mod told_screens {
     fn the_search_for_headphones() {
         use crate::logic::bluetooth::inquiry::{Found, List};
         use crate::ui::screen::SearchWish;
-        use crate::ui::screens::settings::search::{again_rect, Kept, Now, Search, Sound, State};
+        use crate::ui::screens::bluetooth::headphones::{again_rect, Kept, Now, Search, Sound, State};
         use core::cell::Cell;
         let fetched = Cell::new(0);
         let list = || {
@@ -2980,7 +2980,7 @@ mod told_screens {
     #[test]
     fn the_paired_devices() {
         use crate::ui::dialogs::confirm::yes_rect;
-        use crate::ui::screens::settings::devices::{Audio, Device, Devices, Paired};
+        use crate::ui::screens::bluetooth::devices::{Audio, Device, Devices, Paired};
         use crate::ui::screen::DeviceWish;
         // Three devices, in the table's places 0, 2 and 5.
         let device = |n: usize| [0usize, 2, 5].get(n).map(|&slot| Device { slot, kind: 1, address: [slot as u8; 6], serial: false, name: *b"HEADPHONES                      ", name_len: 10, audio: Audio::Off });
@@ -3095,7 +3095,7 @@ mod told_screens {
 
     #[test]
     fn the_status_page_names_the_rows_that_changed() {
-        use crate::ui::screens::status::{line_rect, Board, Status, LINES};
+        use crate::ui::screens::status::{line_rect, Status, StatusScreen, LINES};
         let status = Status {
             time: None,
             time_restored: false,
@@ -3108,7 +3108,7 @@ mod told_screens {
             heart_bpm: None,
             heart_last: None,
             lux: Some(40),
-            bluetooth_connected: false,
+            pc_connected: false,
             phone_connected: false,
             worn: Some(true),
             measuring_heart: false,
@@ -3117,13 +3117,13 @@ mod told_screens {
             brightness_step: None,
             brightness: 110,
         };
-        let parts = |board: &mut Board, status: &Status| {
+        let parts = |board: &mut StatusScreen, status: &Status| {
             board.on(Message::Told(Told::Status(status)));
             let mut parts = Vec::new();
             board.changed(&mut |part| parts.push(part));
             parts
         };
-        let mut board = Board::new();
+        let mut board = StatusScreen::new();
         // Nothing to hand over before it was told anything.
         assert!(!changed(&mut board));
         // At first every row is new.
@@ -3353,7 +3353,7 @@ mod music_screen {
 /// `ui::devices`: the audio button of a paired device.
 #[cfg(test)]
 mod devices_page {
-    use crate::ui::screens::settings::devices::*;
+    use crate::ui::screens::bluetooth::devices::*;
 
     fn view(audio: Audio) -> View {
         View { count: 3, index: 0, kind: 2, address: [1, 2, 3, 4, 5, 6], serial: false, asking: false, unsaved: false, name: [b'a'; 32], name_len: 4, audio }
@@ -3377,28 +3377,28 @@ mod devices_page {
 /// `ui::alerts`: the Apollo's charge-fault bits.
 #[cfg(test)]
 mod charge_fault {
-    use crate::ui::screens::alerts::Fault;
+    use crate::ui::screens::alerts::ChargeFault;
 
     #[test]
     fn each_bit_is_its_cause_and_the_top_bit_none() {
-        assert_eq!(Fault::of(0).count(), 0);
-        assert_eq!(Fault::of(0x80).count(), 0);
-        assert!(Fault::of(0x20).eq([Fault::Charger]));
-        assert!(Fault::of(0x48).eq([Fault::BatteryHot, Fault::Voltage]));
-        assert_eq!(Fault::of(0x7F).count(), 7);
+        assert_eq!(ChargeFault::of(0).count(), 0);
+        assert_eq!(ChargeFault::of(0x80).count(), 0);
+        assert!(ChargeFault::of(0x20).eq([ChargeFault::Charger]));
+        assert!(ChargeFault::of(0x48).eq([ChargeFault::BatteryHot, ChargeFault::Voltage]));
+        assert_eq!(ChargeFault::of(0x7F).count(), 7);
     }
 }
 
-/// `services::runtime`: how long the battery will last.
+/// `services::battery_life`: how long the battery will last.
 #[cfg(test)]
-mod runtime {
-    use crate::services::runtime::{Estimate, Seen};
+mod battery_life {
+    use crate::services::battery_life::{Estimate, Seen};
 
     const HOUR: u32 = 3600;
 
     #[test]
     fn two_battery_warnings_each_once() {
-        use crate::services::runtime::{warning, Warning};
+        use crate::services::battery_life::{warning, Warning};
         let mut told = None;
         assert_eq!(warning(11, false, &mut told), None);
         assert_eq!(warning(10, false, &mut told), Some(Warning::Low));
@@ -3949,7 +3949,7 @@ mod status_time {
             heart_bpm: None,
             heart_last: None,
             lux: None,
-            bluetooth_connected: false,
+            pc_connected: false,
             phone_connected: false,
             worn: None,
             measuring_heart: false,

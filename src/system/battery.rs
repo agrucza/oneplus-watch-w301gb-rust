@@ -10,9 +10,9 @@ use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
 use crate::log::Log;
 use crate::services::clock;
-use crate::services::runtime::{self, Estimate, Seen, Warning};
+use crate::services::battery_life::{self, Estimate, Seen, Warning};
 use crate::system::notice;
-use crate::logic::alert::{Alert, Fault, Kind};
+use crate::logic::alert::{Alert, ChargeFault, Kind};
 use crate::logic::settings::Settings;
 use crate::logic::sounds;
 
@@ -77,7 +77,7 @@ impl Battery {
         let seconds = Instant::now().as_secs() as u32;
         let seen = self.run_time.update(seconds, percent, charging);
         let left = self.run_time.minutes_left(seconds);
-        runtime::publish(left);
+        battery_life::publish(left);
         if seen != Seen::Same {
             let line = log.stamp();
             let _ = match (seen, self.run_time.fall(), left) {
@@ -93,7 +93,7 @@ impl Battery {
             let _ = writeln!(log.stamp(), "charge fault: the Apollo's value is {:#04x}, it was {:#04x}", fault, self.faults_told);
             let (at, quiet) = notice::stamp_and_quiet(settings);
             let mut any = false;
-            for cause in Fault::of(fault & !self.faults_told) {
+            for cause in ChargeFault::of(fault & !self.faults_told) {
                 any = true;
                 shared::send(shared::Event::Alert(Alert { kind: Kind::ChargeFault(cause), at }, !quiet));
             }
@@ -120,7 +120,7 @@ impl Battery {
             self.empty_off_at = None;
             let _ = writeln!(log.stamp(), "battery: no longer empty ({} %{}); not switching off", percent, if charging { ", charger on" } else { "" });
         }
-        if let Some(warning) = runtime::warning(percent, charging, &mut self.warned) {
+        if let Some(warning) = battery_life::warning(percent, charging, &mut self.warned) {
             let critical = warning == Warning::Critical;
             let _ = writeln!(log.stamp(), "battery: {} %, the {} warning is given", percent, if critical { "critical" } else { "low" });
             notice::tell(apollo, if critical { Kind::CriticalBattery } else { Kind::LowBattery }, settings, log).await;

@@ -15,7 +15,7 @@ use crate::hal::{clocks, sdmmc};
 use crate::log::Log;
 use crate::services::update::server::Server;
 use crate::services::{bluetooth, clock, factory, storage};
-use crate::system::card::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
+use crate::system::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::files::settings_load;
 use crate::system::main_loop::main_loop;
 use crate::system::sensors::{Sensors, LIGHT_FIRST_READING};
