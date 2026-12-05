@@ -353,8 +353,11 @@ before that it leads to the stock firmware, and the page says which.
 The same goes for the upper button's 10 seconds.
 
 Remaining:
-1. Power off: try it on the watch (does the power go, how does the watch
-   start again, and into which firmware).
+1. Power off, tried by the user on 2026-12-05 (no log read for it):
+   POWER OFF tapped twice, the display went dark; after 10 s a hold of
+   the lower button of about 4 s started the watch, the bootloader
+   showed its "Upgrading" screen and this firmware came up. Not known:
+   the current the watch draws while off.
 2. Keeping the table: a settings file and a page to change it.
 3. The rule that a start without a PC within 30 minutes returns to the
    stock firmware, and that a restart before a PC was seen does: both
@@ -1546,6 +1549,25 @@ one; neither while a phone is connected) and LE advertising (0x0116,
 0x0102, 0x0114/0x0115). Ours sends the address, 0x000F, the records
 and visibility `00 01` only, so nothing can pair with it.
 
+**Coming back together after a restart or a lost connection
+(2026-12-05).** Seen by the user: headphones come back by themselves,
+the phone does not; it has to be connected by hand on the phone. This
+firmware never opens a connection to a device it knows by itself; it
+is only connectable. Read in the stock app (notes outside the
+repository, and 0x08067C2E read anew): it does not call the phone
+either. Nothing in it connects on its own after a start. The way back
+is the phone's: the watch advertises over LE while its bonded phone
+is not connected over LE (0x0114, 0x0115 with the phone's address,
+0x0102; `0x0802B378`), the phone's companion app connects to that and
+opens its serial port, and only then does the stock app ask for the
+hands-free connection (0x0301 with the phone's address, `0x08064D10`,
+from `0x08068042`). On a connection of the phone in slot 0 it sends
+0x0603 with the phone's address and 0x0604 (`0x08067C2E`), if a flag
+of the app is set (`0x08067C84`); by the WICED names these are the
+keyboard service's host record and its connect, so not the phone's
+calls. Without the companion app that way does not exist here. What
+to do instead is the user's decision and not built.
+
 A record is removed with 0x0006 and its id, then the slot's id zeroed
 and the file saved. Every 30 minutes the stock app asks 0x0013 and
 switches the chip off and on after four unanswered.
@@ -1778,7 +1800,7 @@ kept), the chip being told to forget the old record if its id is no
 longer used; nothing else in the table is ever replaced.
 
 **Music to the headphones (2026-11-29; playing, pause and the end of
-a file measured; going on after a pause not yet).** Decided by the user: files come onto the watch with a
+a file measured; going on after a pause seen by the user on 2026-12-05, no log read).** Decided by the user: files come onto the watch with a
 command of `tools/ota.sh` (not built yet), the player is an app in the
 launcher, and it is built whole: pause, next and previous, playing on
 to the next file, the headphones' buttons. Checked in the disassembly
@@ -1969,6 +1991,13 @@ INCOMING CALL with the number and REJECT and ACCEPT. The page can be
 left with the upper button like any other; when the call is over,
 the page it came up over is back. While the phone sends the sound to
 the watch the page says so, and that the watch cannot play it yet.
+While a call rings and its page is shown, the display stays lit:
+neither the time without a finger nor a lowered wrist darkens it
+(the user's decision, 2026-12-05, after a display that went dark
+during a call; built, not seen on the watch). A hand over the glass
+still darkens it. Once the call is on, the usual rules hold again,
+counted from the answer; the call goes on in the dark and the upper
+button brings its page back.
 The number is shown and never logged, and the phone's address in
 0x0301 no longer goes to the log either. Where the number stands in
 0x0329 is not known from a phone, so the first run of digits in its

@@ -16,17 +16,25 @@ impl Display {
         }
     }
 
+    /// A call is coming in and its page is shown: the display stays lit
+    /// until the call is answered, turned down or gone, or the page is
+    /// left (the user's decision). Once the call is on, the usual rules
+    /// hold again, counted from the answer.
+    fn rings(&self) -> bool {
+        self.page == Page::Call && self.call_now.is_some_and(|call| call.incoming)
+    }
+
     /// React to a wrist gesture from the Apollo: raising the wrist shows
     /// a blanked display, lowering it blanks a lit one, however it was
-    /// lit, except on the pairing page, a question and a transfer. With
-    /// the setting off neither does anything.
+    /// lit, except on the pairing page, a question and a transfer, and
+    /// while a call rings. With the setting off neither does anything.
     /// Returns true if the display changed.
     pub(super) async fn gesture(&mut self, gesture: WristGesture, log: &mut Log) -> bool {
         let show = match gesture {
             WristGesture::Raised if !self.visible && self.settings.raise_to_wake => true,
             // What is to be seen through stays: the pairing page, the
             // search for headphones, a question, a transfer.
-            WristGesture::Lowered if self.visible && self.settings.raise_to_wake && !matches!(self.page, Page::Pair | Page::Search | Page::Transfer) => false,
+            WristGesture::Lowered if self.visible && self.settings.raise_to_wake && !matches!(self.page, Page::Pair | Page::Search | Page::Transfer) && !self.rings() => false,
             _ => return false,
         };
         self.visible = show;
@@ -51,8 +59,12 @@ impl Display {
 
     /// The display's switch-off timer: dark after the time set
     /// (`Settings::display_off_s`) without a finger or a button, counted from the display coming on
-    /// if that was later. Not while a page is under the finger.
+    /// if that was later. Not while a page is under the finger, and not
+    /// while a call rings.
     pub(super) async fn idle(&mut self, log: &mut Log) {
+        if self.rings() {
+            return;
+        }
         // The compass is looked at without touching it: there the display
         // stays on, for `COMPASS_LIT` at most in case it was forgotten.
         let timeout = match self.page {
