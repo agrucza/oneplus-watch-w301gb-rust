@@ -4,7 +4,7 @@
 //! table at 0x0801_E000.
 //!
 //! There is no debug probe: images arrive over Bluetooth, through the stock
-//! firmware's updater or this app's own (`services::pc`). Every boot
+//! firmware's updater or this app's own (`system::bluetooth::pc`). Every boot
 //! starts the same way:
 //!
 //!   1. first thing after boot, book the "return ticket" (`boot::ticket`):
@@ -15,7 +15,7 @@
 //!
 //! Layers, each using only the ones before it: `boot` (start, faults, the
 //! way back), `hal` (the STM32 where the HAL has gaps), `drivers` (one
-//! module per chip), `services` (being taken apart), `bus` (the messages),
+//! module per chip), `bus` (the messages),
 //! and on top `system` (everything that is not on the display) and `ui`
 //! (everything that is), which use each other only through the bus.
 //! Beside them, used by all: `logic` (rules and formats without hardware)
@@ -33,7 +33,6 @@ mod drivers;
 mod hal;
 mod log;
 mod logic;
-mod services;
 mod system;
 mod ui;
 

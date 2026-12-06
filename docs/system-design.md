@@ -70,6 +70,13 @@ tools for drawing. Proposed: the pure ones become `logic`, the others
 move into `system` and `ui`, and the name `services` goes. The
 alternative is to keep the name for the pure half.
 
+Done: `services` is gone. Its units are under `system` under the
+names of this design where it had one (`bluetooth/`, `clock.rs`) and
+in a folder of their own where there are several files to a topic
+(`storage/`, `bluetooth/pc/`). What they still keep in globals, and
+what the display task takes from them directly, is on the list of
+`tools/structure.py`.
+
 ## 3. The bus
 
 One module, `src/bus/`, defines every message. It is the vocabulary

@@ -30,10 +30,10 @@ use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
 use crate::logic::bluetooth::pair_table::{self, Refused, Table, FILE_LEN, RECORD_LEN, SLOTS};
-use crate::services::storage::{self, FileReader, FileWriter};
-use crate::services::factory;
+use crate::system::storage::{self, FileReader, FileWriter};
+use crate::system::storage::factory_file;
 use crate::log::Log;
-use crate::{logic::transfer::Transfer, services::pc::progress};
+use crate::{logic::transfer::Transfer, system::bluetooth::pc::progress};
 
 /// How long the wearer has for the answer. The other side gives up
 /// after 30 s (Bluetooth's own limit for this question); a no sent
@@ -622,7 +622,7 @@ impl Pairing {
         if wanted != self.findable {
             let mut sent = true;
             if wanted && !self.prepared {
-                match factory::bluetooth_address(log) {
+                match factory_file::bluetooth_address(log) {
                     Some(address) => {
                         let name = name(address);
                         for (i, byte) in name[14..].iter().enumerate() {

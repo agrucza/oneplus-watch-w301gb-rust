@@ -20,7 +20,7 @@ impl Display {
 
     /// Do what a screen asks of the system (`screen::Wish`).
     pub(super) fn grant(&mut self, wish: Wish, log: &mut Log) {
-        use crate::services::bluetooth::music::{command, delete, Command};
+        use crate::system::bluetooth::music::{command, delete, Command};
         match wish {
             Wish::Player(PlayerWish::Play(n)) => command(Command::Play(n)),
             Wish::Player(PlayerWish::Stop) => command(Command::Stop),
@@ -36,33 +36,33 @@ impl Display {
             Wish::Sound(n) => shared::request_sound(n),
             Wish::Call(CallWish::Answer) => {
                 let _ = writeln!(log.stamp(), "call: answered by a tap");
-                crate::services::bluetooth::calls::answer();
+                crate::system::bluetooth::calls::answer();
             }
             Wish::Call(CallWish::HangUp) => {
                 let _ = writeln!(log.stamp(), "call: ended by a tap");
-                crate::services::bluetooth::calls::hang_up();
+                crate::system::bluetooth::calls::hang_up();
             }
             Wish::Search(SearchWish::Sound) => {
                 let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
-                crate::services::bluetooth::tone::play();
+                crate::system::bluetooth::tone::play();
             }
-            Wish::Search(SearchWish::Again) => crate::services::bluetooth::search::again(),
+            Wish::Search(SearchWish::Again) => crate::system::bluetooth::search::again(),
             Wish::Search(SearchWish::Connect(n)) => {
                 let _ = writeln!(log.stamp(), "search: place {} of the list was tapped", n + 1);
-                crate::services::bluetooth::search::connect(n);
+                crate::system::bluetooth::search::connect(n);
             }
             Wish::Devices(DeviceWish::Connect(slot)) => {
                 let _ = writeln!(log.stamp(), "devices: connecting to the device in slot {} was asked for by a tap", slot);
-                crate::services::bluetooth::search::connect_paired(slot);
+                crate::system::bluetooth::search::connect_paired(slot);
             }
             Wish::Devices(DeviceWish::Disconnect) => {
                 let _ = writeln!(log.stamp(), "devices: ending the audio connection was asked for by a tap");
-                crate::services::bluetooth::search::disconnect();
+                crate::system::bluetooth::search::disconnect();
             }
-            // The main task does it (`services::bluetooth::pairing`).
+            // The main task does it (`system::bluetooth::pairing`).
             Wish::Devices(DeviceWish::Remove(slot)) => {
                 let _ = writeln!(log.stamp(), "devices: removing the device in slot {} was asked for by a tap", slot);
-                crate::services::bluetooth::pairing::request_remove(slot);
+                crate::system::bluetooth::pairing::request_remove(slot);
             }
             // Done by the display task on its next pass.
             Wish::Power(choice) => self.power_do = Some(choice),
@@ -98,7 +98,7 @@ impl Display {
                     launcher::App::Sound => Page::Sounds,
                     launcher::App::Music => {
                         // Files may have come since it was last open.
-                        crate::services::bluetooth::music::rescan();
+                        crate::system::bluetooth::music::rescan();
                         Page::Music
                     }
                     launcher::App::Power => Page::Power,
@@ -138,10 +138,10 @@ impl Display {
                     }
                 }
             }
-            Wish::Answer(accept) => crate::services::pc::progress::decide(accept),
+            Wish::Answer(accept) => crate::system::bluetooth::pc::progress::decide(accept),
             Wish::CancelTransfer => {
                 let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
-                crate::services::pc::progress::cancel();
+                crate::system::bluetooth::pc::progress::cancel();
             }
             Wish::Open(page) => {
                 if page == Page::Devices {

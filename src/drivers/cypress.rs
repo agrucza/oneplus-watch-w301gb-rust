@@ -91,7 +91,7 @@ pub const EVT_AUDIO_DISCONNECTED: u16 = 0x0505;
 /// The connected audio device's name: its address, a length, the name
 /// (measured; the stock app writes it to the pairing table).
 pub const EVT_AUDIO_NAME: u16 = 0x0514;
-/// A sound to connected headphones (`services::bluetooth::tone`): where it goes
+/// A sound to connected headphones (`system::bluetooth::tone`): where it goes
 /// (1 the headphones), the volume (0 to 15), the start of a stream of
 /// samples (the rate in two bytes), a piece of it, and its end.
 pub const CMD_AUDIO_OUTPUT: u16 = 0x050C;
@@ -104,7 +104,7 @@ pub const CMD_AUDIO_NO_MORE: u16 = 0x0509;
 pub const EVT_AUDIO_STATUS: u16 = 0x0501;
 pub const EVT_AUDIO_DATA_REQUEST: u16 = 0x050A;
 pub const EVT_AUDIO_PLAYED_OUT: u16 = 0x0512;
-/// Music to connected headphones (`services::bluetooth::music`): start (codec,
+/// Music to connected headphones (`system::bluetooth::music`): start (codec,
 /// the handle, 2, 1), stop or pause (the handle), "drop what you hold",
 /// and what the player is doing (1 playing or 0, then eight zeros).
 pub const CMD_AUDIO_START: u16 = 0x0503;
@@ -299,7 +299,7 @@ impl Link {
 
     /// Switch the chip off and on again as at start, with the UART built
     /// afresh. The chip then needs its set-up again
-    /// (`services::bluetooth::set_up`). False if the UART could not be
+    /// (`system::bluetooth::set_up`). False if the UART could not be
     /// opened.
     pub async fn power_cycle(&mut self) -> bool {
         self.close_uart();

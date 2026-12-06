@@ -77,7 +77,7 @@ use crate::boot::watchdog;
 use crate::drivers::light::I2c2Bus;
 use crate::drivers::psram;
 use crate::log::Log;
-use crate::services::storage::{self, Partition};
+use crate::system::storage::{self, Partition};
 use crate::logic::wav::{self, Wav};
 
 bind_interrupts!(struct Irqs {

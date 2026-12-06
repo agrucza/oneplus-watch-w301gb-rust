@@ -22,7 +22,7 @@ use embassy_time::{Duration, Instant};
 use crate::drivers::cypress::{self, Link};
 use crate::logic::bluetooth::inquiry::{self, Found, List};
 use crate::logic::bluetooth::pair_table;
-use crate::services::bluetooth::pairing;
+use crate::system::bluetooth::pairing;
 use crate::log::Log;
 
 /// How far a search is, for the page.

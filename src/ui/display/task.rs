@@ -86,8 +86,8 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // over the page it came up over is back.
         {
             use crate::logic::bluetooth::call::Stage;
-            use crate::services::bluetooth::calls::Sound;
-            let now = crate::services::bluetooth::calls::now().map(|now| {
+            use crate::system::bluetooth::calls::Sound;
+            let now = crate::system::bluetooth::calls::now().map(|now| {
                 let sound = match (now.sound_here, now.sound) {
                     (false, _) => call::Sound::Phone,
                     (true, Sound::Off) => call::Sound::Coming,
@@ -133,11 +133,11 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         }
         // A transfer over Bluetooth is shown as long as it lasts, with
         // the display lit, whatever was on it; afterwards the face.
-        match crate::services::pc::progress::now() {
+        match crate::system::bluetooth::pc::progress::now() {
             Some(now) => {
                 if screen.transfer != Some(now) {
                     screen.transfer = Some(now);
-                    tell(&mut screen.transfer_screen, Told::Transfer(crate::services::pc::progress::progress()), &mut screen.t.damage[Page::Transfer.index()]);
+                    tell(&mut screen.transfer_screen, Told::Transfer(crate::system::bluetooth::pc::progress::progress()), &mut screen.t.damage[Page::Transfer.index()]);
                     screen.changed = true;
                 }
                 screen.active_at = Instant::now();
@@ -162,17 +162,17 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // New devices can find the watch while the pairing page is
         // shown, and while a device that asked there is put to the
         // wearer.
-        let asked = crate::services::pc::progress::now().is_some_and(|(what, _)| what == crate::logic::transfer::Transfer::OfferedPairing);
-        crate::services::bluetooth::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
+        let asked = crate::system::bluetooth::pc::progress::now().is_some_and(|(what, _)| what == crate::logic::transfer::Transfer::OfferedPairing);
+        crate::system::bluetooth::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
         // The chip may pair only while one of the two pages that pair
-        // is shown, or that question (`services::bluetooth::pairing`).
-        crate::services::bluetooth::pairing::allow(screen.visible && (matches!(screen.page, Page::Pair | Page::Search) || (asked && screen.page == Page::Transfer)));
-        if !matches!(screen.page, Page::Pair | Page::Search | Page::Transfer) && crate::services::bluetooth::pairing::stage() != crate::services::bluetooth::pairing::Stage::Starting {
-            crate::services::bluetooth::pairing::left();
+        // is shown, or that question (`system::bluetooth::pairing`).
+        crate::system::bluetooth::pairing::allow(screen.visible && (matches!(screen.page, Page::Pair | Page::Search) || (asked && screen.page == Page::Transfer)));
+        if !matches!(screen.page, Page::Pair | Page::Search | Page::Transfer) && crate::system::bluetooth::pairing::stage() != crate::system::bluetooth::pairing::Stage::Starting {
+            crate::system::bluetooth::pairing::left();
         }
         if screen.page == Page::Pair {
-            use crate::services::bluetooth::pairing::Stage;
-            let state = match crate::services::bluetooth::pairing::stage() {
+            use crate::system::bluetooth::pairing::Stage;
+            let state = match crate::system::bluetooth::pairing::stage() {
                 Stage::Starting => pair::State::Starting,
                 Stage::Ready => pair::State::Ready,
                 Stage::Accepted => pair::State::Accepted,
@@ -182,16 +182,16 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 Stage::Full => pair::State::Full,
                 Stage::NotKept => pair::State::NotKept,
             };
-            let view = pair::View { state, suffix: crate::services::bluetooth::pairing::suffix() };
+            let view = pair::View { state, suffix: crate::system::bluetooth::pairing::suffix() };
             if screen.visible {
                 screen.changed |= tell(&mut screen.pair, Told::Pairing(view), &mut screen.t.damage[Page::Pair.index()]);
             }
         }
         // The search for headphones runs while its page is shown.
-        crate::services::bluetooth::search::want(screen.visible && screen.page == Page::Search);
+        crate::system::bluetooth::search::want(screen.visible && screen.page == Page::Search);
         if screen.page == Page::Search && screen.visible {
-            use crate::services::bluetooth::search::State;
-            let state = match crate::services::bluetooth::search::state() {
+            use crate::system::bluetooth::search::State;
+            let state = match crate::system::bluetooth::search::state() {
                 State::Starting => headphones::State::Starting,
                 State::Searching => headphones::State::Searching,
                 State::Ended => headphones::State::Ended,
@@ -201,22 +201,22 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 State::NotConnected => headphones::State::NotConnected,
                 State::Full => headphones::State::Full,
             };
-            let kept = match crate::services::bluetooth::pairing::stage() {
-                crate::services::bluetooth::pairing::Stage::Paired => headphones::Kept::Yes,
-                crate::services::bluetooth::pairing::Stage::NotKept | crate::services::bluetooth::pairing::Stage::Full => headphones::Kept::No,
+            let kept = match crate::system::bluetooth::pairing::stage() {
+                crate::system::bluetooth::pairing::Stage::Paired => headphones::Kept::Yes,
+                crate::system::bluetooth::pairing::Stage::NotKept | crate::system::bluetooth::pairing::Stage::Full => headphones::Kept::No,
                 _ => headphones::Kept::Unknown,
             };
-            let sound = match crate::services::bluetooth::tone::state() {
-                crate::services::bluetooth::tone::State::Idle => headphones::Sound::None,
-                crate::services::bluetooth::tone::State::Playing => headphones::Sound::Playing,
-                crate::services::bluetooth::tone::State::Played => headphones::Sound::Played,
-                crate::services::bluetooth::tone::State::Failed => headphones::Sound::Failed,
+            let sound = match crate::system::bluetooth::tone::state() {
+                crate::system::bluetooth::tone::State::Idle => headphones::Sound::None,
+                crate::system::bluetooth::tone::State::Playing => headphones::Sound::Playing,
+                crate::system::bluetooth::tone::State::Played => headphones::Sound::Played,
+                crate::system::bluetooth::tone::State::Failed => headphones::Sound::Failed,
             };
-            let now = headphones::Now { state, kept, sound, changes: crate::services::bluetooth::search::changes(), list: &crate::services::bluetooth::search::list, chosen: &crate::services::bluetooth::search::chosen };
+            let now = headphones::Now { state, kept, sound, changes: crate::system::bluetooth::search::changes(), list: &crate::system::bluetooth::search::list, chosen: &crate::system::bluetooth::search::chosen };
             screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.damage[Page::Search.index()]);
         }
         if screen.page != Page::Search {
-            crate::services::bluetooth::tone::clear();
+            crate::system::bluetooth::tone::clear();
         }
         // The watch face is looked after `FACE_PERIOD` apart while it
         // is shown.
@@ -228,7 +228,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             screen.music.on(Message::Hidden);
         }
         if screen.page == Page::Music && screen.visible {
-            use crate::services::bluetooth::music::{self as player, State};
+            use crate::system::bluetooth::music::{self as player, State};
             let state = match player::state() {
                 State::Stopped => music::State::Stopped,
                 State::Starting => music::State::Starting,
@@ -246,7 +246,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         if screen.page == Page::Devices {
             if screen.visible {
                 use crate::logic::bluetooth::pair_table::SLOTS;
-                use crate::services::bluetooth::pairing;
+                use crate::system::bluetooth::pairing;
                 let count = (0..SLOTS).filter(|&n| pairing::shown(n).is_some()).count();
                 let device = |n: usize| {
                     let slot = (0..SLOTS).filter(|&slot| pairing::shown(slot).is_some()).nth(n)?;
@@ -257,11 +257,11 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                     let (name, name_len) = pairing::shown_name(slot);
                     let audio = if name_len == 0 {
                         devices::Audio::None
-                    } else if crate::services::bluetooth::search::connected_to(address) {
+                    } else if crate::system::bluetooth::search::connected_to(address) {
                         devices::Audio::Connected
-                    } else if crate::services::bluetooth::search::connected() {
+                    } else if crate::system::bluetooth::search::connected() {
                         devices::Audio::Busy
-                    } else if crate::services::bluetooth::search::state() == crate::services::bluetooth::search::State::Connecting {
+                    } else if crate::system::bluetooth::search::state() == crate::system::bluetooth::search::State::Connecting {
                         devices::Audio::Connecting
                     } else {
                         devices::Audio::Off
@@ -358,7 +358,7 @@ fn power_do(choice: power::Choice, log: &mut Log) {
     match choice {
         power::Choice::Restart => {
             let _ = writeln!(log.stamp(), "power: restart chosen on the watch");
-            crate::services::pc::server::settle(log);
+            crate::system::bluetooth::pc::server::settle(log);
         }
         power::Choice::Stock => {
             let _ = writeln!(log.stamp(), "power: return to the stock firmware chosen on the watch");

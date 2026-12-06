@@ -36,7 +36,7 @@ use embassy_time::{Duration, Instant};
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
 use crate::logic::playlist::{self, List, PIECE};
-use crate::services::storage::{self, FileReader, Partition};
+use crate::system::storage::{self, FileReader, Partition};
 
 /// Without a request for this long while playing, the music is given
 /// up; the stock firmware's watchdog allows about as much.
@@ -480,7 +480,7 @@ impl Music {
                 true
             }
             cypress::EVT_AUDIO_STARTED if self.playing.is_some() => {
-                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[crate::services::bluetooth::tone::FULL]).await;
+                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[crate::system::bluetooth::tone::FULL]).await;
                 let _ = writeln!(log.stamp(), "music: the chip says it has started; its full level {}", if sent { "sent" } else { "NOT sent" });
                 self.ask_headphones(link, log).await;
                 true

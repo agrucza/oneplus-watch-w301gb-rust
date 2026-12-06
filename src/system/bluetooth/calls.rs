@@ -179,7 +179,7 @@ impl Calls {
     /// Send what is owed to the chip. Called by the main loop every
     /// pass. True if the chip has been set up afresh since the last
     /// call, for the unit that keeps the link to the phone
-    /// (`services::bluetooth::reconnect`).
+    /// (`system::bluetooth::reconnect`).
     pub async fn poll(&mut self, link: &mut Link, log: &mut Log) -> bool {
         let fresh = CHIP_FRESH.swap(false, Ordering::Relaxed);
         if fresh {

@@ -34,7 +34,7 @@ pub struct Status {
     /// Percent, millivolts, USB power present.
     pub battery: Option<(u32, f32, bool)>,
     /// The minutes the battery will last, where there is a figure
-    /// (`services::battery_life`).
+    /// (`system::battery_life`).
     pub minutes_left: Option<u32>,
     /// The Apollo finds something wrong with charging.
     pub charge_fault: bool,

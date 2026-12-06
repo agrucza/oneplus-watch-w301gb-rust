@@ -12,8 +12,8 @@ use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::Link;
 use crate::log::Log;
-use crate::services::bluetooth;
-use crate::services::pc::server::{Activity, Server};
+use crate::system::bluetooth;
+use crate::system::bluetooth::pc::server::{Activity, Server};
 use crate::system::keeping::Keeping;
 
 /// Whether the Bluetooth link sleeps and the processor may stop while it
@@ -217,7 +217,7 @@ impl LinkCare {
             // ask whether it is still there (below).
             let ask = !chip_calls && self.quiet_since.is_some() && self.chip_down.is_none() && self.chip_heard_at.elapsed() >= ALIVE_EVERY;
             // The time has come to ask the phone for its connection
-            // again (`services::bluetooth::reconnect`).
+            // again (`system::bluetooth::reconnect`).
             let phone = server.reconnect.due();
             if self.quiet_since.is_none() || chip_calls || ask || phone {
                 let opened = link.open();
@@ -270,7 +270,7 @@ impl LinkCare {
                 // would not settle before something wakes it.
                 if !keep.settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
                     keep.settled = true;
-                    crate::services::pc::server::settle(log);
+                    crate::system::bluetooth::pc::server::settle(log);
                 }
                 keep.save_clock_when_due(log);
                 // The log is written out now and then, awake.

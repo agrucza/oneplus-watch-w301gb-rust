@@ -23,7 +23,7 @@ use crate::drivers::{panel, touch};
 use crate::log::Log;
 use crate::logic::brightness::AutoBrightness;
 use crate::logic::damage::Damage;
-use crate::services::clock;
+use crate::system::clock;
 use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;

@@ -14,7 +14,7 @@
 //! Lux (stock: 0x08077948, then 0x080779E8): the light channel, scaled by a
 //! factor that depends on the ratio of the two channels, times a
 //! calibration factor measured for each watch at the factory (see
-//! `services::factory::light_calibration`; the stock default is 0.174).
+//! `system::storage::factory_file::light_calibration`; the stock default is 0.174).
 //!
 //! Not done: the stock app also subtracts two offsets that it works out
 //! from what the display is showing (0x08077B58), because the sensor sits

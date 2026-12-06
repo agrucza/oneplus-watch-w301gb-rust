@@ -13,9 +13,10 @@ use crate::bus::shared;
 use crate::drivers::{apollo, audio, buttons, light, panel, psram, touch};
 use crate::hal::{clocks, sdmmc};
 use crate::log::Log;
-use crate::services::pc::server::Server;
-use crate::services::{bluetooth, clock, factory, storage};
-use crate::system::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
+use crate::system::bluetooth::pc::server::Server;
+use crate::system::storage::factory_file;
+use crate::system::{bluetooth, clock, storage};
+use crate::system::storage::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::files::settings_load;
 use crate::system::main_loop::main_loop;
 use crate::system::sensors::{Sensors, LIGHT_FIRST_READING};
@@ -144,7 +145,7 @@ pub async fn run(spawner: Spawner, board: Board) {
             spawner.spawn(audio::player(port).unwrap());
             (audio, awake)
         });
-        let factor = factory::light_calibration(&mut log).unwrap_or_else(|| {
+        let factor = factory_file::light_calibration(&mut log).unwrap_or_else(|| {
             let _ = writeln!(log.stamp(), "light sensor: using the stock default factor {}", light::DEFAULT_FACTOR);
             light::DEFAULT_FACTOR
         });

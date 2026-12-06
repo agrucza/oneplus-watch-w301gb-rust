@@ -70,14 +70,14 @@ use core::fmt::Write;
 use embassy_time::{Duration, Instant, Timer};
 
 use crate::drivers::cypress::{self, Link};
-use crate::services::clock;
+use crate::system::clock;
 use crate::log::Log;
-use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, services::pc::progress};
+use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, system::bluetooth::pc::progress};
 use crate::logic::stay::{self, Mark};
 use crate::boot::ticket;
-use crate::services::pc::package::{crc32_update, Package, PACKAGE_HEADER};
+use crate::system::bluetooth::pc::package::{crc32_update, Package, PACKAGE_HEADER};
 use crate::logic::playlist;
-use crate::services::storage::{self, FileReader, FileWriter, Partition};
+use crate::system::storage::{self, FileReader, FileWriter, Partition};
 
 // Serial-port (SPP) packets of the Cypress chip, group 0x04.
 /// Event: a peer connected. Payload: address (6, reversed), handle (u16), 1 byte.
@@ -210,12 +210,12 @@ pub struct Server {
     /// A peer is connected to the serial port.
     pub connected: bool,
     /// Pairing a new device: it gets the chip's packets that are its own.
-    pub pairing: crate::services::bluetooth::pairing::Pairing,
-    pub search: crate::services::bluetooth::search::Search,
-    pub calls: crate::services::bluetooth::calls::Calls,
-    pub reconnect: crate::services::bluetooth::reconnect::Reconnect,
-    pub tone: crate::services::bluetooth::tone::Tone,
-    pub music: crate::services::bluetooth::music::Music,
+    pub pairing: crate::system::bluetooth::pairing::Pairing,
+    pub search: crate::system::bluetooth::search::Search,
+    pub calls: crate::system::bluetooth::calls::Calls,
+    pub reconnect: crate::system::bluetooth::reconnect::Reconnect,
+    pub tone: crate::system::bluetooth::tone::Tone,
+    pub music: crate::system::bluetooth::music::Music,
 }
 
 use crate::boot::{kept, BUILD};
@@ -251,7 +251,7 @@ fn mark_write(files: Partition, mark: Mark) -> bool {
 pub fn settle(log: &mut Log) {
     kept::settle_token();
     clock::save(log);
-    let Some(files) = crate::services::storage::files() else {
+    let Some(files) = crate::system::storage::files() else {
         return;
     };
     if let Some(mark) = mark_read(files).filter(|mark| mark.build == BUILD && mark.unsettled != 0) {
@@ -285,13 +285,13 @@ impl Server {
             first_contact_deadline: Instant::now() + FIRST_CONTACT_LIMIT,
             image_partition,
             connected: false,
-            pairing: crate::services::bluetooth::pairing::Pairing::new(),
-            search: crate::services::bluetooth::search::Search::new(),
-            calls: crate::services::bluetooth::calls::Calls::new(),
-            reconnect: crate::services::bluetooth::reconnect::Reconnect::new(),
-            tone: crate::services::bluetooth::tone::Tone::new(),
+            pairing: crate::system::bluetooth::pairing::Pairing::new(),
+            search: crate::system::bluetooth::search::Search::new(),
+            calls: crate::system::bluetooth::calls::Calls::new(),
+            reconnect: crate::system::bluetooth::reconnect::Reconnect::new(),
+            tone: crate::system::bluetooth::tone::Tone::new(),
             music_in: None,
-            music: crate::services::bluetooth::music::Music::new(),
+            music: crate::system::bluetooth::music::Music::new(),
         })
     }
 
@@ -365,7 +365,7 @@ impl Server {
     /// the stock firmware, which is what is booked until here
     /// (`logic::stay`).
     pub fn stay_if_reached(&mut self, log: &mut Log) {
-        let Some(files) = crate::services::storage::files() else {
+        let Some(files) = crate::system::storage::files() else {
             return;
         };
         let _ = writeln!(log.stamp(), "ota: from its first moment this start had booked {}", if ticket::stayed_at_start() { "this image again (the token in memory was this build's)" } else { "the stock firmware (no token of this build in memory)" });
@@ -414,7 +414,7 @@ impl Server {
         };
         let closed = music.writer.finish().is_ok();
         let short = core::str::from_utf8(&music.short).unwrap_or("");
-        let Some(files) = crate::services::storage::files() else {
+        let Some(files) = crate::system::storage::files() else {
             return false;
         };
         let stored = complete && closed && !music.failed;
@@ -430,7 +430,7 @@ impl Server {
             let deleted = storage::delete(files, MUSIC_DIR, short).is_ok();
             let _ = writeln!(log.stamp(), "music: the file did not arrive whole or could not be written (complete {}, closed {}, write failed {}); {} {}", complete, closed, music.failed, short, if deleted { "is deleted" } else { "could NOT be deleted" });
         }
-        crate::services::bluetooth::music::rescan();
+        crate::system::bluetooth::music::rescan();
         stored
     }
 
@@ -438,7 +438,7 @@ impl Server {
     /// the one of that title if there is one, else the first free of
     /// our short names. None, with the reason logged, if it cannot be.
     fn begin_music(&mut self, title: &str, size: usize, log: &mut Log) -> bool {
-        let Some(files) = crate::services::storage::files() else {
+        let Some(files) = crate::system::storage::files() else {
             return false;
         };
         if !playlist::title_ok(title) || size == 0 {
@@ -449,7 +449,7 @@ impl Server {
             let _ = writeln!(log.stamp(), "music: no file is taken while music plays");
             return false;
         }
-        let known = playlist::index_short(crate::services::bluetooth::music::read_index(files), title).filter(|s| s.len() == 12);
+        let known = playlist::index_short(crate::system::bluetooth::music::read_index(files), title).filter(|s| s.len() == 12);
         let mut short = [0u8; 12];
         match known {
             Some(known) => short.copy_from_slice(known.as_bytes()),
@@ -593,8 +593,8 @@ impl Server {
             return Activity::Idle;
         };
         // Music or a sound on its way to headphones: the chip's request
-        // is answered at once, with the link (`services::bluetooth::music`,
-        // `services::bluetooth::tone`). The music comes first; what neither takes
+        // is answered at once, with the link (`system::bluetooth::music`,
+        // `system::bluetooth::tone`). The music comes first; what neither takes
         // is only logged.
         let streaming = self.tone.playing() || self.music.active();
         if matches!(
@@ -606,7 +606,7 @@ impl Server {
             let mut start = [0u8; 8];
             let n = packet.payload.len().min(start.len());
             start[..n].copy_from_slice(&packet.payload[..n]);
-            let taken = match crate::services::storage::files() {
+            let taken = match crate::system::storage::files() {
                 Some(files) => self.music.event(opcode, &start[..n], link, self.image_partition, files, log).await,
                 None => false,
             };
@@ -642,7 +642,7 @@ impl Server {
                     // Who it is, for the page of paired devices: the
                     // peer's address comes first, last byte first.
                     if packet.payload.len() >= 6 {
-                        crate::services::bluetooth::pairing::serial_peer(&packet.payload[..6]);
+                        crate::system::bluetooth::pairing::serial_peer(&packet.payload[..6]);
                     }
                     let _ = writeln!(log.stamp(), "bluetooth: peer connected");
                 }
@@ -755,7 +755,7 @@ impl Server {
                     // once a start.
                     if self.staying && !self.marked {
                         self.marked = true;
-                        let written = crate::services::storage::files().is_some_and(|files| mark_write(files, Mark { build: BUILD, unsettled: 0 }));
+                        let written = crate::system::storage::files().is_some_and(|files| mark_write(files, Mark { build: BUILD, unsettled: 0 }));
                         let _ = writeln!(log.stamp(), "ota: this build is marked as reached by a PC: {}", if written { "written" } else { "NOT written" });
                     }
                 } else if text == "300\r" {
@@ -975,8 +975,8 @@ impl Server {
         if list_music {
             // A line a file: what the player calls it, a tab, its size.
             let mut sent = Ok(false);
-            for n in 0..crate::services::bluetooth::music::count() {
-                let Some(track) = crate::services::bluetooth::music::track(n) else {
+            for n in 0..crate::system::bluetooth::music::count() {
+                let Some(track) = crate::system::bluetooth::music::track(n) else {
                     break;
                 };
                 let mut line = [0u8; playlist::NAME_MAX + 16];
@@ -993,11 +993,11 @@ impl Server {
             if sent.is_ok() {
                 sent = spp_send(link, handle, b"OK\r\n").await;
             }
-            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", crate::services::bluetooth::music::count(), sent.map(|_| ()));
+            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", crate::system::bluetooth::music::count(), sent.map(|_| ()));
         }
         if let Some((name, n)) = remove_music {
             let name = core::str::from_utf8(&name[..n]).unwrap_or("");
-            let removed = match crate::services::storage::files() {
+            let removed = match crate::system::storage::files() {
                 Some(files) => self.music.remove_title(name, link, self.image_partition, files, log).await,
                 None => false,
             };
@@ -1216,7 +1216,7 @@ fn put_small_file(put: &str, log: &mut Log) -> bool {
         };
         *byte = (high << 4 | low) as u8;
     }
-    let Some(partition) = crate::services::storage::files() else {
+    let Some(partition) = crate::system::storage::files() else {
         return false;
     };
     let written = (|| {

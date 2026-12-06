@@ -33,7 +33,7 @@ KNOWN = ROOT / "tools" / "structure-known.json"
 # A file may be this long.
 LIMIT = 500
 # Generated data and tables: not written by hand, so not counted.
-NOT_COUNTED = ("src/logic/font_data.rs", "src/services/font_data.rs")
+NOT_COUNTED = ("src/logic/font_data.rs",)
 
 # What each layer may use. `logic` uses nothing and may be used by all;
 # `log` is the log's buffer, written from every layer.
@@ -49,8 +49,6 @@ MAY_USE = {
     # Of the drivers, the display task alone holds the panel and the touch
     # controller; a screen draws through `logic::font::Paint`.
     "ui": {"bus"},
-    # The layer being taken apart: what it was meant to keep.
-    "services": {"bus", "drivers", "hal", "boot"},
     # Start-up and the board's pin list hand every chip to its owner.
     "top": None,
 }

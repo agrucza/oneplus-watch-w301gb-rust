@@ -8,7 +8,7 @@ use embassy_time::{Duration, Instant};
 use crate::bus::shared;
 use crate::drivers::{audio, light};
 use crate::log::Log;
-use crate::services::storage;
+use crate::system::storage;
 
 const LIGHT_INTERVAL: Duration = Duration::from_millis(250);
 /// After this many readings of nothing in a row (5 s) the light

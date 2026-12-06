@@ -8,6 +8,9 @@
 //! A device is read-only unless opened for writing, and even then refuses
 //! any sector outside its own partition.
 
+pub mod emmc_speed;
+pub mod factory_file;
+
 use core::fmt;
 
 use core::ops::ControlFlow;

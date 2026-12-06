@@ -10,8 +10,8 @@ use crate::bus::shared;
 use crate::drivers::cypress::Link;
 use crate::drivers::{apollo, buttons};
 use crate::log::Log;
-use crate::services::pc::server::{Activity, Server};
-use crate::services::clock;
+use crate::system::bluetooth::pc::server::{Activity, Server};
+use crate::system::clock;
 use crate::ui::controls::{Action, Button, Press};
 use crate::system::battery::Battery;
 use crate::system::days::Days;
@@ -19,7 +19,7 @@ use crate::system::files::settings_save;
 use crate::system::heart::Heart;
 use crate::system::input::Input;
 use crate::system::keeping::Keeping;
-use crate::system::link_care::LinkCare;
+use crate::system::bluetooth::link_care::LinkCare;
 use crate::system::notice;
 use crate::system::power::PowerOff;
 use crate::system::sensors::Sensors;
@@ -74,16 +74,16 @@ pub(crate) async fn main_loop(
         // A transfer offered over Bluetooth is accepted by the upper
         // button too, here in the main task: that needs neither the touch
         // controller nor the display, nor the task that draws.
-        if presses[0].is_some() && crate::services::pc::progress::now().is_some_and(|(what, _)| what.is_offer()) {
+        if presses[0].is_some() && crate::system::bluetooth::pc::progress::now().is_some_and(|(what, _)| what.is_offer()) {
             let _ = writeln!(log.stamp(), "button: the offered transfer is accepted");
-            crate::services::pc::progress::decide(true);
+            crate::system::bluetooth::pc::progress::decide(true);
             presses[0] = None;
         }
         // A question that comes up over Bluetooth is felt: it waits
         // 30 s at most, and the wearer may not be looking. Once for
         // each question, in the quiet hours too, since it is asked by
         // somebody who waits for the answer.
-        let question = crate::services::pc::progress::now().map(|(what, _)| what).filter(|what| what.is_offer());
+        let question = crate::system::bluetooth::pc::progress::now().map(|(what, _)| what).filter(|what| what.is_offer());
         if question != question_felt {
             question_felt = question;
             if let (Some(apollo), Some(what)) = (apollo.as_mut(), question) {
@@ -111,7 +111,7 @@ pub(crate) async fn main_loop(
                 Action::Restart => {
                     // The way out, done here and not by the display task.
                     let _ = writeln!(log.stamp(), "button: restarting");
-                    crate::services::pc::server::settle(&mut log);
+                    crate::system::bluetooth::pc::server::settle(&mut log);
                     let _ = log.flush();
                     crate::hal::rtc::reset_on_the_second();
                 }
@@ -120,7 +120,7 @@ pub(crate) async fn main_loop(
             }
         }
         heart.tend(apollo.as_mut(), &mut log).await;
-        if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::services::storage::files()) {
+        if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::system::storage::files()) {
             settings_save(partition, &settings, &mut log);
         }
         sound.tend(&mut server, &mut link, &mut sensors, apollo.as_mut(), &mut log).await;
@@ -217,10 +217,10 @@ pub(crate) async fn main_loop(
         let transferring = server.transferring();
         server.reconnect.poll(&mut link, chip_fresh, transferring, &mut log).await;
         server.tone.poll(&mut log);
-        if let Some(files) = crate::services::storage::files() {
+        if let Some(files) = crate::system::storage::files() {
             let step = shared::settings().volume.min(3) as usize;
-            let headphones = (crate::services::bluetooth::tone::HEADPHONES[step], crate::services::bluetooth::search::remote().0);
-            server.music.poll(&mut link, sensors.image, files, crate::services::bluetooth::search::connected(), crate::services::bluetooth::search::handle(), headphones, &mut log).await;
+            let headphones = (crate::system::bluetooth::tone::HEADPHONES[step], crate::system::bluetooth::search::remote().0);
+            server.music.poll(&mut link, sensors.image, files, crate::system::bluetooth::search::connected(), crate::system::bluetooth::search::handle(), headphones, &mut log).await;
         }
         care.silent_caller(activity, &mut link, &mut server, &mut log).await;
         keep.save_log_when_idle(activity == Activity::Idle && !server.transferring(), &mut log);

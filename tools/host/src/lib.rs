@@ -7,7 +7,7 @@
 pub mod drivers;
 pub mod ui;
 pub mod logic;
-pub mod services;
+pub mod system;
 
 /// `ui::gestures`: what the finger's reports are turned into.
 #[cfg(test)]
@@ -1340,9 +1340,9 @@ mod stay {
 
     #[test]
     fn a_fault_is_kept_and_found_again() {
-        let panic = Fault::new(PANIC).at("src/services/pc/server.rs", 912);
+        let panic = Fault::new(PANIC).at("src/system/bluetooth/pc/server.rs", 912);
         assert_eq!(Fault::decode(&panic.encode()), Some(panic));
-        assert_eq!((panic.file(), panic.line), ("src/services/pc/server.rs", 912));
+        assert_eq!((panic.file(), panic.line), ("src/system/bluetooth/pc/server.rs", 912));
         // Of a long name the end is kept.
         let long = Fault::new(PANIC).at("/home/someone/.cargo/registry/src/index/some-crate-1.2.3/src/lib.rs", 5);
         assert_eq!(long.file().len(), 40);
@@ -3389,16 +3389,16 @@ mod charge_fault {
     }
 }
 
-/// `services::battery_life`: how long the battery will last.
+/// `system::battery_life`: how long the battery will last.
 #[cfg(test)]
 mod battery_life {
-    use crate::services::battery_life::{Estimate, Seen};
+    use crate::system::battery_life::{Estimate, Seen};
 
     const HOUR: u32 = 3600;
 
     #[test]
     fn two_battery_warnings_each_once() {
-        use crate::services::battery_life::{warning, Warning};
+        use crate::system::battery_life::{warning, Warning};
         let mut told = None;
         assert_eq!(warning(11, false, &mut told), None);
         assert_eq!(warning(10, false, &mut told), Some(Warning::Low));

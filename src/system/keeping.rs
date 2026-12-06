@@ -9,7 +9,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::bus::shared;
 use crate::log::Log;
-use crate::services::{clock, storage};
+use crate::system::{clock, storage};
 
 /// The clock's time is saved this often while the watch runs.
 const CLOCK_SAVE_EVERY: Duration = Duration::from_secs(600);
@@ -49,7 +49,7 @@ impl Keeping {
         // Ten minutes up: this start has settled (`logic::stay`).
         if !self.settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
             self.settled = true;
-            crate::services::pc::server::settle(log);
+            crate::system::bluetooth::pc::server::settle(log);
         }
         // Trouble with the storage chip is said when there is more of it.
         let (trouble, restarts) = (storage::card_trouble(), storage::card_restarts());

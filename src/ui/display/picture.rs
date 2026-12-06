@@ -244,7 +244,7 @@ impl Display {
             time_restored: shared::state().clock_restored,
             uptime_s,
             battery: readings.and_then(|r| r.battery),
-            minutes_left: crate::services::battery_life::minutes_left(),
+            minutes_left: crate::system::battery_life::minutes_left(),
             charge_fault: readings.is_some_and(|r| r.charge_fault != 0),
             temperatures: readings.and_then(|r| r.temperatures),
             barometer: readings.and_then(|r| r.barometer),

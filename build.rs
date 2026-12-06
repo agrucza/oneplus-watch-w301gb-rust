@@ -8,7 +8,7 @@ fn main() {
     println!("cargo:rerun-if-changed=memory.x");
     println!("cargo:rerun-if-changed=build.rs");
     // A number for this build, new whenever the sources change: an image
-    // a PC has reached is known again by it (src/services/stay.rs).
+    // a PC has reached is known again by it (src/logic/stay.rs).
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=Cargo.toml");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as u32);

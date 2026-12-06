@@ -22,8 +22,8 @@ use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::logic::bluetooth::reconnect::{self as rule, Gone, PhoneLink, Why};
 use crate::logic::bluetooth::{call, pair_table, phone_file};
-use crate::services::bluetooth::pairing;
-use crate::services::storage;
+use crate::system::bluetooth::pairing;
+use crate::system::storage;
 
 /// The file that says which paired device is the phone, beside the
 /// settings.
