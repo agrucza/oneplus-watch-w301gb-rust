@@ -19,10 +19,9 @@ use crate::hal::rtc;
 pub use crate::hal::rtc::DateTime;
 use crate::log::Log;
 use crate::logic::clock_file;
-use crate::system::storage;
+use crate::system::storage::{self, own_files};
 
 /// The file with the saved time, beside the settings.
-const SAVE_DIR: &str = "LOG";
 const SAVE_FILE: &str = "RUST.CLK";
 
 struct Cursor<'a>(&'a mut [u8], usize);
@@ -222,13 +221,7 @@ pub fn save(log: &mut Log) -> bool {
     let _ = write!(Cursor(&mut time, 0), "{}", t);
     let mut text = [0u8; clock_file::FILE_SIZE];
     let n = clock_file::text(core::str::from_utf8(&time).unwrap_or(""), rtc::time_zone(), &mut text);
-    let written = (|| {
-        // The file has to exist before it can be rewritten.
-        storage::append(files, SAVE_DIR, SAVE_FILE, &[]).map_err(|_| 1u8)?;
-        let mut writer = storage::FileWriter::rewrite(files, &[SAVE_DIR], SAVE_FILE).map_err(|_| 2u8)?;
-        writer.write(&text[..n]).map_err(|()| 3u8)?;
-        writer.finish().map_err(|()| 4u8)
-    })();
+    let written = own_files::replace(files, SAVE_FILE, &text[..n]);
     if let Err(step) = written {
         let _ = writeln!(log.stamp(), "clock: the time could NOT be saved (step {})", step);
     }
@@ -247,7 +240,7 @@ pub fn restore(log: &mut Log) {
         return;
     };
     let mut text = [0u8; clock_file::FILE_SIZE];
-    let saved = match storage::read_tail(files, SAVE_DIR, SAVE_FILE, &mut text) {
+    let saved = match own_files::read(files, SAVE_FILE, &mut text) {
         Ok((_, n)) => clock_file::parse(&text[..n]).and_then(|(time, zone)| Some((parse(time)?, zone))),
         Err(step) => {
             let _ = writeln!(log.stamp(), "clock: no saved time to restore (step {})", step);

@@ -77,7 +77,7 @@ use crate::logic::stay::{self, Mark};
 use crate::boot::ticket;
 use crate::system::bluetooth::pc::package::{crc32_update, Package, PACKAGE_HEADER};
 use crate::logic::playlist;
-use crate::system::storage::{self, FileReader, FileWriter, Partition};
+use crate::system::storage::{self, own_files, FileReader, FileWriter, Partition};
 
 // Serial-port (SPP) packets of the Cypress chip, group 0x04.
 /// Event: a peer connected. Payload: address (6, reversed), handle (u16), 1 byte.
@@ -222,12 +222,11 @@ use crate::boot::{kept, BUILD};
 
 /// The file with the mark that a PC has reached a build
 /// (`logic::stay`), beside the settings.
-const MARK_DIR: &str = "LOG";
 const MARK_FILE: &str = "RUST.OK";
 
 fn mark_read(files: Partition) -> Option<Mark> {
     let mut text = [0u8; stay::FILE_SIZE];
-    let (_, n) = storage::read_tail(files, MARK_DIR, MARK_FILE, &mut text).ok()?;
+    let (_, n) = own_files::read(files, MARK_FILE, &mut text).ok()?;
     Mark::parse(&text[..n])
 }
 
@@ -235,13 +234,7 @@ fn mark_read(files: Partition) -> Option<Mark> {
 fn mark_write(files: Partition, mark: Mark) -> bool {
     let mut text = [0u8; stay::FILE_SIZE];
     let n = mark.text(&mut text);
-    let written = (|| {
-        // The file has to exist before it can be rewritten.
-        storage::append(files, MARK_DIR, MARK_FILE, &[]).map_err(|_| ())?;
-        let mut writer = storage::FileWriter::rewrite(files, &[MARK_DIR], MARK_FILE).map_err(|_| ())?;
-        writer.write(&text[..n])?;
-        writer.finish()
-    })();
+    let written = own_files::replace(files, MARK_FILE, &text[..n]);
     written.is_ok() && mark_read(files) == Some(mark)
 }
 
@@ -387,7 +380,7 @@ impl Server {
                 self.book_stay(log);
             }
             stay::Start::GiveUp => {
-                let _ = storage::delete(files, MARK_DIR, MARK_FILE);
+                let _ = storage::delete(files, own_files::DIR, MARK_FILE);
                 let rebooked = self.leave_to_stock();
                 let _ = writeln!(log.stamp(), "ota: {} starts of build {} in a row did not settle; it is given up, returning to stock{}", stay::UNSETTLED_MOST, BUILD, if rebooked { "" } else { " (the booking could NOT be changed)" });
                 let _ = log.flush();
@@ -1219,13 +1212,7 @@ fn put_small_file(put: &str, log: &mut Log) -> bool {
     let Some(partition) = crate::system::storage::files() else {
         return false;
     };
-    let written = (|| {
-        // The file has to exist before it can be rewritten.
-        storage::append(partition, "LOG", name, &[]).map_err(|_| 1u8)?;
-        let mut writer = FileWriter::rewrite(partition, &["LOG"], name).map_err(|_| 2u8)?;
-        writer.write(&content[..length]).map_err(|()| 3u8)?;
-        writer.finish().map_err(|()| 4u8)
-    })();
+    let written = own_files::replace(partition, name, &content[..length]);
     match written {
         Ok(()) => {
             let _ = writeln!(log.stamp(), "put: 3:log/{} written, {} bytes", name, length);

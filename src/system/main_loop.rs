@@ -15,7 +15,7 @@ use crate::system::clock;
 use crate::ui::controls::{Action, Button, Press};
 use crate::system::battery::Battery;
 use crate::system::days::Days;
-use crate::system::files::settings_save;
+use crate::system::storage::settings_file;
 use crate::system::heart::Heart;
 use crate::system::input::Input;
 use crate::system::keeping::Keeping;
@@ -121,7 +121,7 @@ pub(crate) async fn main_loop(
         }
         heart.tend(apollo.as_mut(), &mut log).await;
         if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::system::storage::files()) {
-            settings_save(partition, &settings, &mut log);
+            settings_file::save(partition, &settings, &mut log);
         }
         sound.tend(&mut server, &mut link, &mut sensors, apollo.as_mut(), &mut log).await;
         let sounding = sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());

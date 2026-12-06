@@ -17,7 +17,7 @@ use crate::system::bluetooth::pc::server::Server;
 use crate::system::storage::factory_file;
 use crate::system::{bluetooth, clock, storage};
 use crate::system::storage::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
-use crate::system::files::settings_load;
+use crate::system::storage::settings_file;
 use crate::system::main_loop::main_loop;
 use crate::system::sensors::{Sensors, LIGHT_FIRST_READING};
 use crate::ui::display::{display_task, Display};
@@ -48,7 +48,7 @@ pub async fn run(spawner: Spawner, board: Board) {
     storage::set_files(log_partition);
     let mut log = Log::start(storage::keep_log);
     let _ = writeln!(log.stamp(), "--- w301 rust app: ota server ---");
-    shared::load_settings(settings_load(log_partition, &mut log));
+    shared::load_settings(settings_file::load(log_partition, &mut log));
     match rotated {
         Some(Ok(len)) => {
             let _ = writeln!(log.stamp(), "log: the previous log ({} bytes) is now log/rust.old; this file starts afresh", len);

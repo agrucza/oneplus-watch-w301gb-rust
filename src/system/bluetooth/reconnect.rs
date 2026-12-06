@@ -23,11 +23,10 @@ use crate::log::Log;
 use crate::logic::bluetooth::reconnect::{self as rule, Gone, PhoneLink, Why};
 use crate::logic::bluetooth::{call, pair_table, phone_file};
 use crate::system::bluetooth::pairing;
-use crate::system::storage;
+use crate::system::storage::{self, own_files};
 
 /// The file that says which paired device is the phone, beside the
 /// settings.
-const PHONE_DIR: &str = "LOG";
 const PHONE_FILE: &str = "RUST.PHN";
 
 pub struct Reconnect {
@@ -50,7 +49,7 @@ pub struct Reconnect {
 fn phone_kept(log: &mut Log) -> Option<[u8; 6]> {
     let files = storage::files()?;
     let mut text = [0u8; phone_file::FILE_SIZE];
-    let (_, n) = storage::read_tail(files, PHONE_DIR, PHONE_FILE, &mut text).ok()?;
+    let (_, n) = own_files::read(files, PHONE_FILE, &mut text).ok()?;
     let phone = phone_file::parse(&text[..n]);
     if phone.is_none() {
         let _ = writeln!(log.stamp(), "phone: the file that names the phone is not whole");
@@ -70,13 +69,7 @@ fn keep_phone(mut address: [u8; 6], log: &mut Log) -> bool {
     };
     address.reverse();
     let text = phone_file::text(address);
-    let written = (|| {
-        // The file has to exist before it can be rewritten.
-        storage::append(files, PHONE_DIR, PHONE_FILE, &[]).map_err(|_| 1u8)?;
-        let mut writer = storage::FileWriter::rewrite(files, &[PHONE_DIR], PHONE_FILE).map_err(|_| 2u8)?;
-        writer.write(&text).map_err(|()| 3u8)?;
-        writer.finish().map_err(|()| 4u8)
-    })();
+    let written = own_files::replace(files, PHONE_FILE, &text);
     let _ = match written {
         Ok(()) => writeln!(log.stamp(), "phone: which device is the phone is written to its file"),
         Err(step) => writeln!(log.stamp(), "phone: which device is the phone could NOT be written (step {})", step),

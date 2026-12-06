@@ -8,8 +8,11 @@
 //! A device is read-only unless opened for writing, and even then refuses
 //! any sector outside its own partition.
 
+pub mod days_file;
 pub mod emmc_speed;
 pub mod factory_file;
+pub mod own_files;
+pub mod settings_file;
 
 use core::fmt;
 

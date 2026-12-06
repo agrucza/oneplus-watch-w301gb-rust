@@ -5,7 +5,6 @@ pub mod battery_life;
 pub mod bluetooth;
 pub mod clock;
 pub mod days;
-pub mod files;
 pub mod heart;
 pub mod input;
 pub mod keeping;

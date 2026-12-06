@@ -12,7 +12,7 @@ use crate::hal::rtc::DateTime;
 use crate::log::Log;
 use crate::logic::days::{fetch_due, Date, History, Total};
 use crate::system::storage;
-use crate::system::files::{days_load, days_save, DAYS_SAVE_EVERY};
+use crate::system::storage::days_file;
 
 pub(crate) struct Days {
     /// `None` without a volume to keep them on.
@@ -29,7 +29,7 @@ pub(crate) struct Days {
 impl Days {
     /// Read the history from its file.
     pub(crate) fn load(log: &mut Log) -> Self {
-        Self { history: storage::files().map(|partition| days_load(partition, log)), changed: false, saved_at: Instant::now(), noted: None, fetching: false }
+        Self { history: storage::files().map(|partition| days_file::load(partition, log)), changed: false, saved_at: Instant::now(), noted: None, fetching: false }
     }
 
     /// Whether the Apollo is to be told the display is on, dark as it
@@ -67,9 +67,9 @@ impl Days {
         shared::set_past_days(past);
         // Written while it changes, at most every half hour, and at once
         // in the day's last minute.
-        if self.changed && (self.saved_at.elapsed() >= DAYS_SAVE_EVERY || minute == 24 * 60 - 1) {
+        if self.changed && (self.saved_at.elapsed() >= days_file::SAVE_EVERY || minute == 24 * 60 - 1) {
             if let Some(partition) = storage::files() {
-                days_save(partition, history, log);
+                days_file::save(partition, history, log);
             }
             self.changed = false;
             self.saved_at = Instant::now();
