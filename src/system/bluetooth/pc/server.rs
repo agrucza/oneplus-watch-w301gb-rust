@@ -76,30 +76,18 @@ use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, system::bluetooth
 use crate::logic::stay::{self, Mark};
 use crate::system::stay::{mark_read, mark_write, settle, MARK_FILE};
 use crate::boot::ticket;
+use crate::system::bluetooth::pc::files::{export_file, put_small_file};
 use crate::system::bluetooth::pc::package::{crc32_update, Package, PACKAGE_HEADER};
+use crate::system::bluetooth::pc::serial::{spp_send, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
 use crate::logic::playlist;
 use crate::logic::text::Cursor;
-use crate::system::storage::{self, own_files, FileReader, FileWriter, Partition};
-
-// Serial-port (SPP) packets of the Cypress chip, group 0x04.
-/// Event: a peer connected. Payload: address (6, reversed), handle (u16), 1 byte.
-const EVT_SPP_CONNECTED: u16 = 0x0401;
-/// Event: the connection is gone. Payload: handle (u16).
-const EVT_SPP_DISCONNECTED: u16 = 0x0404;
-/// Event: received data. Payload: handle (u16), data.
-const EVT_SPP_RX_DATA: u16 = 0x0406;
-/// Event: the chip has sent our data on. Payload: handle (u16), status.
-const EVT_SPP_TX_COMPLETE: u16 = 0x0405;
-/// Command: send data. Payload: handle (u16), data (stock: 0x080A7720).
-const CMD_SPP_DATA: u16 = 0x0403;
+use crate::system::storage::{self, own_files, FileWriter, Partition};
 
 /// How long a freshly booted image waits for a PC before giving up.
 const FIRST_CONTACT_LIMIT: Duration = Duration::from_secs(30 * 60);
-const CHUNK_DATA: usize = 47996;
-/// Data bytes per frame when sending a file (the stock firmware uses the same).
-const EXPORT_FRAME: usize = 0xA000;
-/// Largest data part of one serial-port packet (stock limit at 0x080A7748).
-const SPP_MAX_DATA: usize = 960;
+/// The data of one piece of a package, and the room a file to the PC
+/// is read into.
+pub(super) const CHUNK_DATA: usize = 47996;
 const PACKAGE_PATH: &str = "1:B280STM32_ota.bin";
 #[derive(Clone, Copy)]
 enum State {
@@ -1013,167 +1001,4 @@ impl Server {
         }
         Activity::Handled
     }
-}
-
-/// Send one serial-port packet and wait until the chip has passed it on.
-/// Returns true if the PC's frame confirmation ("062") arrived meanwhile:
-/// the PC can answer before the chip reports the last packet as sent, and
-/// that answer must not get lost.
-async fn spp_send(link: &mut Link, handle: [u8; 2], data: &[u8]) -> Result<bool, &'static str> {
-    let mut out = [0u8; 2 + SPP_MAX_DATA];
-    out[..2].copy_from_slice(&handle);
-    out[2..2 + data.len()].copy_from_slice(data);
-    if !link.send(CMD_SPP_DATA, &out[..2 + data.len()]).await {
-        return Err("the chip does not take data");
-    }
-    let mut confirmed = false;
-    for _ in 0..6 {
-        match link.receive(Duration::from_millis(500)).await {
-            Some(p) if p.opcode == EVT_SPP_TX_COMPLETE => return Ok(confirmed),
-            Some(p) if p.opcode == EVT_SPP_DISCONNECTED => return Err("the PC disconnected"),
-            Some(p) if is_frame_confirmation(&p) => confirmed = true,
-            _ => {}
-        }
-    }
-    Err("no confirmation from the chip")
-}
-
-fn is_frame_confirmation(p: &cypress::Packet<'_>) -> bool {
-    p.opcode == EVT_SPP_RX_DATA && p.payload.len() > 2 && p.payload[2..].starts_with(b"062")
-}
-
-/// Send the file named by `what` ("<volume>:<path>") to the PC in the stock
-/// export format. `buf` is scratch space. Returns the number of bytes sent.
-/// A missing file is answered like an empty one, with just the closing word.
-async fn export_file(
-    link: &mut Link,
-    handle: [u8; 2],
-    what: &str,
-    buf: &mut [u8; CHUNK_DATA + 4],
-) -> Result<usize, &'static str> {
-    let mut reader = None;
-    let mut problem = None;
-    match what.split_once(':') {
-        Some((volume, path)) => match volume.parse::<usize>() {
-            Ok(v) if v < 4 => match storage::inspect(v) {
-                Ok(partition) => match FileReader::open(partition, path) {
-                    Ok(r) => reader = Some(r),
-                    Err(_) => problem = Some("file not found"),
-                },
-                Err(_) => problem = Some("volume not readable"),
-            },
-            _ => problem = Some("no such volume"),
-        },
-        None => problem = Some("name must be <volume>:<path>"),
-    }
-
-    let mut total = 0usize;
-    let mut result = Ok(());
-    if let Some(reader) = reader.as_mut() {
-        let mut left = reader.len() as usize;
-        let whole = left;
-        progress::begin(Transfer::Sending);
-        while left > 0 && result.is_ok() {
-            if progress::cancelled() {
-                result = Err("ended on the watch");
-                break;
-            }
-            let n = left.min(EXPORT_FRAME);
-            // Frame: 0x40, length (u32 big-endian), data.
-            buf[0] = 0x40;
-            buf[1..5].copy_from_slice(&(n as u32).to_be_bytes());
-            match reader.read(&mut buf[5..5 + n]) {
-                Ok(got) if got == n => {}
-                _ => {
-                    result = Err("reading the file failed");
-                    break;
-                }
-            }
-            let mut confirmed = false;
-            for piece in buf[..5 + n].chunks(SPP_MAX_DATA) {
-                match spp_send(link, handle, piece).await {
-                    Ok(early) => confirmed |= early,
-                    Err(e) => {
-                        result = Err(e);
-                        break;
-                    }
-                }
-            }
-            if result.is_err() {
-                break;
-            }
-            total += n;
-            left -= n;
-            progress::at(total, whole);
-            // The PC confirms every frame with "062\r".
-            for _ in 0..40 {
-                if confirmed {
-                    break;
-                }
-                match link.receive(Duration::from_millis(500)).await {
-                    Some(p) if is_frame_confirmation(&p) => confirmed = true,
-                    Some(p) if p.opcode == EVT_SPP_DISCONNECTED => break,
-                    _ => {}
-                }
-            }
-            if !confirmed {
-                result = Err("the PC did not confirm a frame");
-            }
-        }
-    }
-    progress::end();
-    if let Some(reader) = reader {
-        reader.close();
-    }
-    result?;
-    let _ = spp_send(link, handle, b"AT^FILE_EXPORT_OVER").await?;
-    match problem {
-        Some(reason) => Err(reason),
-        None => Ok(total),
-    }
-}
-
-/// "AT^W301PUT=<NAME>,<hex>": write a small file into the log folder of
-/// the log volume, in place of one of that name. For the few files this
-/// firmware reads but does not carry (the amplifier's patch and
-/// settings, see `drivers::audio`). The name is a short one of capitals
-/// and digits with an extension; the content comes as hex in the same
-/// packet, so 440 bytes are the most.
-fn put_small_file(put: &str, log: &mut Log) -> bool {
-    let Some((name, hex)) = put.split_once(',') else {
-        return false;
-    };
-    let named_well = name.len() <= 12
-        && name.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'.')
-        && name.split_once('.').is_some_and(|(stem, ext)| (1..=8).contains(&stem.len()) && (1..=3).contains(&ext.len()) && !ext.contains('.'));
-    // Not over the log, the settings or what the firmware keeps there.
-    let reserved = ["RUST.LOG", "RUST.OLD", "RUST.CFG", "RUST.DAY", MARK_FILE, "PAIRS.BAK"].contains(&name);
-    let mut content = [0u8; 440];
-    let digits = hex.as_bytes();
-    if !named_well || reserved || digits.is_empty() || digits.len() % 2 != 0 || digits.len() / 2 > content.len() {
-        let _ = writeln!(log.stamp(), "put: refused (name {:?}, {} hex digits)", name, digits.len());
-        return false;
-    }
-    let length = digits.len() / 2;
-    for (byte, pair) in content.iter_mut().zip(digits.chunks_exact(2)) {
-        let digit = |d: u8| (d as char).to_digit(16);
-        let (Some(high), Some(low)) = (digit(pair[0]), digit(pair[1])) else {
-            let _ = writeln!(log.stamp(), "put: refused, {:?} is not hex", name);
-            return false;
-        };
-        *byte = (high << 4 | low) as u8;
-    }
-    let Some(partition) = crate::system::storage::files() else {
-        return false;
-    };
-    let written = own_files::replace(partition, name, &content[..length]);
-    match written {
-        Ok(()) => {
-            let _ = writeln!(log.stamp(), "put: 3:log/{} written, {} bytes", name, length);
-        }
-        Err(step) => {
-            let _ = writeln!(log.stamp(), "put: 3:log/{} could NOT be written (step {})", name, step);
-        }
-    }
-    written.is_ok()
 }
