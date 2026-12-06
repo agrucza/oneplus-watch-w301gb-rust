@@ -46,9 +46,9 @@ ui        system          what the watch does
      |
    boot                   start, faults, watchdog, the way back to stock
 
-logic                     rules and formats without hardware; tested on
-                          the PC. It uses nothing, so every layer above
-                          may use it.
+logic                     rules and formats that several layers use.
+                          It uses nothing, so every layer above may
+                          use it.
 log                       the log's buffer: written from every layer
 ```
 
@@ -60,7 +60,9 @@ Rules, checked by a tool (section 11):
   unit holds it. The same for the clock, the storage chip, the
   display link and the external memory, which have no owner today.
 - `logic` uses nothing but the core library: no chip, no task, no
-  global. Whatever can be written that way is.
+  global. Only what several layers use is there; a rule or format
+  with one user lives beside that user, under its topic, and is
+  tested on the PC from there (`tools/host`).
 - The log's *buffer* is at the bottom, so that every layer can write
   a line. Getting the buffer to the storage chip is a unit's job.
 
@@ -292,7 +294,7 @@ src/
   bus/                  states, events, commands; the list of senders
   boot/  hal/           as today, with an owner for every peripheral
   drivers/              one chip each, an object, no globals
-  logic/                no hardware: formats, rules, state machines
+  logic/                formats and rules that several layers use
   system/
     apollo.rs           the co-processor: readings in, commands out
     bluetooth/
@@ -327,7 +329,7 @@ The units under `system` are a first cut from what the main loop
 does today (29 jobs by the survey); their exact borders are settled
 when each is written.
 
-**Where the tree stands (2026-12-05).** Read against the tree above,
+**Where the tree stands (2026-12-06).** Read against the tree above,
 file by file:
 
 ```
@@ -340,7 +342,9 @@ src/system/
     link_care.rs            the chip's line, its sleep, its recovery
     pc/                     the PC's commands: server.rs, serial.rs,
                             files.rs, package.rs, progress.rs
-    pairing.rs  search.rs  reconnect.rs  calls.rs  music.rs  tone.rs
+    reconnect/              the phone's link: mod.rs, rule.rs,
+                            phone_file.rs
+    pairing.rs  search.rs  calls.rs  music.rs  playlist.rs  tone.rs
   storage/
     mod.rs                  the filesystem
     own_files.rs            the firmware's small files, read and written
@@ -350,9 +354,18 @@ src/system/
   heart.rs  days.rs         "health" above, in two
   alert.rs                  "notifications" above; the list itself is
                             still the alerts screen's
-  clock.rs  stay.rs  housekeeping.rs
+  clock.rs  clock_file.rs  stay.rs  housekeeping.rs
+src/boot/
+  fault_record.rs           what is kept of a fault, beside faults.rs
+                            and hang.rs that write it
+src/logic/                  only what several layers use:
+  settings.rs  apps.rs  days.rs  heart.rs  alert.rs  transfer.rs
+  stay.rs  text.rs  checksum.rs  font.rs  font_data.rs
+  audio/  bluetooth/        sounds and wav; call, inquiry, pair_table
 src/ui/
-  display/  screen.rs  widgets/  dialogs/  overlays/
+  display/                  with changes.rs (what to repaint) and
+                            auto_brightness.rs
+  screen.rs  widgets/  dialogs/  overlays/
   controls.rs  gestures.rs  motion.rs  pages.rs  theme.rs
   screens/
     face/  bluetooth/  status.rs  settings.rs  launcher.rs  quick.rs
@@ -368,10 +381,12 @@ out by the display task: both are among the uses of one layer by the
 other that `tools/structure.py` lists (23 pairs of file and layer).
 Names that were found wanting and are left for a decision: 
 `logic/transfer.rs` (most of what it names are questions to the
-wearer, not transfers), `logic/playlist.rs` (also the arithmetic of
+wearer, not transfers), `system/bluetooth/playlist.rs` (also the arithmetic of
 sending a file in pieces), `bluetooth/search.rs` (also the audio
 connection), `bluetooth/tone.rs` (a sound sent to headphones),
-`drivers/canvas.rs` and `drivers/touch_report.rs` (no chips).
+`drivers/canvas.rs` and `drivers/touch_report.rs` (no chips), and
+the folder name `logic` itself, which says "no hardware" where the
+reason a file is there is "several layers use it".
 
 Rules a tool checks before an image is built (an extension of
 `tools/check.sh`):

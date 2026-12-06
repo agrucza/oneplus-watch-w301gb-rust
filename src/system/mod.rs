@@ -6,6 +6,7 @@ pub mod battery;
 pub mod battery_life;
 pub mod bluetooth;
 pub mod clock;
+pub mod clock_file;
 pub mod days;
 pub mod heart;
 pub mod i2c2_parts;

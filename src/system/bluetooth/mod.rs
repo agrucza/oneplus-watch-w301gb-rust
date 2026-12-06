@@ -11,6 +11,7 @@ pub mod link_care;
 pub mod music;
 pub mod pairing;
 pub mod pc;
+pub mod playlist;
 pub mod reconnect;
 pub mod search;
 pub mod tone;

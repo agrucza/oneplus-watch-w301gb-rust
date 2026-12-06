@@ -1,19 +1,18 @@
-//! Rules and formats that need no hardware: no chip, no task, no global
-//! variable that changes. Every layer may use what is here, and the PC
-//! builds and tests it as it is (`tools/host`).
+//! Rules and formats that several layers use, since `system` and `ui`
+//! may not use each other. Nothing here needs hardware: no chip, no
+//! task, no global variable that changes. A rule or format with one
+//! user is not here but beside that user. The PC builds and tests
+//! these files as they are (`tools/host`).
 
 pub mod alert;
 pub mod apps;
 pub mod audio;
 pub mod bluetooth;
 pub mod checksum;
-pub mod clock_file;
 pub mod days;
-pub mod fault;
 pub mod font;
 pub mod font_data;
 pub mod heart;
-pub mod playlist;
 pub mod settings;
 pub mod stay;
 pub mod text;

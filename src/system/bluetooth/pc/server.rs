@@ -48,7 +48,7 @@
 //! same way to `3:music/<title>`, `<title>` being what the file is called
 //! on the PC, ending in .mp3 or .aac. It is stored in the music folder
 //! under a short name of our own, and the title in the folder's list of
-//! titles (`logic::playlist`). A file of a title that is there
+//! titles (`system::bluetooth::playlist`). A file of a title that is there
 //! already takes that file's place.
 //!
 //! "AT^W301MUSIC?", after a yes to "AT^W301OFFER=LIST", is answered with
@@ -79,7 +79,7 @@ use crate::boot::ticket;
 use crate::system::bluetooth::pc::files::{export_file, put_small_file};
 use crate::system::bluetooth::pc::package::{Package, PACKAGE_HEADER};
 use crate::system::bluetooth::pc::serial::{spp_send, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
-use crate::logic::{checksum::crc32_update, playlist, text::Cursor};
+use crate::{logic::{checksum::crc32_update, text::Cursor}, system::bluetooth::playlist};
 use crate::system::storage::{self, own_files, FileWriter, Partition};
 
 /// How long a freshly booted image waits for a PC before giving up.

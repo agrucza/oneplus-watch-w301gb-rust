@@ -35,7 +35,7 @@ use embassy_time::{Duration, Instant};
 
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
-use crate::logic::playlist::{self, List, PIECE};
+use crate::system::bluetooth::playlist::{self, List, PIECE};
 use crate::system::storage::{self, FileReader, Partition};
 
 /// Without a request for this long while playing, the music is given

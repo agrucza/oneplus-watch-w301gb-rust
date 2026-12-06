@@ -1,4 +1,4 @@
-//! The firmware's layer of pure logic, used as it is.
+//! The firmware's `logic` folder, used as it is.
 
 #[path = "../../../src/logic/alert.rs"]
 pub mod alert;
@@ -10,22 +10,16 @@ pub mod settings;
 pub mod audio;
 #[path = "../../../src/logic/bluetooth/mod.rs"]
 pub mod bluetooth;
-#[path = "../../../src/logic/clock_file.rs"]
-pub mod clock_file;
 #[path = "../../../src/logic/checksum.rs"]
 pub mod checksum;
 #[path = "../../../src/logic/days.rs"]
 pub mod days;
-#[path = "../../../src/logic/fault.rs"]
-pub mod fault;
 #[path = "../../../src/logic/font.rs"]
 pub mod font;
 #[path = "../../../src/logic/font_data.rs"]
 pub mod font_data;
 #[path = "../../../src/logic/heart.rs"]
 pub mod heart;
-#[path = "../../../src/logic/playlist.rs"]
-pub mod playlist;
 #[path = "../../../src/logic/stay.rs"]
 pub mod stay;
 #[path = "../../../src/logic/text.rs"]

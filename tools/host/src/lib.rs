@@ -4,6 +4,7 @@
 //! needs from the rest of the firmware is stood in for here by the least
 //! that will do.
 
+pub mod boot;
 pub mod drivers;
 pub mod ui;
 pub mod logic;
@@ -1267,7 +1268,7 @@ mod heart {
 
 #[cfg(test)]
 mod stay {
-    use crate::logic::fault::{Fault, HARD_FAULT, LEN, PANIC};
+    use crate::boot::fault_record::{Fault, HARD_FAULT, LEN, PANIC};
     use crate::logic::stay::{at_start, Mark, Start, FILE_SIZE, UNSETTLED_MOST};
 
     #[test]
@@ -1351,7 +1352,7 @@ mod stay {
         (hard.pc, hard.lr) = (0x0802_1234, 0x0803_5679);
         assert_eq!(Fault::decode(&hard.encode()), Some(hard));
         // The note of a hang: where, and how long unfed.
-        let mut hung = Fault::new(crate::logic::fault::WATCHDOG);
+        let mut hung = Fault::new(crate::boot::fault_record::WATCHDOG);
         (hung.pc, hung.lr, hung.line) = (0x0804_4321, 0x0804_0001, 15);
         assert_eq!(Fault::decode(&hung.encode()), Some(hung));
         // Memory that holds something else, or a record with a bit
@@ -2670,10 +2671,10 @@ mod inquiry {
     }
 }
 
-/// `logic::playlist`: the music files and the pieces a file is sent in.
+/// `system::bluetooth::playlist`: the music files and the pieces a file is sent in.
 #[cfg(test)]
 mod playlist {
-    use crate::logic::playlist::*;
+    use crate::system::bluetooth::playlist::*;
 
     #[test]
     fn what_is_a_music_file() {
@@ -2717,10 +2718,10 @@ mod playlist {
     }
 }
 
-/// `logic::playlist`: files sent from the PC, their short names and titles.
+/// `system::bluetooth::playlist`: files sent from the PC, their short names and titles.
 #[cfg(test)]
 mod music_titles {
-    use crate::logic::playlist::*;
+    use crate::system::bluetooth::playlist::*;
 
     #[test]
     fn which_titles_are_taken() {
@@ -3632,10 +3633,10 @@ mod call_page {
     }
 }
 
-/// `logic::bluetooth::reconnect`: when the phone is asked for its connection again.
+/// `system::bluetooth::reconnect::rule`: when the phone is asked for its connection again.
 #[cfg(test)]
 mod reconnect {
-    use crate::logic::bluetooth::reconnect::*;
+    use crate::system::bluetooth::reconnect::rule::*;
 
     const HANDLE: [u8; 2] = [1, 0];
     const S: u64 = 1000;
@@ -3844,12 +3845,12 @@ mod link_row {
     }
 }
 
-/// `logic::bluetooth::phone_file` and the address in the hands-free connection's
+/// `system::bluetooth::reconnect::phone_file` and the address in the hands-free connection's
 /// opening: which paired device is the phone.
 #[cfg(test)]
 mod phone_file {
     use crate::logic::bluetooth::call::opened_to;
-    use crate::logic::bluetooth::phone_file::{parse, text, FILE_SIZE};
+    use crate::system::bluetooth::reconnect::phone_file::{parse, text, FILE_SIZE};
 
     const ADDRESS: [u8; 6] = [0xA1, 0xB2, 0xC3, 0x04, 0xE5, 0x0F];
 
@@ -3888,10 +3889,10 @@ mod phone_file {
     }
 }
 
-/// `logic::clock_file`: the file the clock's time is saved in.
+/// `system::clock_file`: the file the clock's time is saved in.
 #[cfg(test)]
 mod clock_file {
-    use crate::logic::clock_file::{parse, text, FILE_SIZE};
+    use crate::system::clock_file::{parse, text, FILE_SIZE};
 
     fn file(time: &str, zone: i16) -> Vec<u8> {
         let mut out = [0u8; FILE_SIZE];

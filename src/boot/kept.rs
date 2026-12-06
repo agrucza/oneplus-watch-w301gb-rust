@@ -12,9 +12,9 @@
 use crate::logic::stay::{Token, TOKEN_LEN};
 
 const START: usize = 0x2009_FF00;
-pub const FAULT: *mut [u8; crate::logic::fault::LEN] = START as *mut _;
+pub const FAULT: *mut [u8; crate::boot::fault_record::LEN] = START as *mut _;
 const TOKEN: *mut [u8; TOKEN_LEN] = (START + 0x40) as *mut _;
-pub const HUNG: *mut [u8; crate::logic::fault::LEN] = (START + 0x80) as *mut _;
+pub const HUNG: *mut [u8; crate::boot::fault_record::LEN] = (START + 0x80) as *mut _;
 
 /// The token as it stands, if there is one.
 pub fn token() -> Option<Token> {

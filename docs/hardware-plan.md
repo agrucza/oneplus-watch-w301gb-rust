@@ -395,7 +395,7 @@ TouchGFX, as its assertion texts show):
   the same. A picture is drawn into the page's frame that is not shown,
   then presented; `Panel::present` returns while the frame travels. A
   page's picture stays in its frames while another page is shown.
-- **Only what changed is drawn** (`services::damage`): a list of changed
+- **Only what changed is drawn** (`ui::display::changes`): a list of changed
   rectangles for each of the two frames (96 entries; more than that
   repaints the whole picture). A page is a set of elements, each with a
   rectangle, a key that says what it shows, and a drawing routine; an
@@ -1579,7 +1579,7 @@ the connection's lines or "was not opened, status N". Which device is
 the phone the table of paired devices does not say (every device
 paired with this firmware has type 2), so the address of the device
 whose hands-free connection last came up is kept in `LOG/RUST.PHN`
-(`logic::bluetooth::phone_file`) and written when it changes; the phone has to
+(`system::bluetooth::reconnect::phone_file`) and written when it changes; the phone has to
 connect once by hand before the watch knows it. A device kept there
 that is no longer in the table is not asked. Known and left for after
 the trial: a connection ended on the phone on purpose is asked for
@@ -1681,9 +1681,9 @@ the unit for calls, and why none of Bluetooth's files said
 Bluetooth): Bluetooth has a folder in each of the two layers,
 `system/bluetooth/` (the chip's set-up in `mod.rs`; `pairing`,
 `search`, `reconnect`, `calls`, `music`, `tone`) and
-`logic/bluetooth/` (`call`, `inquiry`, `pair_table`, `phone_file`,
-`reconnect`). The rule for asking the phone is
-`logic::bluetooth::reconnect`, tested on the PC against the rows
+`logic/bluetooth/` (`call`, `inquiry`, `pair_table`, which `ui` uses
+too). The rule for asking the phone is
+`system::bluetooth::reconnect::rule`, tested on the PC against the rows
 above; `system::bluetooth::reconnect` hands it the chip's packets,
 sends the question and keeps the phone's file; `calls` is again only
 about calls. The PC's commands and the handing out of the chip's
@@ -2746,7 +2746,7 @@ zone are unset after such a start.
 **The time is saved and restored** (the user's decisions of
 2026-12-04: our own file, every ten minutes, a restored time marked).
 `system::clock::save` writes the local time and the time zone to
-`3:log/rust.clk` (one line with a check sum, `logic::clock_file`):
+`3:log/rust.clk` (one line with a check sum, `system::clock_file`):
 every ten minutes while the watch runs, awake or with the Bluetooth
 link asleep, though not while a package streams in; when the time is
 set; and wherever the firmware is left in an orderly way (restart,

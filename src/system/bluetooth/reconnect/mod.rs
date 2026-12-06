@@ -1,7 +1,7 @@
 //! The link to the phone: which paired device is the phone, and
 //! asking it for its hands-free connection again after the watch has
 //! started or the connection was lost. When to ask is the rule in
-//! `logic::bluetooth::reconnect`; here the chip's packets are handed to it, the question is
+//! `rule`; here the chip's packets are handed to it, the question is
 //! sent (0x0301 with the phone's address last byte first, which the
 //! stock firmware sends once the phone's companion app has connected,
 //! 0x08064D10) and the phone is remembered.
@@ -14,16 +14,19 @@
 //! What a call is and what is sent for one is `calls`' business. The
 //! phone's address stays out of the log.
 
+mod phone_file;
+mod rule;
+
 use core::fmt::Write;
 
 use embassy_time::Instant;
 
 use crate::drivers::cypress::Link;
 use crate::log::Log;
-use crate::logic::bluetooth::reconnect::{self as rule, Gone, PhoneLink, Why};
-use crate::logic::bluetooth::{call, pair_table, phone_file};
+use crate::logic::bluetooth::{call, pair_table};
 use crate::system::bluetooth::pairing;
 use crate::system::storage::{self, own_files};
+use rule::{Gone, PhoneLink, Why};
 
 /// The file that says which paired device is the phone, beside the
 /// settings.

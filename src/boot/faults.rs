@@ -11,7 +11,7 @@
 //! as it was (`ticket::rebook`): the stock firmware, or this image again
 //! once it is one a PC has reached (`logic::stay`).
 //!
-//! The handler also keeps where it happened (`logic::fault`), in the
+//! The handler also keeps where it happened (`boot::fault_record`), in the
 //! last 256 bytes of the memory, which the linker leaves out and no start
 //! clears (`memory.x`). The next start writes it to the log
 //! (`write_last_fault`). Measured: the record of a panic was found again
@@ -26,11 +26,11 @@ use cortex_m::peripheral::SCB;
 use cortex_m_rt::{exception, ExceptionFrame};
 
 use crate::boot::ticket;
-use crate::logic::fault::{self, Fault};
+use crate::boot::fault_record::{self, Fault};
 
 const RCC_CSR: *mut u32 = 0x4002_1094 as *mut u32;
 /// Where a fault's record is kept across the reset.
-const KEPT: *mut [u8; fault::LEN] = crate::boot::kept::FAULT;
+const KEPT: *mut [u8; fault_record::LEN] = crate::boot::kept::FAULT;
 
 fn leave(fault: Fault) -> ! {
     // Safety: the place is outside everything the linker uses.
@@ -41,7 +41,7 @@ fn leave(fault: Fault) -> ! {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    let fault = Fault::new(fault::PANIC);
+    let fault = Fault::new(fault_record::PANIC);
     leave(match info.location() {
         Some(place) => fault.at(place.file(), place.line()),
         None => fault,
@@ -50,7 +50,7 @@ fn panic(info: &PanicInfo) -> ! {
 
 #[exception]
 unsafe fn HardFault(ef: &ExceptionFrame) -> ! {
-    let mut fault = Fault::new(fault::HARD_FAULT);
+    let mut fault = Fault::new(fault_record::HARD_FAULT);
     fault.pc = ef.pc();
     fault.lr = ef.lr();
     leave(fault)
@@ -58,7 +58,7 @@ unsafe fn HardFault(ef: &ExceptionFrame) -> ! {
 
 #[exception]
 unsafe fn DefaultHandler(irqn: i16) {
-    let mut fault = Fault::new(fault::UNEXPECTED_INTERRUPT);
+    let mut fault = Fault::new(fault_record::UNEXPECTED_INTERRUPT);
     fault.irq = irqn;
     leave(fault)
 }
@@ -74,8 +74,8 @@ static BY_WATCHDOG: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicB
 fn write_last_hang(log: &mut crate::log::Log) {
     use fmt::Write;
     // Safety: the place is outside everything the linker uses.
-    let note = Fault::decode(&unsafe { crate::boot::kept::HUNG.read_volatile() }).filter(|f| f.kind == fault::WATCHDOG);
-    unsafe { crate::boot::kept::HUNG.write_volatile([0; fault::LEN]) };
+    let note = Fault::decode(&unsafe { crate::boot::kept::HUNG.read_volatile() }).filter(|f| f.kind == fault_record::WATCHDOG);
+    unsafe { crate::boot::kept::HUNG.write_volatile([0; fault_record::LEN]) };
     let by_watchdog = BY_WATCHDOG.load(core::sync::atomic::Ordering::Relaxed);
     let _ = match note {
         Some(f) => writeln!(
@@ -100,14 +100,14 @@ pub fn write_last_fault(log: &mut crate::log::Log) {
     write_last_hang(log);
     // Safety: see `KEPT`.
     let kept = Fault::decode(&unsafe { KEPT.read_volatile() });
-    unsafe { KEPT.write_volatile([0; fault::LEN]) };
+    unsafe { KEPT.write_volatile([0; fault_record::LEN]) };
     let report = ticket::report_before();
     let name = |kind: u8| match kind {
-        fault::PANIC => "a panic",
-        fault::HARD_FAULT => "a hard fault",
+        fault_record::PANIC => "a panic",
+        fault_record::HARD_FAULT => "a hard fault",
         _ => "an unexpected interrupt",
     };
-    let by_report = matches!(report, fault::UNEXPECTED_INTERRUPT | fault::PANIC | fault::HARD_FAULT);
+    let by_report = matches!(report, fault_record::UNEXPECTED_INTERRUPT | fault_record::PANIC | fault_record::HARD_FAULT);
     if kept.is_none() && !by_report {
         return;
     }
@@ -116,9 +116,9 @@ pub fn write_last_fault(log: &mut crate::log::Log) {
         Some(f) => {
             let _ = write!(out, "last run: ended in {}", name(f.kind));
             let _ = match f.kind {
-                fault::PANIC if f.file_len != 0 => writeln!(out, " at {}:{}", f.file(), f.line),
-                fault::PANIC => writeln!(out, ", place not known"),
-                fault::HARD_FAULT => writeln!(out, " at {:#010x}, called from {:#010x}", f.pc, f.lr),
+                fault_record::PANIC if f.file_len != 0 => writeln!(out, " at {}:{}", f.file(), f.line),
+                fault_record::PANIC => writeln!(out, ", place not known"),
+                fault_record::HARD_FAULT => writeln!(out, " at {:#010x}, called from {:#010x}", f.pc, f.lr),
                 _ => writeln!(out, ", number {}", f.irq),
             };
         }

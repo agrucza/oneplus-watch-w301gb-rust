@@ -20,7 +20,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use embassy_time::Instant;
 
 use crate::boot::{kept, watchdog};
-use crate::logic::fault::{self, Fault};
+use crate::boot::fault_record::{self, Fault};
 
 /// Unfed for this long, the place is noted. The watchdog resets after
 /// 20 s (`main`), and the task that feeds it does so every 2 s.
@@ -73,13 +73,13 @@ unsafe extern "C" fn w301_tick(frame: *const u32) {
         FED_AT.store(now, Relaxed);
         if NOTED.swap(false, Relaxed) {
             // Safety: the place is outside everything the linker uses.
-            unsafe { kept::HUNG.write_volatile([0; fault::LEN]) };
+            unsafe { kept::HUNG.write_volatile([0; fault_record::LEN]) };
         }
         return;
     }
     let unfed = now.wrapping_sub(FED_AT.load(Relaxed));
     if unfed >= HUNG_AFTER_S && !NOTED.swap(true, Relaxed) {
-        let mut note = Fault::new(fault::WATCHDOG);
+        let mut note = Fault::new(fault_record::WATCHDOG);
         // Safety: the processor's own frame, on the stack it named.
         note.lr = unsafe { frame.add(5).read_volatile() };
         note.pc = unsafe { frame.add(6).read_volatile() };

@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use crate::hal::rtc;
 pub use crate::hal::rtc::DateTime;
 use crate::log::Log;
-use crate::logic::clock_file;
+use crate::system::clock_file;
 use crate::logic::text::Cursor;
 use crate::system::storage::{self, own_files};
 
