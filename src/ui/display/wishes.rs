@@ -166,7 +166,7 @@ impl Display {
         };
         if let Some((title, (least, most, usual), set, unit)) = number {
             self.picker = Some((picker::Picker::number(title, least as i32, most as i32, set.unwrap_or(usual) as i32, unit), what));
-            self.t.damage[Page::Picker.index()].add(face::whole());
+            self.t.changes[Page::Picker.index()].add(face::whole());
             if self.page != Page::Picker {
                 self.picker_from = self.page;
                 self.go_to(Page::Picker, log);
@@ -182,7 +182,7 @@ impl Display {
             PickFor::Born | PickFor::Weight | PickFor::Height => return,
         };
         self.picker = Some((picker::Picker::new(title, minutes), what));
-        self.t.damage[Page::Picker.index()].add(face::whole());
+        self.t.changes[Page::Picker.index()].add(face::whole());
         if self.page != Page::Picker {
             self.picker_from = self.page;
             self.go_to(Page::Picker, log);
@@ -200,8 +200,8 @@ impl Display {
         let _ = writeln!(log.stamp(), "settings: {:?}", tap);
         self.settings = new;
         shared::change_settings(new);
-        tell(&mut self.quick, Told::Settings(new), &mut self.t.damage[Page::Above.index()]);
-        tell(&mut self.list, Told::Settings(new), &mut self.t.damage[Page::Settings.index()]);
+        tell(&mut self.quick, Told::Settings(new), &mut self.t.changes[Page::Above.index()]);
+        tell(&mut self.list, Told::Settings(new), &mut self.t.changes[Page::Settings.index()]);
         self.changed = true;
     }
 
@@ -213,7 +213,7 @@ impl Display {
             let _ = writeln!(log.stamp(), "launcher: {} pictures of the list, each drawn in {} to {} us", pictures, least, most);
         }
         // A row chosen on the power page does not outlast the page.
-        say(&mut self.power, Message::Hidden, &mut self.t.damage[Page::Power.index()]);
+        say(&mut self.power, Message::Hidden, &mut self.t.changes[Page::Power.index()]);
         // Back at the watch face or the launcher, the next page is not
         // one opened from the launcher until the launcher says so.
         if matches!(page, Page::Face | Page::Launcher) {
@@ -221,7 +221,7 @@ impl Display {
         }
         // Two pages share a frame: what it holds may be the other one.
         if page.shared_frame() {
-            self.t.damage[page.index()].add(face::whole());
+            self.t.changes[page.index()].add(face::whole());
         }
         // A time being set is given up by leaving its page.
         if page != Page::Picker {

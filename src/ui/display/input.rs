@@ -49,7 +49,7 @@ impl Display {
     /// `show` that page is brought up, lighting the display if it is dark.
     pub(super) async fn alert(&mut self, alert: alerts::Alert, show: bool, log: &mut Log) {
         let _ = writeln!(log.stamp(), "alert: {:?}{}", alert.kind, if show { "" } else { ", not shown: quiet hours" });
-        tell(&mut self.alerts, Told::Alert(alert), &mut self.t.damage[Page::Below.index()]);
+        tell(&mut self.alerts, Told::Alert(alert), &mut self.t.changes[Page::Below.index()]);
         self.changed = true;
         if show {
             self.active_at = Instant::now();
@@ -146,7 +146,7 @@ impl Display {
                     if self.pull.is_some() {
                         return;
                     }
-                    let (wish, changed) = say(&mut self.launcher, Message::Tap { x, y }, &mut self.t.damage[Page::Launcher.index()]);
+                    let (wish, changed) = say(&mut self.launcher, Message::Tap { x, y }, &mut self.t.changes[Page::Launcher.index()]);
                     self.changed |= changed;
                     if let Some(wish) = wish {
                         self.grant(wish, log);
@@ -196,7 +196,7 @@ impl Display {
                     }
                 } else if self.page == Page::Picker {
                     if let Some((picker, _)) = self.picker.as_mut() {
-                        let (wish, changed) = say(picker, Message::Tap { x, y }, &mut self.t.damage[Page::Picker.index()]);
+                        let (wish, changed) = say(picker, Message::Tap { x, y }, &mut self.t.changes[Page::Picker.index()]);
                         self.changed |= changed;
                         if let Some(wish) = wish {
                             self.grant(wish, log);
@@ -204,7 +204,7 @@ impl Display {
                     }
                 }
                 if self.page == Page::Power {
-                    let (wish, changed) = say(&mut self.power, Message::Tap { x, y }, &mut self.t.damage[Page::Power.index()]);
+                    let (wish, changed) = say(&mut self.power, Message::Tap { x, y }, &mut self.t.changes[Page::Power.index()]);
                     self.changed |= changed;
                     if let Some(wish) = wish {
                         self.grant(wish, log);
@@ -228,19 +228,19 @@ impl Display {
     pub(super) fn touch_raw(&mut self, at: Option<(i32, i32)>) {
         let now_ms = Instant::now().as_millis();
         if self.page == Page::Settings {
-            self.changed |= say(&mut self.list, Message::Finger { at, now_ms }, &mut self.t.damage[Page::Settings.index()]).1;
+            self.changed |= say(&mut self.list, Message::Finger { at, now_ms }, &mut self.t.changes[Page::Settings.index()]).1;
         }
         // The launcher's list follows the finger unless the finger is
         // pulling the page away to the watch face.
         if self.page == Page::Launcher {
             let message = if self.pull.is_some() { Message::LetGo } else { Message::Finger { at, now_ms } };
-            self.changed |= say(&mut self.launcher, message, &mut self.t.damage[Page::Launcher.index()]).1;
+            self.changed |= say(&mut self.launcher, message, &mut self.t.changes[Page::Launcher.index()]).1;
         }
         if self.page != Page::Picker {
             return;
         }
         if let Some((picker, _)) = self.picker.as_mut() {
-            self.changed |= say(picker, Message::Finger { at, now_ms }, &mut self.t.damage[Page::Picker.index()]).1;
+            self.changed |= say(picker, Message::Finger { at, now_ms }, &mut self.t.changes[Page::Picker.index()]).1;
         }
     }
 }

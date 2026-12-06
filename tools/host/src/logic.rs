@@ -10,14 +10,10 @@ pub mod settings;
 pub mod audio;
 #[path = "../../../src/logic/bluetooth/mod.rs"]
 pub mod bluetooth;
-#[path = "../../../src/logic/brightness.rs"]
-pub mod brightness;
 #[path = "../../../src/logic/clock_file.rs"]
 pub mod clock_file;
 #[path = "../../../src/logic/checksum.rs"]
 pub mod checksum;
-#[path = "../../../src/logic/damage.rs"]
-pub mod damage;
 #[path = "../../../src/logic/days.rs"]
 pub mod days;
 #[path = "../../../src/logic/fault.rs"]

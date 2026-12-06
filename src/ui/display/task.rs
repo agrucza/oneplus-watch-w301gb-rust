@@ -42,7 +42,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // Told whatever is shown: the dial is where it should be when
         // the page is opened.
         let heading = state.readings.as_ref().and_then(|r| r.compass).map(|report| compass::Heading { degrees: report.heading, calibrated: report.accuracy != 0 });
-        if tell(&mut screen.compass, Told::Compass { report: heading, now_ms: Instant::now().as_millis() }, &mut screen.t.damage[Page::Compass.index()]) {
+        if tell(&mut screen.compass, Told::Compass { report: heading, now_ms: Instant::now().as_millis() }, &mut screen.t.changes[Page::Compass.index()]) {
             screen.changed |= screen.page == Page::Compass;
         }
         // The satellite receiver runs from the opening of its page until
@@ -58,22 +58,22 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             let report = if gps_wanted { state.readings.as_ref().and_then(|r| r.gps) } else { None };
             let view = gps::View { report, seconds: since.elapsed().as_secs() as u32, stopped: !gps_wanted };
             if screen.visible {
-                screen.changed |= tell(&mut screen.gps, Told::Gps(view), &mut screen.t.damage[Page::Gps.index()]);
+                screen.changed |= tell(&mut screen.gps, Told::Gps(view), &mut screen.t.changes[Page::Gps.index()]);
             }
         }
         // Told whatever is shown: its picture keeps while it is away.
-        if tell(&mut screen.sounds, Told::Playing(shared::playing()), &mut screen.t.damage[Page::Sounds.index()]) {
+        if tell(&mut screen.sounds, Told::Playing(shared::playing()), &mut screen.t.changes[Page::Sounds.index()]) {
             screen.changed |= screen.page == Page::Sounds;
         }
         // The power page says where a restart leads.
-        tell(&mut screen.power, Told::Stays(state.stays), &mut screen.t.damage[Page::Power.index()]);
+        tell(&mut screen.power, Told::Stays(state.stays), &mut screen.t.changes[Page::Power.index()]);
         match screen.power_do.take() {
             Some(power::Choice::PowerOff) => {
                 // The Apollo switches the watch off, and the main task
                 // talks to the Apollo. Dark first: the picture would
                 // otherwise stand until the power goes.
                 let _ = writeln!(log.stamp(), "power: power off chosen on the watch");
-                say(&mut screen.power, Message::Hidden, &mut screen.t.damage[Page::Power.index()]);
+                say(&mut screen.power, Message::Hidden, &mut screen.t.changes[Page::Power.index()]);
                 screen.visible = false;
                 screen.panel_visible(false, &mut log).await;
                 shared::request_power_off();
@@ -107,7 +107,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 let began = screen.call_now.is_none();
                 let answered = matches!((now, screen.call_now), (Some(new), Some(old)) if old.incoming && !new.incoming);
                 screen.call_now = now;
-                tell(&mut screen.call, Told::Call(now), &mut screen.t.damage[Page::Call.index()]);
+                tell(&mut screen.call, Told::Call(now), &mut screen.t.changes[Page::Call.index()]);
                 screen.changed = true;
                 if now.is_none() {
                     if screen.page == Page::Call {
@@ -137,7 +137,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             Some(now) => {
                 if screen.transfer != Some(now) {
                     screen.transfer = Some(now);
-                    tell(&mut screen.transfer_screen, Told::Transfer(crate::system::bluetooth::pc::progress::progress()), &mut screen.t.damage[Page::Transfer.index()]);
+                    tell(&mut screen.transfer_screen, Told::Transfer(crate::system::bluetooth::pc::progress::progress()), &mut screen.t.changes[Page::Transfer.index()]);
                     screen.changed = true;
                 }
                 screen.active_at = Instant::now();
@@ -184,7 +184,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             };
             let view = pair::View { state, suffix: crate::system::bluetooth::pairing::suffix() };
             if screen.visible {
-                screen.changed |= tell(&mut screen.pair, Told::Pairing(view), &mut screen.t.damage[Page::Pair.index()]);
+                screen.changed |= tell(&mut screen.pair, Told::Pairing(view), &mut screen.t.changes[Page::Pair.index()]);
             }
         }
         // The search for headphones runs while its page is shown.
@@ -213,7 +213,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 crate::system::bluetooth::tone::State::Failed => headphones::Sound::Failed,
             };
             let now = headphones::Now { state, kept, sound, changes: crate::system::bluetooth::search::changes(), list: &crate::system::bluetooth::search::list, chosen: &crate::system::bluetooth::search::chosen };
-            screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.damage[Page::Search.index()]);
+            screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.changes[Page::Search.index()]);
         }
         if screen.page != Page::Search {
             crate::system::bluetooth::tone::clear();
@@ -239,9 +239,9 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             };
             let track = |n: usize| player::track(n).map(|track| Track { name: music::Row::new(track.shown()), built_in: track.built_in });
             let now = Player { state, current: player::current() as u8, percent: player::percent(), count: player::count() as u8, changes: player::changes(), track: &track };
-            let damage = &mut screen.t.damage[Page::Music.index()];
-            screen.changed |= tell(&mut screen.music, Told::Player(&now), damage);
-            screen.changed |= tell(&mut screen.music, Told::Volume(shared::settings().volume.min(settings::VOLUMES - 1)), damage);
+            let lists = &mut screen.t.changes[Page::Music.index()];
+            screen.changed |= tell(&mut screen.music, Told::Player(&now), lists);
+            screen.changed |= tell(&mut screen.music, Told::Volume(shared::settings().volume.min(settings::VOLUMES - 1)), lists);
         }
         if screen.page == Page::Devices {
             if screen.visible {
@@ -269,7 +269,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                     Some(devices::Device { slot, kind, address, serial, name, name_len, audio })
                 };
                 let paired = devices::Paired { count: count as u8, unsaved: pairing::unsaved(), device: &device };
-                screen.changed |= tell(&mut screen.devices, Told::Devices(&paired), &mut screen.t.damage[Page::Devices.index()]);
+                screen.changed |= tell(&mut screen.devices, Told::Devices(&paired), &mut screen.t.changes[Page::Devices.index()]);
             }
         } else {
             screen.devices.on(Message::Hidden);

@@ -36,9 +36,9 @@ impl Display {
         face.on(Message::Told(Told::StepGoal(self.settings.step_goal)));
         let state = shared::state();
         face.on(Message::Told(Told::Links(Links { phone: state.phone_connected, pc: state.pc_connected, audio: state.audio_connected, audio_name: state.audio_name })));
-        let (damage, mut any) = (&mut self.t.damage[Page::Face.index()], false);
+        let (lists, mut any) = (&mut self.t.changes[Page::Face.index()], false);
         face.changed(&mut |part| {
-            damage.add(part);
+            lists.add(part);
             any = true;
         });
         self.changed |= any;
@@ -46,7 +46,7 @@ impl Display {
     }
 
     /// Bring the picture up to date and present it, if anything on it
-    /// changed. Only what changed is drawn (see `logic::damage`).
+    /// changed. Only what changed is drawn (see `ui::display::changes`).
     pub(super) async fn update(
         &mut self,
         readings: Option<&Readings>,
@@ -81,24 +81,24 @@ impl Display {
                 [before[1], before[2], before[3], before[4], before[5], before[6], today]
             },
         };
-        if tell(&mut self.activity, Told::Activity(activity), &mut self.t.damage[Page::Activity.index()]) {
+        if tell(&mut self.activity, Told::Activity(activity), &mut self.t.changes[Page::Activity.index()]) {
             self.changed |= self.page == Page::Activity;
         }
         // The settings list let go runs on by itself.
         let tick = || Message::Tick { now_ms: now.as_millis() };
         if self.page == Page::Settings {
-            self.changed |= say(&mut self.list, tick(), &mut self.t.damage[Page::Settings.index()]).1;
+            self.changed |= say(&mut self.list, tick(), &mut self.t.changes[Page::Settings.index()]).1;
         }
         // So does the launcher's, and it comes to rest on a row.
         if self.page == Page::Launcher {
-            self.changed |= say(&mut self.launcher, tick(), &mut self.t.damage[Page::Launcher.index()]).1;
+            self.changed |= say(&mut self.launcher, tick(), &mut self.t.changes[Page::Launcher.index()]).1;
         }
         // A wheel let go runs out by itself.
         if let (Page::Picker, Some((picker, _))) = (self.page, self.picker.as_mut()) {
-            self.changed |= say(picker, tick(), &mut self.t.damage[Page::Picker.index()]).1;
+            self.changed |= say(picker, tick(), &mut self.t.changes[Page::Picker.index()]).1;
         }
         // A change is brought to the page's second frame at once.
-        let catch_up = self.t.damage[self.page.index()].pending(self.back_slot(self.page));
+        let catch_up = self.t.changes[self.page.index()].pending(self.back_slot(self.page));
         // The page was changed without a move: its picture is not on the
         // screen yet.
         let not_shown = self.on_screen != Some(self.front_frame(self.page));
@@ -151,7 +151,7 @@ impl Display {
             // task having looked after it); then what changed on it is
             // repainted.
             self.tell_face(readings, measuring_heart);
-            let changes = self.t.damage[page].take(back);
+            let changes = self.t.changes[page].take(back);
             if changes.is_empty() {
                 return None;
             }
@@ -262,9 +262,9 @@ impl Display {
             brightness_step: self.settings.brightness.map(|n| (n as usize + 1, BRIGHTNESS.len())),
             brightness: self.level,
         };
-        let (board, damage) = (&mut self.t.status, &mut self.t.damage[page]);
-        tell(board, Told::Status(&status), damage);
-        let changes = self.t.damage[page].take(back);
+        let (board, lists) = (&mut self.t.status, &mut self.t.changes[page]);
+        tell(board, Told::Status(&status), lists);
+        let changes = self.t.changes[page].take(back);
         if changes.is_empty() {
             return None;
         }

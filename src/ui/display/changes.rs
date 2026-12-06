@@ -71,11 +71,11 @@ impl Changes {
 }
 
 /// The two lists, one per frame.
-pub struct Damage {
+pub struct ChangeLists {
     pending: [Changes; 2],
 }
 
-impl Damage {
+impl ChangeLists {
     /// Both frames need drawing completely: nothing is in them yet.
     pub const fn new() -> Self {
         Self { pending: [Changes::everything(); 2] }

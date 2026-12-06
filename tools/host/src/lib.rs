@@ -776,7 +776,7 @@ mod face {
         all
     }
 
-    /// The damage tracking repaints an element's rectangle when its key
+    /// The list of changes repaints an element's rectangle when its key
     /// changes, and nothing else: whatever an element draws outside its
     /// rectangle would be left behind.
     #[test]

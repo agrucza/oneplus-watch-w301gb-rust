@@ -4,6 +4,8 @@
 //! hardware. In parts: `task` (the loop), `input`, `wishes`, `picture`,
 //! `lighting`.
 
+mod auto_brightness;
+mod changes;
 mod input;
 mod lighting;
 mod picture;
@@ -21,8 +23,8 @@ use crate::bus::shared;
 use crate::drivers::apollo::messages::{Readings, WristGesture};
 use crate::drivers::{panel, touch};
 use crate::log::Log;
-use crate::logic::brightness::AutoBrightness;
-use crate::logic::damage::Damage;
+use auto_brightness::AutoBrightness;
+use changes::ChangeLists;
 use crate::system::clock;
 use crate::ui::controls::Action;
 use crate::ui::gestures::{Gesture, Gestures};
@@ -198,7 +200,7 @@ struct Tracking {
     status: status::StatusScreen,
     /// For every page (`Page::index`): what has changed on its picture
     /// since each of its frames was drawn. At first that is everything.
-    damage: [Damage; Page::COUNT],
+    changes: [ChangeLists; Page::COUNT],
     /// For every page: which of its frames holds its latest picture
     /// (0 or 1; always 0 for a page with one frame).
     front: [usize; Page::COUNT],
@@ -221,7 +223,7 @@ impl Tracking {
         Self {
             face: face::Face::new(),
             status: status::StatusScreen::new(),
-            damage: [const { Damage::new() }; Page::COUNT],
+            changes: [const { ChangeLists::new() }; Page::COUNT],
             front: [0; Page::COUNT],
         }
     }
@@ -410,20 +412,20 @@ impl Display {
 }
 
 /// Tell a screen something, and take what that changed on its picture
-/// into `damage`, the list of what is to be repainted of it. True if
+/// into `lists`, the list of what is to be repainted of it. True if
 /// anything changed.
-fn tell<S: Screen>(screen: &mut S, told: Told, damage: &mut Damage) -> bool {
-    say(screen, Message::Told(told), damage).1
+fn tell<S: Screen>(screen: &mut S, told: Told, lists: &mut ChangeLists) -> bool {
+    say(screen, Message::Told(told), lists).1
 }
 
 /// Give a screen a message, and take what that changed on its picture
-/// into `damage`. Returns what the screen asks for, and whether anything
+/// into `lists`. Returns what the screen asks for, and whether anything
 /// changed.
-fn say<S: Screen>(screen: &mut S, message: Message, damage: &mut Damage) -> (Option<Wish>, bool) {
+fn say<S: Screen>(screen: &mut S, message: Message, lists: &mut ChangeLists) -> (Option<Wish>, bool) {
     let wish = screen.on(message);
     let mut any = false;
     screen.changed(&mut |part| {
-        damage.add(part);
+        lists.add(part);
         any = true;
     });
     (wish, any)
@@ -434,7 +436,7 @@ fn say<S: Screen>(screen: &mut S, message: Message, damage: &mut Damage) -> (Opt
 /// Returns how many pixels were repainted, or `None` if nothing had
 /// changed.
 fn repaint<S: Screen>(panel: &mut panel::Panel, t: &mut Tracking, screen: &S, page: Page, back: usize) -> Option<u32> {
-    let changes = t.damage[page.index()].take(back);
+    let changes = t.changes[page.index()].take(back);
     if changes.is_empty() {
         return None;
     }

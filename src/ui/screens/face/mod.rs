@@ -19,7 +19,7 @@
 //! that stands for what it shows right now (`key`) and a routine that
 //! draws it (`draw`). The screen compares the keys with those it last
 //! handed over and names only the rectangles of the elements whose key
-//! changed (see `logic::damage`). The second dot moves; for it the
+//! changed (see `ui::display::changes`). The second dot moves; for it the
 //! rectangle depends on the state, and both the old and the new place
 //! have to be repainted. Elements are drawn in the order of their
 //! numbers, so the glow of a digit lies under every digit.
