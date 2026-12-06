@@ -78,6 +78,7 @@ use crate::system::stay::{mark_read, mark_write, settle, MARK_FILE};
 use crate::boot::ticket;
 use crate::system::bluetooth::pc::package::{crc32_update, Package, PACKAGE_HEADER};
 use crate::logic::playlist;
+use crate::logic::text::Cursor;
 use crate::system::storage::{self, own_files, FileReader, FileWriter, Partition};
 
 // Serial-port (SPP) packets of the Cypress chip, group 0x04.
@@ -124,21 +125,6 @@ const AWAITED_FOR: Duration = Duration::from_secs(20);
 /// How long after the last data of a refused package the sender counts
 /// as gone.
 const REFUSE_FOR: Duration = Duration::from_secs(15);
-
-/// Text written into a buffer.
-struct Cursor<'a> {
-    bytes: &'a mut [u8],
-    len: usize,
-}
-
-impl core::fmt::Write for Cursor<'_> {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        let n = text.len().min(self.bytes.len() - self.len);
-        self.bytes[self.len..self.len + n].copy_from_slice(&text.as_bytes()[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
 
 /// A music file on its way in.
 struct MusicIn {
@@ -943,9 +929,9 @@ impl Server {
                 let mut line = [0u8; playlist::NAME_MAX + 16];
                 let name = track.shown().as_bytes();
                 line[..name.len()].copy_from_slice(name);
-                let mut rest = Cursor { bytes: &mut line[name.len()..], len: 0 };
+                let mut rest = Cursor::new(&mut line[name.len()..]);
                 let _ = write!(rest, "\t{}\r\n", track.size);
-                let len = name.len() + rest.len;
+                let len = name.len() + rest.len();
                 sent = spp_send(link, handle, &line[..len]).await;
                 if sent.is_err() {
                     break;

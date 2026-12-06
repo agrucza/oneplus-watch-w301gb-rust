@@ -302,16 +302,7 @@ impl Settings {
     /// its length.
     pub fn text(&self, out: &mut [u8; FILE_SIZE]) -> usize {
         use core::fmt::Write;
-        struct Into<'a>(&'a mut [u8; FILE_SIZE], usize);
-        impl Write for Into<'_> {
-            fn write_str(&mut self, s: &str) -> core::fmt::Result {
-                let n = s.len().min(self.0.len() - self.1);
-                self.0[self.1..self.1 + n].copy_from_slice(&s.as_bytes()[..n]);
-                self.1 += n;
-                Ok(())
-            }
-        }
-        let mut into = Into(out, 0);
+        let mut into = crate::logic::text::Cursor::new(out);
         match self.brightness {
             None => {
                 let _ = writeln!(into, "brightness=auto");
@@ -355,7 +346,7 @@ impl Settings {
                 let _ = writeln!(into, "{}={}", name, value);
             }
         }
-        into.1
+        into.len()
     }
 
     /// The settings after `tap`.

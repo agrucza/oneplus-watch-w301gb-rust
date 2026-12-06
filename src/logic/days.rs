@@ -124,21 +124,12 @@ impl History {
 
     /// The file's text: a line a day. Returns its length.
     pub fn text(&self, out: &mut [u8; FILE_SIZE]) -> usize {
-        struct Into<'a>(&'a mut [u8; FILE_SIZE], usize);
-        impl Write for Into<'_> {
-            fn write_str(&mut self, s: &str) -> core::fmt::Result {
-                let n = s.len().min(self.0.len() - self.1);
-                self.0[self.1..self.1 + n].copy_from_slice(&s.as_bytes()[..n]);
-                self.1 += n;
-                Ok(())
-            }
-        }
-        let mut into = Into(out, 0);
+        let mut into = crate::logic::text::Cursor::new(out);
         for day in self.days.iter().flatten() {
             let date = day.date;
             let _ = writeln!(into, "{:04}-{:02}-{:02} {} {} {} {} {} {}", date.year, date.month, date.day, date.weekday, day.steps, day.distance_m, day.energy, day.floors, day.exercise_minutes);
         }
-        into.1
+        into.len()
     }
 
     /// The days in a file's text; lines that cannot be read are left out.

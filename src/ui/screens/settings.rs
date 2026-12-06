@@ -11,6 +11,7 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use crate::logic::text::Line;
 use crate::logic::settings::{HeartMonitor, Settings, Tap};
 use crate::ui::screen::{Message, Screen, Told, Wish};
 use crate::ui::widgets::scroll::Scroll;
@@ -118,31 +119,6 @@ pub fn tap_at(x: i32, y: i32, moved: i32) -> Option<Hit> {
     })
 }
 
-/// A short text put together in place.
-struct Text {
-    bytes: [u8; 12],
-    len: usize,
-}
-
-impl Text {
-    fn new() -> Self {
-        Self { bytes: [0; 12], len: 0 }
-    }
-
-    fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
-    }
-}
-
-impl core::fmt::Write for Text {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(self.bytes.len() - self.len);
-        self.bytes[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
-
 /// Draw the part of the page that lies in `clip`, with the list moved up
 /// by `moved`.
 pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, settings: &Settings, moved: i32) {
@@ -159,8 +135,8 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, settings: &Settings, mov
         if y + ROW <= TOP || y >= TOP + HEIGHT {
             continue;
         }
-        let mut value = Text::new();
-        let time = |value: &mut Text, (from, to): (u16, u16)| {
+        let mut value = Line::<12>::new();
+        let time = |value: &mut Line<12>, (from, to): (u16, u16)| {
             let _ = write!(value, "{:02}:{:02}-{:02}:{:02}", from / 60, from % 60, to / 60, to % 60);
         };
         let (label, switch) = match row {

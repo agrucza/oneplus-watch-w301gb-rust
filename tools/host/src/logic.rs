@@ -32,5 +32,7 @@ pub mod heart;
 pub mod playlist;
 #[path = "../../../src/logic/stay.rs"]
 pub mod stay;
+#[path = "../../../src/logic/text.rs"]
+pub mod text;
 #[path = "../../../src/logic/transfer.rs"]
 pub mod transfer;

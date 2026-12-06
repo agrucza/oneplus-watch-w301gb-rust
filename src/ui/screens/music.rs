@@ -11,6 +11,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use crate::logic::text::Line;
 use crate::ui::dialogs::confirm::{self, Question};
 use crate::ui::screen::{Message, Player, PlayerWish, Screen, Told, Wish};
 use crate::logic::settings;
@@ -281,21 +282,6 @@ pub fn tap_at(x: i32, y: i32, view: &View) -> Option<Tap> {
     (0..ROWS).find(|&n| row_rect(n).contains(at)).map(|n| view.first as usize + n).filter(|&track| track < view.count as usize).map(Tap::Track)
 }
 
-/// A line of text put together on the spot.
-struct Line {
-    bytes: [u8; 32],
-    len: usize,
-}
-
-impl core::fmt::Write for Line {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        let n = text.len().min(self.bytes.len() - self.len);
-        self.bytes[self.len..self.len + n].copy_from_slice(&text.as_bytes()[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
-
 /// Draw the part of the page that lies in `clip`.
 pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     theme::clear(target, clip);
@@ -349,7 +335,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         let _ = target.fill_solid(&rect.intersection(clip), if n <= view.volume as i32 { GREEN } else { STEEL });
     }
 
-    let mut line = Line { bytes: [0; 32], len: 0 };
+    let mut line = Line::<32>::new();
     let (word, color) = match view.state {
         State::Stopped => ("STOPPED", CHROME),
         State::Starting => ("STARTING", YELLOW),
@@ -363,7 +349,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     } else {
         let _ = write!(line, "{} {} OF {}", word, view.current + 1, view.count);
     }
-    theme::centred(target, clip, 250, &NW_MONO, core::str::from_utf8(&line.bytes[..line.len]).unwrap_or(""), color);
+    theme::centred(target, clip, 250, &NW_MONO, line.as_str(), color);
     // How far through the track.
     theme::rule(target, clip, LEFT, 284, WIDTH, STEEL);
     if live {

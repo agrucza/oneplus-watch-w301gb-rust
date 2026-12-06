@@ -6,6 +6,8 @@
 
 use core::fmt::Write;
 
+use crate::logic::text::Cursor;
+
 /// The most the file takes.
 pub const FILE_SIZE: usize = 48;
 /// The length of "YYYY-MM-DD HH:MM:SS".
@@ -19,11 +21,11 @@ pub fn text(time: &str, zone: i16, out: &mut [u8; FILE_SIZE]) -> usize {
     if time.len() != TIME_LEN {
         return 0;
     }
-    let mut w = Cursor(out, 0);
+    let mut w = Cursor::new(out);
     let _ = write!(w, "{} {}", time, zone);
-    let sum = check(&w.0[..w.1]);
+    let sum = check(w.bytes());
     let _ = writeln!(w, " {:08X}", sum);
-    w.1
+    w.len()
 }
 
 /// The time and the zone a file holds; `None` if it is not whole. Whether
@@ -42,15 +44,4 @@ pub fn parse(bytes: &[u8]) -> Option<(&str, i16)> {
 /// A check sum over the line (FNV-1a).
 fn check(bytes: &[u8]) -> u32 {
     bytes.iter().fold(0x811C_9DC5u32, |sum, &b| (sum ^ b as u32).wrapping_mul(0x0100_0193))
-}
-
-struct Cursor<'a>(&'a mut [u8], usize);
-
-impl Write for Cursor<'_> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(self.0.len() - self.1);
-        self.0[self.1..self.1 + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.1 += n;
-        Ok(())
-    }
 }

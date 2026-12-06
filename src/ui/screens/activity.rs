@@ -14,6 +14,7 @@
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use crate::logic::text::Line;
 use crate::ui::screen::{Message, Screen, Told, Wish};
 use crate::ui::theme::{self, BONE, C, CHROME, GREEN, STEEL, STEEL_2};
 use crate::logic::font::Paint;
@@ -77,31 +78,6 @@ pub struct Day {
     pub active_hours: u32,
 }
 
-/// A short text put together from numbers.
-struct Line {
-    text: [u8; 24],
-    len: usize,
-}
-
-impl Line {
-    fn new() -> Self {
-        Self { text: [0; 24], len: 0 }
-    }
-
-    fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.text[..self.len]).unwrap_or("")
-    }
-}
-
-impl core::fmt::Write for Line {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(self.text.len() - self.len);
-        self.text[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
-
 /// The steps: the number, the line under it and the bar of the goal.
 const STEPS_Y: i32 = 82;
 const GOAL_Y: i32 = 122;
@@ -156,10 +132,10 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         return;
     };
 
-    let mut line = Line::new();
+    let mut line = Line::<24>::new();
     let _ = write!(line, "{}", day.steps.min(999_999));
     theme::centred(target, clip, STEPS_Y, &NW_NUMBER, line.as_str(), GREEN);
-    let mut line = Line::new();
+    let mut line = Line::<24>::new();
     let _ = write!(line, "OF {} STEPS", view.step_goal);
     theme::centred(target, clip, GOAL_Y, &NW_MONO, line.as_str(), CHROME);
     // How much of the goal is done.
@@ -169,7 +145,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     let _ = target.fill_solid(&track.intersection(clip), STEEL);
     let _ = target.fill_solid(&Rectangle::new(track.top_left, Size::new(done as u32, height as u32)).intersection(clip), GREEN);
 
-    let mut rows = [("DISTANCE", Line::new()), ("ENERGY", Line::new()), ("FLOORS", Line::new()), ("EXERCISE", Line::new())];
+    let mut rows = [("DISTANCE", Line::<24>::new()), ("ENERGY", Line::<24>::new()), ("FLOORS", Line::<24>::new()), ("EXERCISE", Line::<24>::new())];
     let _ = write!(rows[0].1, "{}.{:02} KM", day.distance_m / 1000, day.distance_m % 1000 / 10);
     let _ = write!(rows[1].1, "{} KCAL", day.energy);
     let _ = write!(rows[2].1, "{}", day.floors);

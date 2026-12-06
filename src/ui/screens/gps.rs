@@ -7,6 +7,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use crate::logic::text::Line;
 use crate::ui::screen::{Message, Screen, Told, Wish};
 use crate::ui::theme::{self, BONE, CHROME, CYAN, GREEN, STEEL, STEEL_2, YELLOW};
 use crate::drivers::apollo::messages::Gps;
@@ -56,31 +57,6 @@ impl Screen for Position {
     }
 }
 
-/// A line of text put together on the spot.
-struct Line {
-    bytes: [u8; 40],
-    len: usize,
-}
-
-impl Line {
-    fn new() -> Self {
-        Self { bytes: [0; 40], len: 0 }
-    }
-
-    fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.bytes[..self.len]).unwrap_or("")
-    }
-}
-
-impl core::fmt::Write for Line {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        let n = text.len().min(self.bytes.len() - self.len);
-        self.bytes[self.len..self.len + n].copy_from_slice(&text.as_bytes()[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
-
 /// Degrees in ten-millionths as "52.51630 N": five places, which is
 /// about a metre.
 pub fn degrees(value_e7: i32, positive: char, negative: char, into: &mut impl core::fmt::Write) {
@@ -107,7 +83,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
         Some(_) => ("SEARCHING", YELLOW),
     };
     theme::centred(target, clip, 78, &NW_TITLE, state, color);
-    let mut line = Line::new();
+    let mut line = Line::<40>::new();
     let _ = write!(line, "{} SATELLITES IN VIEW, {} USED", report.in_view, report.used);
     theme::centred(target, clip, 122, &NW_MONO, line.as_str(), BONE);
 
@@ -125,13 +101,13 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     }
 
     if report.fix {
-        let mut line = Line::new();
+        let mut line = Line::<40>::new();
         degrees(report.lat_e7, 'N', 'S', &mut line);
         theme::centred(target, clip, 276, &NW_LABEL, line.as_str(), BONE);
-        let mut line = Line::new();
+        let mut line = Line::<40>::new();
         degrees(report.lon_e7, 'E', 'W', &mut line);
         theme::centred(target, clip, 306, &NW_LABEL, line.as_str(), BONE);
-        let mut line = Line::new();
+        let mut line = Line::<40>::new();
         let _ = write!(line, "{}.{} KM/H, FOUND IN {} S", report.speed_dmh / 10, report.speed_dmh % 10, report.ttff_ms / 1000);
         theme::centred(target, clip, 342, &NW_MONO, line.as_str(), CHROME);
     } else if view.stopped {
@@ -140,7 +116,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     } else {
         theme::centred(target, clip, 280, &NW_MONO, "NEEDS OPEN SKY OR A WINDOW", CHROME);
         theme::centred(target, clip, 306, &NW_MONO, "THE FIRST POSITION TAKES MINUTES", CHROME);
-        let mut line = Line::new();
+        let mut line = Line::<40>::new();
         let _ = write!(line, "ON FOR {} S", view.seconds);
         theme::centred(target, clip, 342, &NW_MONO, line.as_str(), color);
     }

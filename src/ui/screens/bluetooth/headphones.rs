@@ -8,6 +8,7 @@ use core::fmt::Write as _;
 use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 
+use crate::logic::text::Line;
 use crate::ui::screen::{Message, Screen, SearchWish, Told, Wish};
 use crate::ui::theme::{self, BLACK, BONE, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
 use crate::logic::font::Paint;
@@ -159,27 +160,12 @@ fn shown(device: &Found) -> &str {
     name
 }
 
-/// A line of text put together on the spot.
-struct Line {
-    bytes: [u8; 24],
-    len: usize,
-}
-
-impl core::fmt::Write for Line {
-    fn write_str(&mut self, text: &str) -> core::fmt::Result {
-        let n = text.len().min(self.bytes.len() - self.len);
-        self.bytes[self.len..self.len + n].copy_from_slice(&text.as_bytes()[..n]);
-        self.len += n;
-        Ok(())
-    }
-}
-
 /// Draw the part of the page that lies in `clip`.
 pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
     theme::clear(target, clip);
     theme::title(target, clip, "HEADPHONES", CYAN);
     let found = view.list.found();
-    let mut line = Line { bytes: [0; 24], len: 0 };
+    let mut line = Line::<24>::new();
     let color = match view.state {
         State::Starting => {
             let _ = line.write_str("STARTING");
@@ -210,7 +196,7 @@ pub fn draw<D: Paint>(target: &mut D, clip: &Rectangle, view: &View) {
             SIGNAL
         }
     };
-    theme::centred(target, clip, 78, &NW_TITLE, core::str::from_utf8(&line.bytes[..line.len]).unwrap_or(""), color);
+    theme::centred(target, clip, 78, &NW_TITLE, line.as_str(), color);
     if !view.lists() {
         // What became of the device that was tapped.
         theme::centred(target, clip, 150, &NW_MONO, shown(&view.chosen), BONE);

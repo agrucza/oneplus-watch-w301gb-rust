@@ -18,4 +18,5 @@ pub mod heart;
 pub mod playlist;
 pub mod settings;
 pub mod stay;
+pub mod text;
 pub mod transfer;

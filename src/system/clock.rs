@@ -19,21 +19,11 @@ use crate::hal::rtc;
 pub use crate::hal::rtc::DateTime;
 use crate::log::Log;
 use crate::logic::clock_file;
+use crate::logic::text::Cursor;
 use crate::system::storage::{self, own_files};
 
 /// The file with the saved time, beside the settings.
 const SAVE_FILE: &str = "RUST.CLK";
-
-struct Cursor<'a>(&'a mut [u8], usize);
-
-impl core::fmt::Write for Cursor<'_> {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(self.0.len() - self.1);
-        self.0[self.1..self.1 + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.1 += n;
-        Ok(())
-    }
-}
 
 /// Set when the clock or the time zone was changed; see `take_changed`.
 static CHANGED: AtomicBool = AtomicBool::new(false);
@@ -100,7 +90,7 @@ pub fn now() -> Option<DateTime> {
 /// this firmware started, and the clock's calibration register. Returns
 /// how many bytes of `out` were written.
 pub fn report(out: &mut [u8]) -> usize {
-    let mut w = Cursor(out, 0);
+    let mut w = Cursor::new(out);
     let up_ms = embassy_time::Instant::now().as_millis();
     let _ = match rtc::now_ms() {
         Some((t, ms)) => write!(
@@ -118,7 +108,7 @@ pub fn report(out: &mut [u8]) -> usize {
         ),
         None => write!(w, "W301TIME:unset up={}\r\n", up_ms),
     };
-    w.1
+    w.len()
 }
 
 fn days_in_month(year: u16, month: u8) -> u8 {
@@ -218,7 +208,7 @@ pub fn save(log: &mut Log) -> bool {
         return false;
     };
     let mut time = [0u8; clock_file::TIME_LEN];
-    let _ = write!(Cursor(&mut time, 0), "{}", t);
+    let _ = write!(Cursor::new(&mut time), "{}", t);
     let mut text = [0u8; clock_file::FILE_SIZE];
     let n = clock_file::text(core::str::from_utf8(&time).unwrap_or(""), rtc::time_zone(), &mut text);
     let written = own_files::replace(files, SAVE_FILE, &text[..n]);
