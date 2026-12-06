@@ -36,11 +36,11 @@ impl Display {
             Wish::Sound(n) => shared::request_sound(n),
             Wish::Call(CallWish::Answer) => {
                 let _ = writeln!(log.stamp(), "call: answered by a tap");
-                crate::system::bluetooth::calls::answer();
+                crate::bus::bluetooth::ask_call(crate::bus::bluetooth::CallRequest::Answer);
             }
             Wish::Call(CallWish::HangUp) => {
                 let _ = writeln!(log.stamp(), "call: ended by a tap");
-                crate::system::bluetooth::calls::hang_up();
+                crate::bus::bluetooth::ask_call(crate::bus::bluetooth::CallRequest::HangUp);
             }
             Wish::Search(SearchWish::Sound) => {
                 let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");

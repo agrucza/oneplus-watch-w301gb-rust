@@ -20,90 +20,21 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use embassy_time::Instant;
 
-use crate::bus;
+use crate::bus::bluetooth::{take_call_request, CallRequest, CallSound, CallState, CALL};
 use crate::drivers::cypress::Link;
-use crate::logic::bluetooth::call::{self, Call, Seen, Stage, NUMBER_MAX};
+use crate::logic::bluetooth::call::{self, Call, Seen, Stage};
 use crate::log::Log;
 
-/// The call, for the display task.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Now {
-    pub stage: Stage,
-    /// How long it has been on, in seconds.
-    pub seconds: u32,
-    pub number: [u8; NUMBER_MAX],
-    pub number_len: u8,
-    pub sound_here: bool,
-    /// What became of that sound on the watch.
-    pub sound: Sound,
-}
-
-/// What the watch does with a call's sound.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Sound {
-    /// Codec and amplifier are not up (yet).
-    Off,
-    /// The call is heard on the watch.
-    On,
-    /// They could not be brought up.
-    Failed,
-}
-
-/// What is told about the call: a state on the bus, so the display
-/// task is woken when a call comes in, changes or ends.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Told {
-    stage: Stage,
-    /// When the call came on, in seconds since the start.
-    since: u32,
-    number: [u8; NUMBER_MAX],
-    number_len: u8,
-    sound_here: bool,
-    sound: Sound,
-}
-
-static TOLD: bus::State<Told, 1> = bus::State::new(Told { stage: Stage::None, since: 0, number: [0; NUMBER_MAX], number_len: 0, sound_here: false, sound: Sound::Off });
-/// What the wearer asked for on the call's page.
-static ANSWER: AtomicBool = AtomicBool::new(false);
-static HANG_UP: AtomicBool = AtomicBool::new(false);
 /// The chip was set up afresh: it has no connection and no call.
 static CHIP_FRESH: AtomicBool = AtomicBool::new(false);
 
-/// The call there is, if any (the display task).
-pub fn now() -> Option<Now> {
-    let told = TOLD.get();
-    if told.stage == Stage::None {
-        return None;
-    }
-    let seconds = if told.stage == Stage::Active { (Instant::now().as_secs() as u32).saturating_sub(told.since) } else { 0 };
-    Some(Now { stage: told.stage, seconds, number: told.number, number_len: told.number_len, sound_here: told.sound_here, sound: told.sound })
-}
-
-/// For the task that shows the call: a reader that is woken when what
-/// is told about it changes.
-pub fn watch() -> Option<bus::Watcher<Told, 1>> {
-    TOLD.watch()
-}
-
 /// Say what became of the call's sound on the watch (the main loop).
-pub fn set_sound(sound: Sound) {
-    let told = TOLD.get();
+pub fn set_sound(sound: CallSound) {
+    let told = CALL.get();
     if told.sound != sound {
-        TOLD.set(Told { sound, ..told });
+        CALL.set(CallState { sound, ..told });
         crate::hal::wake::nudge();
     }
-}
-
-/// Answer the call that comes in (the display task).
-pub fn answer() {
-    ANSWER.store(true, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-/// End the call, or turn down the one that comes in (the display task).
-pub fn hang_up() {
-    HANG_UP.store(true, Ordering::Relaxed);
-    crate::hal::wake::nudge();
 }
 
 /// The chip has been set up afresh.
@@ -135,9 +66,9 @@ impl Calls {
 
     /// Hand what changed to the display task.
     fn publish(&self, before: &Call) {
-        let told = TOLD.get();
+        let told = CALL.get();
         let since = if self.call.stage != before.stage && self.call.stage == Stage::Active { Instant::now().as_secs() as u32 } else { told.since };
-        TOLD.set(Told { stage: self.call.stage, since, number: self.call.number, number_len: self.call.number_len, sound_here: self.call.sound_here, sound: told.sound });
+        CALL.set(CallState { stage: self.call.stage, since, number: self.call.number, number_len: self.call.number_len, sound_here: self.call.sound_here, sound: told.sound });
         if self.call != *before {
             crate::hal::wake::nudge();
         }
@@ -195,8 +126,14 @@ impl Calls {
                 let _ = writeln!(log.stamp(), "calls: the phone is told that the sound is here, and volume step {}: {}", self.call.level, if sent { "sent" } else { "NOT sent" });
             }
         }
-        let answer = ANSWER.swap(false, Ordering::Relaxed);
-        let hang_up = HANG_UP.swap(false, Ordering::Relaxed);
+        // What was asked for since the last pass (`bus::bluetooth`).
+        let (mut answer, mut hang_up) = (false, false);
+        while let Some(request) = take_call_request() {
+            match request {
+                CallRequest::Answer => answer = true,
+                CallRequest::HangUp => hang_up = true,
+            }
+        }
         if !(answer || hang_up) || !link.is_open() {
             return fresh;
         }

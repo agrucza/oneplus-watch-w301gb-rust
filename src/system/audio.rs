@@ -189,7 +189,8 @@ impl Sound {
         // it back or the call is over. A watch sound that is playing
         // is cut first; none starts while the call's sound is here.
         {
-            use crate::system::bluetooth::calls::{set_sound, Sound};
+            use crate::bus::bluetooth::CallSound as Sound;
+            use crate::system::bluetooth::calls::set_sound;
             let wanted = server.calls.voice();
             if wanted.is_none() {
                 self.voice_tried = false;

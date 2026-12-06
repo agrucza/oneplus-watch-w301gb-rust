@@ -86,15 +86,17 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // over the page it came up over is back.
         {
             use crate::logic::bluetooth::call::Stage;
-            use crate::system::bluetooth::calls::Sound;
-            let now = crate::system::bluetooth::calls::now().map(|now| {
+            use crate::bus::bluetooth::CallSound as Sound;
+            let now = Some(crate::bus::bluetooth::CALL.get()).filter(|call| call.stage != Stage::None).map(|now| {
+                // How long it has been on, in seconds.
+                let seconds = if now.stage == Stage::Active { (Instant::now().as_secs() as u32).saturating_sub(now.since) } else { 0 };
                 let sound = match (now.sound_here, now.sound) {
                     (false, _) => call::Sound::Phone,
                     (true, Sound::Off) => call::Sound::Coming,
                     (true, Sound::On) => call::Sound::Watch,
                     (true, Sound::Failed) => call::Sound::Failed,
                 };
-                call::View { incoming: now.stage == Stage::Incoming, seconds: now.seconds, number: now.number, number_len: now.number_len, sound }
+                call::View { incoming: now.stage == Stage::Incoming, seconds, number: now.number, number_len: now.number_len, sound }
             });
             // The running time only matters while it is looked at.
             let shown = screen.page == Page::Call && screen.visible;

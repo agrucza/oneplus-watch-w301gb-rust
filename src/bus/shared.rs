@@ -132,7 +132,7 @@ pub fn take_lost() -> u32 {
 /// The display task's ear: what it is woken by while it waits.
 pub struct Inbox {
     transfer: Option<bus::Watcher<Option<crate::logic::transfer::Progress>, 1>>,
-    call: Option<bus::Watcher<crate::system::bluetooth::calls::Told, 1>>,
+    call: Option<bus::Watcher<bus::bluetooth::CallState, 1>>,
 }
 
 impl Inbox {
@@ -140,7 +140,7 @@ impl Inbox {
     pub fn new() -> Self {
         Self {
             transfer: crate::system::bluetooth::pc::progress::watch(),
-            call: crate::system::bluetooth::calls::watch(),
+            call: bus::bluetooth::CALL.watch(),
         }
     }
 
