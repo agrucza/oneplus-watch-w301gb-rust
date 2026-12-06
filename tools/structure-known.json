@@ -10,7 +10,6 @@
   "src/system/bluetooth/calls.rs": 1,
   "src/system/bluetooth/music.rs": 12,
   "src/system/bluetooth/pairing.rs": 14,
-  "src/system/bluetooth/pc/progress.rs": 3,
   "src/system/bluetooth/search.rs": 14,
   "src/system/bluetooth/tone.rs": 1,
   "src/system/clock.rs": 1,
@@ -29,7 +28,6 @@
  "layers": {
   "src/bus/mod.rs -> hal": 1,
   "src/bus/shared.rs -> drivers": 1,
-  "src/bus/shared.rs -> system": 1,
   "src/bus/shared.rs -> ui": 1,
   "src/drivers/audio.rs -> system": 1,
   "src/system/input.rs -> ui": 1,
@@ -46,8 +44,8 @@
   "src/ui/display/picture.rs -> system": 1,
   "src/ui/display/task.rs -> boot": 1,
   "src/ui/display/task.rs -> hal": 1,
-  "src/ui/display/task.rs -> system": 28,
-  "src/ui/display/wishes.rs -> system": 9,
+  "src/ui/display/task.rs -> system": 25,
+  "src/ui/display/wishes.rs -> system": 7,
   "src/ui/gestures.rs -> drivers": 1,
   "src/ui/screens/gps.rs -> drivers": 1
  },

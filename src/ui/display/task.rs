@@ -135,11 +135,12 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         }
         // A transfer over Bluetooth is shown as long as it lasts, with
         // the display lit, whatever was on it; afterwards the face.
-        match crate::system::bluetooth::pc::progress::now() {
+        let transfer = crate::bus::bluetooth::TRANSFER.get().now;
+        match transfer.map(|progress| (progress.what, progress.percent)) {
             Some(now) => {
                 if screen.transfer != Some(now) {
                     screen.transfer = Some(now);
-                    tell(&mut screen.transfer_screen, Told::Transfer(crate::system::bluetooth::pc::progress::progress()), &mut screen.t.changes[Page::Transfer.index()]);
+                    tell(&mut screen.transfer_screen, Told::Transfer(transfer), &mut screen.t.changes[Page::Transfer.index()]);
                     screen.changed = true;
                 }
                 screen.active_at = Instant::now();
@@ -164,7 +165,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // New devices can find the watch while the pairing page is
         // shown, and while a device that asked there is put to the
         // wearer.
-        let asked = crate::system::bluetooth::pc::progress::now().is_some_and(|(what, _)| what == crate::logic::transfer::Transfer::OfferedPairing);
+        let asked = transfer.is_some_and(|progress| progress.what == crate::logic::transfer::Transfer::OfferedPairing);
         crate::system::bluetooth::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
         // The chip may pair only while one of the two pages that pair
         // is shown, or that question (`system::bluetooth::pairing`).

@@ -76,7 +76,7 @@ pub(crate) async fn main_loop(
         // controller nor the display, nor the task that draws.
         if presses[0].is_some() && crate::system::bluetooth::pc::progress::now().is_some_and(|(what, _)| what.is_offer()) {
             let _ = writeln!(log.stamp(), "button: the offered transfer is accepted");
-            crate::system::bluetooth::pc::progress::decide(true);
+            crate::bus::bluetooth::ask_transfer(crate::bus::bluetooth::TransferRequest::Answer(true));
             presses[0] = None;
         }
         // A question that comes up over Bluetooth is felt: it waits

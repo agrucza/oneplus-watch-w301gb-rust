@@ -138,10 +138,10 @@ impl Display {
                     }
                 }
             }
-            Wish::Answer(accept) => crate::system::bluetooth::pc::progress::decide(accept),
+            Wish::Answer(accept) => crate::bus::bluetooth::ask_transfer(crate::bus::bluetooth::TransferRequest::Answer(accept)),
             Wish::CancelTransfer => {
                 let _ = writeln!(log.stamp(), "transfer: ended by a tap on the watch");
-                crate::system::bluetooth::pc::progress::cancel();
+                crate::bus::bluetooth::ask_transfer(crate::bus::bluetooth::TransferRequest::End);
             }
             Wish::Open(page) => {
                 if page == Page::Devices {

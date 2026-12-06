@@ -2,25 +2,20 @@
 //! set by the PC's server, shown by the display task, which can also
 //! answer a question and ask for a transfer to be ended.
 //!
-//! What is under way is a state on the bus, so the display task is
-//! woken when it begins, moves on and ends. The wearer's answer and
-//! the request to end are flags the server looks up on its next step.
+//! What is under way is a state on the bus (`bus::bluetooth::TRANSFER`),
+//! so the display task is woken when it begins, moves on and ends. The
+//! wearer's answer and the request to end come as requests on the bus;
+//! they are taken when the server looks for them, and kept in the state
+//! until the next thing begins.
 
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-
-use crate::bus;
+use crate::bus::bluetooth::{take_transfer_request, TransferRequest, TransferState, TRANSFER};
 use crate::logic::transfer::{Progress, Transfer};
 
-static NOW: bus::State<Option<Progress>, 1> = bus::State::new(None);
-static CANCEL: AtomicBool = AtomicBool::new(false);
-/// The answer to an offer: 0 none yet, 1 accepted, 2 denied.
-static DECISION: AtomicU8 = AtomicU8::new(0);
-
 /// Something has begun; it has no answer and no request to end it yet.
+/// What was asked before it began is not meant for it.
 fn begun(progress: Progress) {
-    CANCEL.store(false, Ordering::Relaxed);
-    DECISION.store(0, Ordering::Relaxed);
-    NOW.set(Some(progress));
+    while take_transfer_request().is_some() {}
+    TRANSFER.set(TransferState { now: Some(progress), answer: None, end_asked: false });
 }
 
 /// Say that `transfer` has begun.
@@ -41,52 +36,42 @@ pub fn begin_pairing(number: u32) {
 
 /// Say how far it is: `done` of `total` bytes.
 pub fn at(done: usize, total: usize) {
-    if let Some(progress) = NOW.get() {
-        NOW.set(Some(progress.at(done, total)));
+    let state = TRANSFER.get();
+    if let Some(progress) = state.now {
+        TRANSFER.set(TransferState { now: Some(progress.at(done, total)), ..state });
     }
 }
 
 /// Say that it is over, however it went.
 pub fn end() {
-    NOW.set(None);
-}
-
-/// What is under way, in full.
-pub fn progress() -> Option<Progress> {
-    NOW.get()
+    TRANSFER.set(TransferState { now: None, ..TRANSFER.get() });
 }
 
 /// The transfer under way and how many percent of it are through.
 pub fn now() -> Option<(Transfer, u8)> {
-    NOW.get().map(|progress| (progress.what, progress.percent))
+    TRANSFER.get().now.map(|progress| (progress.what, progress.percent))
 }
 
-/// For the task that shows it: a reader that is woken when what is
-/// under way changes.
-pub fn watch() -> Option<bus::Watcher<Option<Progress>, 1>> {
-    NOW.watch()
-}
-
-/// Answer the offer on the display: accept it or deny it.
-pub fn decide(accept: bool) {
-    DECISION.store(if accept { 1 } else { 2 }, Ordering::Relaxed);
+/// Take what the wearer has asked for since the last look, and return
+/// the state with it.
+fn heard() -> TransferState {
+    let mut state = TRANSFER.get();
+    while let Some(request) = take_transfer_request() {
+        match request {
+            TransferRequest::Answer(accept) => state.answer = Some(accept),
+            TransferRequest::End => state.end_asked = true,
+        }
+    }
+    TRANSFER.set(state);
+    state
 }
 
 /// The answer to the offer, once there is one.
 pub fn decision() -> Option<bool> {
-    match DECISION.load(Ordering::Relaxed) {
-        1 => Some(true),
-        2 => Some(false),
-        _ => None,
-    }
-}
-
-/// Ask for the transfer under way to be ended.
-pub fn cancel() {
-    CANCEL.store(true, Ordering::Relaxed);
+    heard().answer
 }
 
 /// Whether ending was asked for since the transfer began.
 pub fn cancelled() -> bool {
-    CANCEL.load(Ordering::Relaxed)
+    heard().end_asked
 }

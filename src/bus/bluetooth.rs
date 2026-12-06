@@ -7,6 +7,7 @@
 
 use crate::bus::{wake_main, Commands, State};
 use crate::logic::bluetooth::call::{Stage, NUMBER_MAX};
+use crate::logic::transfer::Progress;
 
 /// How far a sound sent to headphones is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,4 +98,45 @@ pub fn ask_call(request: CallRequest) {
 /// The next request for the calls unit, if one waits (the main task).
 pub fn take_call_request() -> Option<CallRequest> {
     CALL_REQUESTS.take()
+}
+
+/// What goes over Bluetooth right now or is asked of the wearer, and
+/// what the wearer has said to it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TransferState {
+    /// The transfer or question there is, if any.
+    pub now: Option<Progress>,
+    /// The wearer's answer to the question since it began: accepted or
+    /// denied.
+    pub answer: Option<bool>,
+    /// The wearer asked for it to be ended since it began.
+    pub end_asked: bool,
+}
+
+/// Written by `system::bluetooth::pc::progress`. The display task
+/// waits for its changes, so a transfer or a question lights a dark
+/// display.
+pub static TRANSFER: State<TransferState, 1> = State::new(TransferState { now: None, answer: None, end_asked: false });
+
+/// What the wearer says to a transfer or a question.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TransferRequest {
+    /// The answer to a question: accept it or deny it.
+    Answer(bool),
+    /// End the transfer under way.
+    End,
+}
+
+static TRANSFER_REQUESTS: Commands<TransferRequest, 4> = Commands::new();
+
+/// Hand a request to the unit that keeps the transfer's progress (the
+/// display task; the main task for the button). The main task is not
+/// woken: the PC's server looks on its next step.
+pub fn ask_transfer(request: TransferRequest) {
+    let _ = TRANSFER_REQUESTS.send(request);
+}
+
+/// The next request about the transfer, if one waits (the main task).
+pub fn take_transfer_request() -> Option<TransferRequest> {
+    TRANSFER_REQUESTS.take()
 }

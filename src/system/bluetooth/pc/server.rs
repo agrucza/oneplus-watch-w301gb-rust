@@ -451,7 +451,7 @@ impl Server {
     /// Wait up to 20 ms for a packet from the Bluetooth chip and deal with
     /// it. An install or a return request ends in a reset from in here.
     pub async fn step(&mut self, link: &mut Link, wait: Duration, log: &mut Log) -> Activity {
-        // The package was ended on the watch (`progress::cancel`).
+        // The package was ended on the watch (`bus::bluetooth::TransferRequest::End`).
         if let State::Receiving { total, received } = self.state {
             if progress::cancelled() {
                 let _ = writeln!(log.stamp(), "ota: transfer ended on the watch at {} of {} bytes", received, total);
