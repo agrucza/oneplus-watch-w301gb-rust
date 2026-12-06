@@ -5,7 +5,6 @@
 use core::fmt::Write;
 
 use embassy_executor::Spawner;
-use embassy_time::Instant;
 
 use crate::board::Board;
 use crate::boot::{faults, ticket, watchdog};
@@ -19,7 +18,8 @@ use crate::system::{bluetooth, clock, storage};
 use crate::system::storage::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::storage::settings_file;
 use crate::system::main_loop::main_loop;
-use crate::system::sensors::{Sensors, LIGHT_FIRST_READING};
+use crate::system::i2c2_parts::I2c2Parts;
+use crate::system::light::Light;
 use crate::ui::display::{display_task, Display};
 
 /// Volume the update package and the installed image file live on.
@@ -151,30 +151,13 @@ pub async fn run(spawner: Spawner, board: Board) {
         });
         let light = light::LightSensor::start(&mut bus, factor, &mut log).await;
         let _ = log.flush();
-        let sensors = Sensors {
-            bus,
-            audio,
-            image: image_partition,
-            light,
-            last_raw: None,
-            last_lux: None,
-            ready_at: Instant::now() + LIGHT_FIRST_READING,
-            read_at: None,
-            light_nothing: 0,
-            light_restart_due: false,
-            light_restarts: 0,
-            light_resting: false,
-            light_rests: 0,
-            logged_for: None,
-            logged: 0,
-            brightest: 0,
-        };
+        let parts = I2c2Parts { bus, audio, image: image_partition, light: Light::new(light) };
         let buttons = buttons::Buttons::start(board.upper_button);
         if let Some(mut server) = Server::new(image_partition) {
             // An image a PC has reached before books itself again from
             // here on, without waiting for a PC.
             server.stay_if_reached(&mut log);
-            main_loop(link, server, apollo, buttons, has_screen, sensors).await;
+            main_loop(link, server, apollo, buttons, has_screen, parts).await;
         }
     }
 

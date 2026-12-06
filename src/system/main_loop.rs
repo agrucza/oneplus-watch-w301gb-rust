@@ -22,13 +22,13 @@ use crate::system::housekeeping::Housekeeping;
 use crate::system::bluetooth::link_care::LinkCare;
 use crate::system::alert;
 use crate::system::power::PowerOff;
-use crate::system::sensors::Sensors;
+use crate::system::i2c2_parts::I2c2Parts;
 use crate::system::audio::Sound;
 use crate::logic::audio::sounds;
 use crate::logic::alert as alerts;
 
 /// Everything besides the display, once the hardware is up: the Apollo,
-/// Bluetooth, the buttons, the sensors and the log file. Each pass takes
+/// Bluetooth, the buttons, the light sensor and the log file. Each pass takes
 /// at most about 20 ms unless a packet is being dealt with. Ends only in a
 /// reset: an installed update, a return to the stock firmware, or the
 /// watchdog.
@@ -38,7 +38,7 @@ pub(crate) async fn main_loop(
     mut apollo: Option<apollo::Apollo>,
     mut buttons: buttons::Buttons,
     has_screen: bool,
-    mut sensors: Sensors,
+    mut parts: I2c2Parts,
 ) -> ! {
     let mut log = Log::get();
     let mut heart = Heart::new();
@@ -61,8 +61,8 @@ pub(crate) async fn main_loop(
             }
         }
 
-        let lux = if server.transferring() { None } else { sensors.poll(&mut log) };
-        sensors.restore_light(&mut log).await;
+        let lux = if server.transferring() { None } else { parts.poll_light(&mut log) };
+        parts.restore_light(&mut log).await;
 
         care.retry(&mut link, &mut log).await;
 
@@ -123,14 +123,14 @@ pub(crate) async fn main_loop(
         if let (Some(settings), Some(partition)) = (shared::take_changed_settings(), crate::system::storage::files()) {
             settings_file::save(partition, &settings, &mut log);
         }
-        sound.tend(&mut server, &mut link, &mut sensors, apollo.as_mut(), &mut log).await;
-        let sounding = sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
-        power_off.tend(battery.take_empty_off(), apollo.as_mut(), &mut sensors, now, &mut log).await;
+        sound.tend(&mut server, &mut link, &mut parts, apollo.as_mut(), &mut log).await;
+        let sounding = parts.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
+        power_off.tend(battery.take_empty_off(), apollo.as_mut(), &mut parts, now, &mut log).await;
         // What the display task needs to know, and what happened for it.
         if has_screen {
             shared::set_state(shared::State {
                 readings: apollo.as_ref().map(|a| a.readings),
-                lux: sensors.last_lux,
+                lux: parts.light.last_lux,
                 pc_connected: server.connected,
                 phone_connected: server.reconnect.connected(),
                 audio_connected: server.search.audio_connected(),
@@ -220,7 +220,7 @@ pub(crate) async fn main_loop(
         if let Some(files) = crate::system::storage::files() {
             let step = shared::settings().volume.min(3) as usize;
             let headphones = (crate::system::bluetooth::tone::HEADPHONES[step], crate::system::bluetooth::search::remote().0);
-            server.music.poll(&mut link, sensors.image, files, crate::system::bluetooth::search::connected(), crate::system::bluetooth::search::handle(), headphones, &mut log).await;
+            server.music.poll(&mut link, parts.image, files, crate::system::bluetooth::search::connected(), crate::system::bluetooth::search::handle(), headphones, &mut log).await;
         }
         care.silent_caller(activity, &mut link, &mut server, &mut log).await;
         keep.save_log_when_idle(activity == Activity::Idle && !server.transferring(), &mut log);

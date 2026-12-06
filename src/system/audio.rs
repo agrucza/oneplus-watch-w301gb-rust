@@ -14,7 +14,7 @@ use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::system::clock;
 use crate::system::bluetooth::pc::server::Server;
-use crate::system::sensors::Sensors;
+use crate::system::i2c2_parts::I2c2Parts;
 use crate::logic::audio::sounds;
 
 /// How often the watch vibrates for a call that comes in: two pulses
@@ -66,7 +66,7 @@ impl Sound {
     }
 
     /// On every pass.
-    pub(crate) async fn tend(&mut self, server: &mut Server, link: &mut Link, sensors: &mut Sensors, mut apollo: Option<&mut Apollo>, log: &mut Log) {
+    pub(crate) async fn tend(&mut self, server: &mut Server, link: &mut Link, parts: &mut I2c2Parts, mut apollo: Option<&mut Apollo>, log: &mut Log) {
         // A call that comes in: the watch rings and vibrates until it
         // is answered or gone, except in the quiet hours (the user's
         // decisions). The ring is the watch's own sound for a call,
@@ -100,7 +100,7 @@ impl Sound {
                 self.event = None;
                 if self.to_headphones {
                     server.tone.cut();
-                } else if sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing() && !audio.in_voice()) {
+                } else if parts.audio.as_ref().is_some_and(|(audio, _)| audio.playing() && !audio.in_voice()) {
                     audio::cut();
                 }
                 if let Some(apollo) = apollo.as_mut() {
@@ -128,7 +128,7 @@ impl Sound {
                 self.to_headphones = false;
                 shared::set_playing(None);
             }
-            let playing = self.to_headphones || sensors.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
+            let playing = self.to_headphones || parts.audio.as_ref().is_some_and(|(audio, _)| audio.playing());
             let start = match (tapped, playing) {
                 (Some(_), true) => {
                     if self.to_headphones {
@@ -149,7 +149,7 @@ impl Sound {
             let start = match start {
                 Some(n) if n < sounds::SOUNDS.len() && crate::system::bluetooth::search::connected() && !server.music.active() => {
                     let volume = crate::system::bluetooth::tone::HEADPHONES[settings.volume.min(3) as usize];
-                    if server.tone.start(link, sensors.image, sounds::SOUNDS[n].1, volume, crate::system::bluetooth::search::remote().0, log).await {
+                    if server.tone.start(link, parts.image, sounds::SOUNDS[n].1, volume, crate::system::bluetooth::search::remote().0, log).await {
                         self.to_headphones = true;
                         shared::set_playing(Some(n));
                         None
@@ -160,16 +160,16 @@ impl Sound {
                 other => other,
             };
             if let Some(n) = start {
-                match (sensors.audio.as_mut(), crate::system::storage::files()) {
+                match (parts.audio.as_mut(), crate::system::storage::files()) {
                     (Some((audio, awake)), Some(files)) => {
                         // The codec's mixer value: from the stock speaker
                         // test's own, in steps of 6 dB up to 4 dB below full.
                         let volume = audio::VOLUME_QUIET + 12 * settings.volume.min(3) as u32;
                         let started = if n == sounds::RECORD {
-                            audio.record(awake, &mut sensors.bus, sensors.image, files, log).await
+                            audio.record(awake, &mut parts.bus, parts.image, files, log).await
                         } else {
                             let sound = if n == sounds::REPLAY { audio::Sound::Recording } else { audio::Sound::File(sounds::SOUNDS[n % sounds::SOUNDS.len()].1) };
-                            audio.start(awake, &mut sensors.bus, sensors.image, files, sound, volume, log).await
+                            audio.start(awake, &mut parts.bus, parts.image, files, sound, volume, log).await
                         };
                         if started {
                             // The recording's row shows both its halves.
@@ -194,14 +194,14 @@ impl Sound {
                 self.voice_tried = false;
                 self.voice_level = None;
             }
-            if let (Some((audio, awake)), Some(files)) = (sensors.audio.as_mut(), crate::system::storage::files()) {
+            if let (Some((audio, awake)), Some(files)) = (parts.audio.as_mut(), crate::system::storage::files()) {
                 match wanted {
                     Some((wide, level)) if !audio.in_voice() && !self.voice_tried => {
                         if audio.playing() {
                             audio::cut();
                         } else {
                             self.voice_tried = true;
-                            let up = audio.voice(awake, &mut sensors.bus, sensors.image, files, wide, level, log).await;
+                            let up = audio.voice(awake, &mut parts.bus, parts.image, files, wide, level, log).await;
                             self.voice_level = up.then_some(level);
                             set_sound(if up { Sound::On } else { Sound::Failed });
                             let _ = log.flush();
@@ -212,7 +212,7 @@ impl Sound {
                         self.voice_level = Some(level);
                     }
                     None if audio.in_voice() => {
-                        audio.stop(awake, &mut sensors.bus, log);
+                        audio.stop(awake, &mut parts.bus, log);
                         let _ = log.flush();
                     }
                     _ => {}
@@ -223,7 +223,7 @@ impl Sound {
             }
         }
         if let Some(outcome) = audio::finished() {
-            if let Some((audio, awake)) = sensors.audio.as_mut() {
+            if let Some((audio, awake)) = parts.audio.as_mut() {
                 if outcome.recorded {
                     let _ = writeln!(
                         log.stamp(),
@@ -250,7 +250,7 @@ impl Sound {
                         if outcome.failed { "; it FAILED (no clock from the codec, or the file)" } else { "" }
                     );
                 }
-                audio.stop(awake, &mut sensors.bus, log);
+                audio.stop(awake, &mut parts.bus, log);
             }
             shared::set_playing(None);
             let _ = log.flush();

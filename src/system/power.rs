@@ -9,7 +9,7 @@ use embassy_time::Instant;
 use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
 use crate::log::Log;
-use crate::system::sensors::Sensors;
+use crate::system::i2c2_parts::I2c2Parts;
 use crate::ui::controls::Action;
 
 /// How long after the message to the Apollo the STM32 switches itself
@@ -36,7 +36,7 @@ impl PowerOff {
     /// On every pass. `empty` says that the time to switch off for an
     /// empty battery has come. Does not return once the STM32's own
     /// moment has come.
-    pub(crate) async fn tend(&mut self, empty: bool, mut apollo: Option<&mut Apollo>, sensors: &mut Sensors, now: Instant, log: &mut Log) {
+    pub(crate) async fn tend(&mut self, empty: bool, mut apollo: Option<&mut Apollo>, parts: &mut I2c2Parts, now: Instant, log: &mut Log) {
         let now_ms = now.as_millis();
         if shared::take_power_off() || empty {
             let sent = match apollo.as_mut() {
@@ -68,8 +68,8 @@ impl PowerOff {
         if self.at.is_some_and(|at| now_ms >= at) {
             // What sounds is taken down first: the amplifier muted and
             // powered down, the supplies off.
-            if let Some((audio, awake)) = sensors.audio.as_mut() {
-                audio.stop(awake, &mut sensors.bus, log);
+            if let Some((audio, awake)) = parts.audio.as_mut() {
+                audio.stop(awake, &mut parts.bus, log);
             }
             crate::system::stay::settle(log);
             let _ = writeln!(log.stamp(), "power: entering the STM32's Shutdown mode");
