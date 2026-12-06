@@ -2713,7 +2713,7 @@ domain empty the bootloader only selects the crystal as the clock's
 source (`0x0800C932`; neither the crystal nor the clock is switched
 on), and the app switches the crystal on as an oscillator at the lowest
 drive, waits up to 5 s for it (`0x0804DF4A`, `0x0806B184`) and switches
-the clock on (`0x0804C33E`). `hal::clocks::adopt_low_speed_clocks`
+the clock on (`0x0804C33E`). `hal::clock_tree::adopt_low_speed_clocks`
 described what it found to the HAL, which was "no clock".
 
 First try, on the watch twice: the HAL asked for the stock app's

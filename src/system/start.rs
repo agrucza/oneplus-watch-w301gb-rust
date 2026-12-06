@@ -11,7 +11,7 @@ use crate::board::Board;
 use crate::boot::{faults, ticket, watchdog};
 use crate::bus::shared;
 use crate::drivers::{apollo, audio, buttons, light, panel, psram, touch};
-use crate::hal::{clocks, sdmmc};
+use crate::hal::{clock_tree, sdmmc};
 use crate::log::Log;
 use crate::system::bluetooth::pc::server::Server;
 use crate::system::storage::factory_file;
@@ -60,7 +60,7 @@ pub async fn run(spawner: Spawner, board: Board) {
     }
     faults::write_reset_cause(log.stamp());
     faults::write_last_fault(&mut log);
-    clocks::log_state(&mut log);
+    clock_tree::log_state(&mut log);
     clock::start(&mut log);
     clock::restore(&mut log);
     if let Err(step) = log.flush() {

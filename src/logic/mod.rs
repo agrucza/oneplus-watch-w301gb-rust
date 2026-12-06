@@ -4,6 +4,7 @@
 
 pub mod alert;
 pub mod apps;
+pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
 pub mod clock_file;
@@ -16,7 +17,5 @@ pub mod font_data;
 pub mod heart;
 pub mod playlist;
 pub mod settings;
-pub mod sounds;
 pub mod stay;
 pub mod transfer;
-pub mod wav;

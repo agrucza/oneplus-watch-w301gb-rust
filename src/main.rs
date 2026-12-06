@@ -81,9 +81,9 @@ async fn main(spawner: Spawner) {
     // 3:log/ota.log: 129 begun, 130 the crystal runs, 131 it does not,
     // 132 the clock counts, 133 it does not), since nothing else can be
     // written this early.
-    if !hal::clocks::low_speed_clock_runs() {
+    if !hal::clock_tree::low_speed_clock_runs() {
         let _ = ticket::report(ticket::STAGE_BOOTED, 1);
-        let crystal = hal::clocks::start_low_speed_clock();
+        let crystal = hal::clock_tree::start_low_speed_clock();
         let _ = ticket::report(ticket::STAGE_BOOTED, if crystal { 2 } else { 3 });
         if crystal {
             let clock = hal::rtc::start();
@@ -92,8 +92,8 @@ async fn main(spawner: Spawner) {
     }
 
     let mut config = Config::default();
-    config.rcc.ls = hal::clocks::adopt_low_speed_clocks();
-    hal::clocks::configure(&mut config);
+    config.rcc.ls = hal::clock_tree::adopt_low_speed_clocks();
+    hal::clock_tree::configure(&mut config);
     // No debug clocks in the low-power modes (the stock app clears the
     // same register before it stops).
     config.enable_debug_during_sleep = false;

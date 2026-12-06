@@ -84,7 +84,7 @@ pub enum Told<'a> {
     StepGoal(u32),
     /// Who is connected over Bluetooth.
     Links(Links),
-    /// The sound that plays, as a number in `logic::sounds`.
+    /// The sound that plays, as a number in `logic::audio::sounds`.
     Playing(Option<usize>),
     /// How far a pairing is.
     Pairing(pair::View),
@@ -152,7 +152,7 @@ pub enum Wish {
     Player(PlayerWish),
     /// The watch's volume setting to this step.
     Volume(u8),
-    /// Play this sound of `logic::sounds`, or end the one that plays.
+    /// Play this sound of `logic::audio::sounds`, or end the one that plays.
     Sound(usize),
     /// Go to another screen.
     Open(Page),

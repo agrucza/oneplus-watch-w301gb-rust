@@ -18,13 +18,13 @@ use crate::system::days::Days;
 use crate::system::storage::settings_file;
 use crate::system::heart::Heart;
 use crate::system::input::Input;
-use crate::system::keeping::Keeping;
+use crate::system::housekeeping::Housekeeping;
 use crate::system::bluetooth::link_care::LinkCare;
-use crate::system::notice;
+use crate::system::alert;
 use crate::system::power::PowerOff;
 use crate::system::sensors::Sensors;
-use crate::system::sound::Sound;
-use crate::logic::sounds;
+use crate::system::audio::Sound;
+use crate::logic::audio::sounds;
 use crate::logic::alert as alerts;
 
 /// Everything besides the display, once the hardware is up: the Apollo,
@@ -50,7 +50,7 @@ pub(crate) async fn main_loop(
     // The question over Bluetooth the motor last pulsed for.
     let mut question_felt: Option<crate::logic::transfer::Transfer> = None;
     let mut care = LinkCare::new();
-    let mut keep = Keeping::new();
+    let mut keep = Housekeeping::new();
     crate::hal::wake::start();
     loop {
         // The Apollo's handshake cannot wait long, so look after it on every
@@ -111,7 +111,7 @@ pub(crate) async fn main_loop(
                 Action::Restart => {
                     // The way out, done here and not by the display task.
                     let _ = writeln!(log.stamp(), "button: restarting");
-                    crate::system::bluetooth::pc::server::settle(&mut log);
+                    crate::system::stay::settle(&mut log);
                     let _ = log.flush();
                     crate::hal::rtc::reset_on_the_second();
                 }
@@ -164,19 +164,19 @@ pub(crate) async fn main_loop(
                 apollo.set_compass(shared::compass());
                 apollo.set_gps(shared::gps());
                 // The Apollo only says so: telling the wearer is ours
-                // (`notice::tell`). The reminder to move, the day's goal
+                // (`alert::tell`). The reminder to move, the day's goal
                 // in steps reached, and a heart rate that stays high at
                 // rest (`messages::heart_monitor`).
                 if apollo.take_move_reminder() {
-                    notice::tell(apollo, alerts::Kind::Move, &settings, &mut log).await;
+                    alert::tell(apollo, alerts::Kind::Move, &settings, &mut log).await;
                     sound.event(sounds::MESSAGE);
                 }
                 if apollo.take_goal_reached() {
-                    notice::tell(apollo, alerts::Kind::GoalReached, &settings, &mut log).await;
+                    alert::tell(apollo, alerts::Kind::GoalReached, &settings, &mut log).await;
                     sound.event(sounds::MESSAGE);
                 }
                 if apollo.take_heart_warning().is_some() {
-                    notice::tell(apollo, alerts::Kind::HighHeart, &settings, &mut log).await;
+                    alert::tell(apollo, alerts::Kind::HighHeart, &settings, &mut log).await;
                     sound.event(sounds::MESSAGE);
                 }
                 if let Some(sound_for_it) = battery.tend(apollo, &settings, &mut log).await {

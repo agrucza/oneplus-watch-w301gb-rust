@@ -2209,7 +2209,7 @@ mod menu {
 
 #[cfg(test)]
 mod wav {
-    use crate::logic::wav::{parse, Wav};
+    use crate::logic::audio::wav::{parse, Wav};
 
     fn bytes(hex: &str) -> Vec<u8> {
         (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect()
@@ -2260,7 +2260,7 @@ mod wav {
 
 #[cfg(test)]
 mod sounds {
-    use crate::logic::sounds::{RECORD, SOUNDS};
+    use crate::logic::audio::sounds::{RECORD, SOUNDS};
     use crate::ui::screens::sounds::{row_rect, tap_at};
     use crate::ui::theme::{C, SIZE};
 

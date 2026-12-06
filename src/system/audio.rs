@@ -15,7 +15,7 @@ use crate::log::Log;
 use crate::system::clock;
 use crate::system::bluetooth::pc::server::Server;
 use crate::system::sensors::Sensors;
-use crate::logic::sounds;
+use crate::logic::audio::sounds;
 
 /// How often the watch vibrates for a call that comes in: two pulses
 /// of 0.4 s each time.

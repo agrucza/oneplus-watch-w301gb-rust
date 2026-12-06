@@ -14,7 +14,7 @@ use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::system::bluetooth;
 use crate::system::bluetooth::pc::server::{Activity, Server};
-use crate::system::keeping::Keeping;
+use crate::system::housekeeping::Housekeeping;
 
 /// Whether the Bluetooth link sleeps and the processor may stop while it
 /// is dark and quiet.
@@ -150,7 +150,7 @@ impl LinkCare {
     /// With `quiet` worked out for this pass. True if the pass ended
     /// here, in a wait in which the processor could stop: the caller
     /// begins its next pass at once.
-    pub(crate) async fn rest(&mut self, quiet: bool, to_headphones: bool, link: &mut Link, server: &Server, keep: &mut Keeping, log: &mut Log) -> bool {
+    pub(crate) async fn rest(&mut self, quiet: bool, to_headphones: bool, link: &mut Link, server: &Server, keep: &mut Housekeeping, log: &mut Log) -> bool {
         // The Bluetooth link sleeps and the processor may stop, the way
         // the stock app does it (its routines at 0x080969B6 and
         // 0x08096A58; see `cypress::Link::close`): after a while of dark
@@ -270,7 +270,7 @@ impl LinkCare {
                 // would not settle before something wakes it.
                 if !keep.settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
                     keep.settled = true;
-                    crate::system::bluetooth::pc::server::settle(log);
+                    crate::system::stay::settle(log);
                 }
                 keep.save_clock_when_due(log);
                 // The log is written out now and then, awake.

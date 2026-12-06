@@ -78,7 +78,7 @@ use crate::drivers::light::I2c2Bus;
 use crate::drivers::psram;
 use crate::log::Log;
 use crate::system::storage::{self, Partition};
-use crate::logic::wav::{self, Wav};
+use crate::logic::audio::wav::{self, Wav};
 
 bind_interrupts!(struct Irqs {
     DMA2_CHANNEL1 => dma::InterruptHandler<peripherals::DMA2_CH1>;

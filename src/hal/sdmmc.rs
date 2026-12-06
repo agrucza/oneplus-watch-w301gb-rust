@@ -13,7 +13,7 @@
 //!
 //! Wiring (bootloader `HAL_MMC_MspInit`, 0x08007F66): CLK PC12, CMD PD2,
 //! D0..D3 PC8..PC11, all alternate function 12, pull-up, very high speed.
-//! Kernel clock: CLK48 = MSI 48 MHz (set up in `clocks`).
+//! Kernel clock: CLK48 = MSI 48 MHz (set up in `clock_tree`).
 
 use core::ptr::{read_volatile, write_volatile};
 
@@ -56,7 +56,7 @@ const ALL_FLAGS: u32 = 0x1FE0_0FFF;
 const CMDTRANS: u32 = 1 << 6;
 const CPSMEN: u32 = 1 << 12;
 
-const KERNEL_HZ: u32 = crate::hal::clocks::SDMMC_KERNEL_HZ;
+const KERNEL_HZ: u32 = crate::hal::clock_tree::SDMMC_KERNEL_HZ;
 
 /// The card clock in Hz, for the data timeouts.
 static CARD_HZ: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(12_000_000);

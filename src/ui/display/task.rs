@@ -358,7 +358,7 @@ fn power_do(choice: power::Choice, log: &mut Log) {
     match choice {
         power::Choice::Restart => {
             let _ = writeln!(log.stamp(), "power: restart chosen on the watch");
-            crate::system::bluetooth::pc::server::settle(log);
+            crate::system::stay::settle(log);
         }
         power::Choice::Stock => {
             let _ = writeln!(log.stamp(), "power: return to the stock firmware chosen on the watch");

@@ -11,10 +11,10 @@ use crate::drivers::apollo::Apollo;
 use crate::log::Log;
 use crate::system::clock;
 use crate::system::battery_life::{self, Estimate, Seen, Warning};
-use crate::system::notice;
+use crate::system::alert;
 use crate::logic::alert::{Alert, ChargeFault, Kind};
 use crate::logic::settings::Settings;
-use crate::logic::sounds;
+use crate::logic::audio::sounds;
 
 /// How long the notice of an empty battery stands before the watch
 /// switches itself off.
@@ -91,7 +91,7 @@ impl Battery {
         let fault = apollo.readings.charge_fault;
         if fault != self.faults_told {
             let _ = writeln!(log.stamp(), "charge fault: the Apollo's value is {:#04x}, it was {:#04x}", fault, self.faults_told);
-            let (at, quiet) = notice::stamp_and_quiet(settings);
+            let (at, quiet) = alert::stamp_and_quiet(settings);
             let mut any = false;
             for cause in ChargeFault::of(fault & !self.faults_told) {
                 any = true;
@@ -123,7 +123,7 @@ impl Battery {
         if let Some(warning) = battery_life::warning(percent, charging, &mut self.warned) {
             let critical = warning == Warning::Critical;
             let _ = writeln!(log.stamp(), "battery: {} %, the {} warning is given", percent, if critical { "critical" } else { "low" });
-            notice::tell(apollo, if critical { Kind::CriticalBattery } else { Kind::LowBattery }, settings, log).await;
+            alert::tell(apollo, if critical { Kind::CriticalBattery } else { Kind::LowBattery }, settings, log).await;
             sound = Some(sounds::LOW_BATTERY);
         }
         sound

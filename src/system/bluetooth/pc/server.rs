@@ -74,6 +74,7 @@ use crate::system::clock;
 use crate::log::Log;
 use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, system::bluetooth::pc::progress};
 use crate::logic::stay::{self, Mark};
+use crate::system::stay::{mark_read, mark_write, settle, MARK_FILE};
 use crate::boot::ticket;
 use crate::system::bluetooth::pc::package::{crc32_update, Package, PACKAGE_HEADER};
 use crate::logic::playlist;
@@ -219,39 +220,6 @@ pub struct Server {
 }
 
 use crate::boot::{kept, BUILD};
-
-/// The file with the mark that a PC has reached a build
-/// (`logic::stay`), beside the settings.
-const MARK_FILE: &str = "RUST.OK";
-
-fn mark_read(files: Partition) -> Option<Mark> {
-    let mut text = [0u8; stay::FILE_SIZE];
-    let (_, n) = own_files::read(files, MARK_FILE, &mut text).ok()?;
-    Mark::parse(&text[..n])
-}
-
-/// Write the mark and read it back. True if the file holds it.
-fn mark_write(files: Partition, mark: Mark) -> bool {
-    let mut text = [0u8; stay::FILE_SIZE];
-    let n = mark.text(&mut text);
-    let written = own_files::replace(files, MARK_FILE, &text[..n]);
-    written.is_ok() && mark_read(files) == Some(mark)
-}
-
-/// This start has settled, or the firmware is left in an orderly way:
-/// it no longer counts among the starts in a row that did not
-/// (`logic::stay`). The clock's time is saved at the same moments.
-pub fn settle(log: &mut Log) {
-    kept::settle_token();
-    clock::save(log);
-    let Some(files) = crate::system::storage::files() else {
-        return;
-    };
-    if let Some(mark) = mark_read(files).filter(|mark| mark.build == BUILD && mark.unsettled != 0) {
-        let written = mark_write(files, Mark { unsettled: 0, ..mark });
-        let _ = writeln!(log.stamp(), "ota: this start counts as settled: {}", if written { "written" } else { "NOT written" });
-    }
-}
 
 impl Server {
     /// `None` on the second call.

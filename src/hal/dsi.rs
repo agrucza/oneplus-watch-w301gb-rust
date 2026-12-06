@@ -8,7 +8,7 @@
 //! order follows the stock app (LTDC init 0x08039260, DSI init 0x08039318,
 //! low-level setup 0x08039E90).
 //!
-//! The pixel clock (PLLSAI2) is set up in `clocks`.
+//! The pixel clock (PLLSAI2) is set up in `clock_tree`.
 
 use core::ptr::read_volatile;
 

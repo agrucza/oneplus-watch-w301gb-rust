@@ -14,7 +14,7 @@ use crate::system::{clock, storage};
 /// The clock's time is saved this often while the watch runs.
 const CLOCK_SAVE_EVERY: Duration = Duration::from_secs(600);
 
-pub(crate) struct Keeping {
+pub(crate) struct Housekeeping {
     /// When the log was last written out.
     pub(crate) last_save: Instant,
     /// When the clock's time was last saved by the ten minutes' rule.
@@ -28,7 +28,7 @@ pub(crate) struct Keeping {
     passes_since: Instant,
 }
 
-impl Keeping {
+impl Housekeeping {
     pub(crate) fn new() -> Self {
         Self { last_save: Instant::now(), clock_saved: Instant::now(), settled: false, card_trouble: ((0, 0, 0), (0, 0)), passes: 0, passes_since: Instant::now() }
     }
@@ -49,7 +49,7 @@ impl Keeping {
         // Ten minutes up: this start has settled (`logic::stay`).
         if !self.settled && Instant::now().as_secs() >= crate::logic::stay::SETTLED_AFTER_S {
             self.settled = true;
-            crate::system::bluetooth::pc::server::settle(log);
+            crate::system::stay::settle(log);
         }
         // Trouble with the storage chip is said when there is more of it.
         let (trouble, restarts) = (storage::card_trouble(), storage::card_restarts());

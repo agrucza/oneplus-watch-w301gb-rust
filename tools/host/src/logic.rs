@@ -6,6 +6,8 @@ pub mod alert;
 pub mod apps;
 #[path = "../../../src/logic/settings.rs"]
 pub mod settings;
+#[path = "../../../src/logic/audio/mod.rs"]
+pub mod audio;
 #[path = "../../../src/logic/bluetooth/mod.rs"]
 pub mod bluetooth;
 #[path = "../../../src/logic/brightness.rs"]
@@ -28,11 +30,7 @@ pub mod font_data;
 pub mod heart;
 #[path = "../../../src/logic/playlist.rs"]
 pub mod playlist;
-#[path = "../../../src/logic/sounds.rs"]
-pub mod sounds;
 #[path = "../../../src/logic/stay.rs"]
 pub mod stay;
 #[path = "../../../src/logic/transfer.rs"]
 pub mod transfer;
-#[path = "../../../src/logic/wav.rs"]
-pub mod wav;

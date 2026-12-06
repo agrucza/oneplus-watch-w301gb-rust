@@ -27,7 +27,7 @@ use embassy_time::{Duration, Instant};
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
 use crate::system::storage::{FileReader, Partition};
-use crate::logic::wav;
+use crate::logic::audio::wav;
 
 /// The most bytes of sound in one piece.
 const PIECE: usize = 0x1400;

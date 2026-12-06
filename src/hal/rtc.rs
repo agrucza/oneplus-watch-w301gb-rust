@@ -91,7 +91,7 @@ pub fn enable() -> State {
 /// 255), and out again, from which moment the clock counts. The time is
 /// not set. False if the clock did not enter its set-up mode or does not
 /// count afterwards. To be called once its source runs
-/// (`clocks::start_low_speed_clock`), before the HAL starts.
+/// (`clock_tree::start_low_speed_clock`), before the HAL starts.
 pub fn start() -> bool {
     unsafe {
         modify(RCC_APB1ENR1, 0, APB1ENR1_RTCAPBEN);

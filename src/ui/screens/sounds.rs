@@ -10,7 +10,7 @@ use crate::ui::screen::{Message, Screen, Told, Wish};
 use crate::ui::theme::{self, BLACK, BONE, CHROME, GREEN, SIZE, STEEL};
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_ICON_PLAY, NW_LABEL, NW_MONO};
-use crate::logic::sounds::SOUNDS;
+use crate::logic::audio::sounds::SOUNDS;
 
 const ROWS: usize = SOUNDS.len() + 1;
 

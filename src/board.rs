@@ -17,7 +17,7 @@
 //! | Upper button | PC13 | `drivers::buttons` |
 //! | Board revision | ADC1 channel 15 on PB0 (a resistor divider) | `RevisionPin` |
 //! | Audio codec supply | PB1, on board revisions 1 and 3 only | `CodecSupply` |
-//! | Crystals | PH0, PH1 (24 MHz); PC14, PC15 (32.768 kHz) | `hal::clocks` |
+//! | Crystals | PH0, PH1 (24 MHz); PC14, PC15 (32.768 kHz) | `hal::clock_tree` |
 //!
 //! The lower button is on the Apollo. See `docs/hardware-plan.md` for the
 //! chips that are not driven yet and their pins.
