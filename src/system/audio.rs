@@ -7,6 +7,7 @@ use core::fmt::Write;
 
 use embassy_time::{Duration, Instant};
 
+use crate::bus::bluetooth::ToneRequest;
 use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
 use crate::drivers::audio;
@@ -122,7 +123,7 @@ impl Sound {
             let quiet_hours = clock::now().is_some_and(|t| settings.quiet_at(t.hour as u16 * 60 + t.minute as u16));
             let happened = self.event.take().filter(|_| settings.event_sounds && !quiet_hours);
             // The button on the page of headphones plays the message's sound.
-            let tapped = tapped.or(crate::system::bluetooth::tone::take_asked().then_some(sounds::MESSAGE));
+            let tapped = tapped.or(crate::bus::bluetooth::take_tone_request().map(|ToneRequest::Play| sounds::MESSAGE));
             // A sound on its way to headphones has ended.
             if self.to_headphones && !server.tone.playing() {
                 self.to_headphones = false;

@@ -206,17 +206,25 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 crate::system::bluetooth::pairing::Stage::NotKept | crate::system::bluetooth::pairing::Stage::Full => headphones::Kept::No,
                 _ => headphones::Kept::Unknown,
             };
-            let sound = match crate::system::bluetooth::tone::state() {
-                crate::system::bluetooth::tone::State::Idle => headphones::Sound::None,
-                crate::system::bluetooth::tone::State::Playing => headphones::Sound::Playing,
-                crate::system::bluetooth::tone::State::Played => headphones::Sound::Played,
-                crate::system::bluetooth::tone::State::Failed => headphones::Sound::Failed,
+            use crate::bus::bluetooth::Tone;
+            let (tone, changes) = crate::bus::bluetooth::TONE.get();
+            let sound = match tone {
+                Tone::Playing => headphones::Sound::Playing,
+                Tone::Played if changes != screen.tone_end_seen => headphones::Sound::Played,
+                Tone::Failed if changes != screen.tone_end_seen => headphones::Sound::Failed,
+                _ => headphones::Sound::None,
             };
             let now = headphones::Now { state, kept, sound, changes: crate::system::bluetooth::search::changes(), list: &crate::system::bluetooth::search::list, chosen: &crate::system::bluetooth::search::chosen };
             screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.changes[Page::Search.index()]);
         }
+        // How a sound to headphones ended is shown only until the
+        // page is left: an end that is there while another page is
+        // shown counts as seen.
         if screen.page != Page::Search {
-            crate::system::bluetooth::tone::clear();
+            let (tone, changes) = crate::bus::bluetooth::TONE.get();
+            if tone != crate::bus::bluetooth::Tone::Playing {
+                screen.tone_end_seen = changes;
+            }
         }
         // The watch face is looked after `FACE_PERIOD` apart while it
         // is shown.

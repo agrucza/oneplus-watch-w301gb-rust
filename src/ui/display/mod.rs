@@ -321,6 +321,10 @@ pub(crate) struct Display {
     t: &'static mut Tracking,
     /// When the watch face is next told the time.
     face_told_next: Instant,
+    /// The count of `bus::bluetooth::TONE` at the last end of a sound
+    /// to headphones that is not to be shown: another page was shown
+    /// since.
+    tone_end_seen: u32,
     /// Diagnosis: pictures drawn, time spent drawing and pixels repainted
     /// since the last log line, and when the next line is due.
     pictures: u32,
@@ -383,6 +387,7 @@ impl Display {
             pull: None,
             t: Tracking::take(),
             face_told_next: Instant::now(),
+            tone_end_seen: 0,
             pictures: 0,
             drawing_us: 0,
             drawing_max_us: 0,

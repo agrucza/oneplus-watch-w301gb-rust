@@ -20,10 +20,10 @@
 //! here the main loop does, a pass later.
 
 use core::fmt::Write;
-use core::sync::atomic::{AtomicU8, Ordering};
 
 use embassy_time::{Duration, Instant};
 
+use crate::bus::bluetooth::{Tone as State, TONE};
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
 use crate::system::storage::{FileReader, Partition};
@@ -43,52 +43,11 @@ pub const HEADPHONES: [u8; 4] = [40, 55, 70, 85];
 /// firmware's watchdog allows about as much.
 const QUIET: Duration = Duration::from_millis(3000);
 
-/// How far a sound is, for the page.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum State {
-    Idle,
-    Playing,
-    /// The chip said it has played everything.
-    Played,
-    /// The file could not be used, the chip could not be told, or it
-    /// stopped asking.
-    Failed,
-}
-
-static STATE: AtomicU8 = AtomicU8::new(0);
-/// A sound asked for: its number in the list of sounds plus 1.
-static ASKED: AtomicU8 = AtomicU8::new(0);
-
-pub fn state() -> State {
-    match STATE.load(Ordering::Relaxed) {
-        1 => State::Playing,
-        2 => State::Played,
-        3 => State::Failed,
-        _ => State::Idle,
-    }
-}
-
+/// Say how far the sound is (`bus::bluetooth::TONE`). The main loop,
+/// which may be waiting, passes once more.
 fn set_state(state: State) {
-    STATE.store(state as u8, Ordering::Relaxed);
+    TONE.set((state, TONE.get().1.wrapping_add(1)));
     crate::hal::wake::nudge();
-}
-
-/// Ask for the test sound to be played (the display task).
-pub fn play() {
-    ASKED.store(1, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-/// Whether the test sound was asked for; taken by the main loop.
-pub fn take_asked() -> bool {
-    ASKED.swap(0, Ordering::Relaxed) != 0
-}
-
-/// Forget how the last sound went (the display task, on leaving the page).
-pub fn clear() {
-    if matches!(state(), State::Played | State::Failed) {
-        STATE.store(0, Ordering::Relaxed);
-    }
 }
 
 /// The piece being sent: its number in two bytes, then the sound.

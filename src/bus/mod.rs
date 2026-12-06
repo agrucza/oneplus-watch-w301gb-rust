@@ -18,11 +18,18 @@
 //! is declared where the firmware's vocabulary is kept; while the tree
 //! is being taken apart that is `bus::shared`.
 
+pub mod bluetooth;
 pub mod shared;
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::watch::{Receiver, Watch};
+
+/// Wake the main task, which may be waiting with the processor allowed
+/// to stop: something was said that it should look at.
+pub fn wake_main() {
+    crate::hal::wake::nudge();
+}
 
 /// The latest value of one thing, for up to `READERS` parts that wait
 /// for its changes (any number may just read it).

@@ -44,7 +44,7 @@ impl Display {
             }
             Wish::Search(SearchWish::Sound) => {
                 let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
-                crate::system::bluetooth::tone::play();
+                crate::bus::bluetooth::ask_tone(crate::bus::bluetooth::ToneRequest::Play);
             }
             Wish::Search(SearchWish::Again) => crate::system::bluetooth::search::again(),
             Wish::Search(SearchWish::Connect(n)) => {

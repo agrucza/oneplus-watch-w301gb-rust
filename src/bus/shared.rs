@@ -177,7 +177,7 @@ pub fn set_visible(visible: bool) {
     if VISIBLE.swap(visible, Ordering::Relaxed) != visible {
         // The main task may be waiting with the processor allowed to
         // stop; a lit display ends that.
-        crate::hal::wake::nudge();
+        bus::wake_main();
     }
 }
 
@@ -190,7 +190,7 @@ pub fn visible() -> bool {
 pub fn set_compass(wanted: bool) {
     if COMPASS.swap(wanted, Ordering::Relaxed) != wanted {
         // The main task, which tells the Apollo, may be waiting.
-        crate::hal::wake::nudge();
+        bus::wake_main();
     }
 }
 
@@ -202,7 +202,7 @@ pub fn compass() -> bool {
 /// The same for the satellite receiver.
 pub fn set_gps(wanted: bool) {
     if GPS.swap(wanted, Ordering::Relaxed) != wanted {
-        crate::hal::wake::nudge();
+        bus::wake_main();
     }
 }
 
@@ -214,7 +214,7 @@ pub fn gps() -> bool {
 /// one plays, to end it.
 pub fn request_sound(n: usize) {
     SOUND.store(n as u8, Ordering::Relaxed);
-    crate::hal::wake::nudge();
+    bus::wake_main();
 }
 
 /// The sound asked for since the last call, if one was.
@@ -276,7 +276,7 @@ pub fn change_settings(settings: Settings) {
     SETTINGS.lock(|cell| cell.set(settings));
     SETTINGS_CHANGED.store(true, Ordering::Relaxed);
     // The main task may be waiting for a long while.
-    crate::hal::wake::nudge();
+    bus::wake_main();
 }
 
 /// The settings, if they changed since the last call.
