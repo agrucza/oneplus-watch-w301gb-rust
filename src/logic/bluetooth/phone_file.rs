@@ -5,7 +5,7 @@
 //!
 //! "A1B2C3D4E5F6 7F\n"
 
-use crate::logic::crc8::crc8;
+use crate::logic::checksum::crc8;
 
 /// The length of the file.
 pub const FILE_SIZE: usize = 16;

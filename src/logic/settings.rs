@@ -11,7 +11,7 @@
 //! be read and written by hand. A line that is not understood is left
 //! out; whatever is missing keeps its start value. The two daily times
 //! ("quiet_time=22:00-07:00") are set on a page of their own
-//! (`ui::picker`), opened by a tap on the time.
+//! (`ui::dialogs::picker`), opened by a tap on the time.
 
 /// The most the file's text takes.
 pub const FILE_SIZE: usize = 384;
@@ -155,7 +155,7 @@ pub enum Tap {
     Quiet,
     MoveReminder,
     /// The time beside a switch was tapped: it is to be set (on the
-    /// page `ui::picker`). Changes nothing by itself.
+    /// page `ui::dialogs::picker`). Changes nothing by itself.
     PickQuietTime,
     PickMoveTime,
     /// The same for the year of birth, the weight and the height.

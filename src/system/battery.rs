@@ -57,7 +57,7 @@ impl Battery {
     }
 
     /// On every pass, with the Apollo's latest report. Returns the sound
-    /// to play for what happened, if any (`ui::sounds`).
+    /// to play for what happened, if any (`ui::screens::sounds`).
     pub(crate) async fn tend(&mut self, apollo: &mut Apollo, settings: &Settings, log: &mut Log) -> Option<usize> {
         let (percent, mv, charging) = apollo.readings.battery?;
         let mut sound = None;

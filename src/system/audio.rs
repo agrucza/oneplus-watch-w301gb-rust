@@ -44,7 +44,7 @@ impl Sound {
         Self { event: None, replay: None, to_headphones: false, voice_tried: false, voice_level: None, ringing: false, ring_vibrated: None }
     }
 
-    /// Something happened that has sound `n` of `ui::sounds`: played on
+    /// Something happened that has sound `n` of `ui::screens::sounds`: played on
     /// the next pass, if such sounds are on and nothing forbids it.
     pub(crate) fn event(&mut self, n: usize) {
         self.event = Some(n);

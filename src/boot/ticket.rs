@@ -23,7 +23,7 @@
 //! previous firmware back - no Bluetooth, eMMC or filesystem code required.
 
 use crate::boot::flash;
-use crate::logic::crc8::crc8;
+use crate::logic::checksum::crc8;
 
 const PAGE_ADDR: u32 = 0x0801_9000;
 const PAGE_NUMBER: u8 = 0x19;

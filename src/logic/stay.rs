@@ -122,18 +122,13 @@ impl Token {
         out[..4].copy_from_slice(&TOKEN_MAGIC);
         out[4..8].copy_from_slice(&self.build.to_le_bytes());
         out[8] = self.early;
-        let sum = token_check(&out[..12]);
+        let sum = crate::logic::checksum::fnv1a(&out[..12]);
         out[12..].copy_from_slice(&sum.to_le_bytes());
         out
     }
 
     pub fn decode(bytes: &[u8; TOKEN_LEN]) -> Option<Token> {
         let word = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        (bytes[..4] == TOKEN_MAGIC && word(12) == token_check(&bytes[..12])).then(|| Token { build: word(4), early: bytes[8] })
+        (bytes[..4] == TOKEN_MAGIC && word(12) == crate::logic::checksum::fnv1a(&bytes[..12])).then(|| Token { build: word(4), early: bytes[8] })
     }
-}
-
-/// A check sum over the token (FNV-1a).
-fn token_check(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(0x811C_9DC5u32, |sum, &b| (sum ^ b as u32).wrapping_mul(0x0100_0193))
 }

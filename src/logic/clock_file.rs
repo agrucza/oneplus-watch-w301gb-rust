@@ -23,7 +23,7 @@ pub fn text(time: &str, zone: i16, out: &mut [u8; FILE_SIZE]) -> usize {
     }
     let mut w = Cursor::new(out);
     let _ = write!(w, "{} {}", time, zone);
-    let sum = check(w.bytes());
+    let sum = crate::logic::checksum::fnv1a(w.bytes());
     let _ = writeln!(w, " {:08X}", sum);
     w.len()
 }
@@ -33,15 +33,10 @@ pub fn text(time: &str, zone: i16, out: &mut [u8; FILE_SIZE]) -> usize {
 pub fn parse(bytes: &[u8]) -> Option<(&str, i16)> {
     let line = core::str::from_utf8(bytes).ok()?.trim_end();
     let (body, sum) = line.rsplit_once(' ')?;
-    if sum.len() != 8 || u32::from_str_radix(sum, 16).ok()? != check(body.as_bytes()) {
+    if sum.len() != 8 || u32::from_str_radix(sum, 16).ok()? != crate::logic::checksum::fnv1a(body.as_bytes()) {
         return None;
     }
     let (time, zone) = (body.get(..TIME_LEN)?, body.get(TIME_LEN..)?.strip_prefix(' ')?);
     let zone = zone.parse::<i16>().ok()?;
     (-ZONE_MOST..=ZONE_MOST).contains(&zone).then_some((time, zone))
-}
-
-/// A check sum over the line (FNV-1a).
-fn check(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(0x811C_9DC5u32, |sum, &b| (sum ^ b as u32).wrapping_mul(0x0100_0193))
 }

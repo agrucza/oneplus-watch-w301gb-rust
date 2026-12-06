@@ -1,5 +1,5 @@
 //! What is going over Bluetooth right now, for the page that shows it:
-//! set by the update server, shown by the display task, which can also
+//! set by the PC's server, shown by the display task, which can also
 //! answer a question and ask for a transfer to be ended.
 //!
 //! What is under way is a state on the bus, so the display task is

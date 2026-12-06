@@ -191,10 +191,10 @@ struct Pull {
 /// what is in a page's frames stays valid while the page is away, and
 /// coming back to a page means drawing only what changed meanwhile.
 struct Tracking {
-    /// The watch face (`ui::face`): here for its tables, which say what
+    /// The watch face (`ui::screens::face`): here for its tables, which say what
     /// each of its elements showed and where.
     face: face::Face,
-    /// The status page (`ui::status`): here for its lines.
+    /// The status page (`ui::screens::status`): here for its lines.
     status: status::StatusScreen,
     /// For every page (`Page::index`): what has changed on its picture
     /// since each of its frames was drawn. At first that is everything.

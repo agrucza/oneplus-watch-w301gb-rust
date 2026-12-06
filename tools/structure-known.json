@@ -60,7 +60,7 @@
   "src/hal/sdmmc.rs": 512,
   "src/system/bluetooth/music.rs": 684,
   "src/system/bluetooth/pairing.rs": 656,
-  "src/system/bluetooth/pc/server.rs": 1004,
+  "src/system/bluetooth/pc/server.rs": 1003,
   "src/system/storage/mod.rs": 868
  }
 }

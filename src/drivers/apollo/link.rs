@@ -46,7 +46,7 @@ use crate::hal::reg::{RCC_AHB1ENR, RCC_APB2ENR, modify};
 use crate::hal::rtc;
 use crate::drivers::apollo::messages::{self as messages, Fields, Readings, Value};
 use crate::log::Log;
-use crate::logic::crc8::crc8;
+use crate::logic::checksum::crc8;
 
 const BLOCK: usize = 256;
 /// Sub-message numbers go up to 142 in the stock descriptor.

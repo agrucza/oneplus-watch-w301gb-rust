@@ -327,6 +327,52 @@ The units under `system` are a first cut from what the main loop
 does today (29 jobs by the survey); their exact borders are settled
 when each is written.
 
+**Where the tree stands (2026-12-05).** Read against the tree above,
+file by file:
+
+```
+src/system/
+  main_loop.rs  start.rs    still the one loop and its start; the
+                            Apollo's part and the log file's turning
+                            over have no file of their own yet
+  bluetooth/
+    mod.rs                  the chip's set-up
+    link_care.rs            the chip's line, its sleep, its recovery
+    pc/                     the PC's commands: server.rs, serial.rs,
+                            files.rs, package.rs, progress.rs
+    pairing.rs  search.rs  reconnect.rs  calls.rs  music.rs  tone.rs
+  storage/
+    mod.rs                  the filesystem
+    own_files.rs            the firmware's small files, read and written
+    settings_file.rs  days_file.rs  factory_file.rs  emmc_speed.rs
+  audio.rs  light.rs  i2c2_parts.rs
+  input.rs  power.rs  battery.rs  battery_life.rs
+  heart.rs  days.rs         "health" above, in two
+  alert.rs                  "notifications" above; the list itself is
+                            still the alerts screen's
+  clock.rs  stay.rs  housekeeping.rs
+src/ui/
+  display/  screen.rs  widgets/  dialogs/  overlays/
+  controls.rs  gestures.rs  motion.rs  pages.rs  theme.rs
+  screens/
+    face/  bluetooth/  status.rs  settings.rs  launcher.rs  quick.rs
+    alerts.rs  activity.rs  compass.rs  gps.rs  music.rs  sounds.rs
+    power.rs  placeholders.rs
+```
+
+Not there yet, of the tree above: `apollo.rs`, `settings.rs`,
+`update.rs`, `recovery.rs`, `log.rs`, `diagnostics.rs` as units of
+their own. What a button means is `ui/controls.rs`, not
+`system/input.rs`, and restart and the way back to stock are carried
+out by the display task: both are among the uses of one layer by the
+other that `tools/structure.py` lists (23 pairs of file and layer).
+Names that were found wanting and are left for a decision: 
+`logic/transfer.rs` (most of what it names are questions to the
+wearer, not transfers), `logic/playlist.rs` (also the arithmetic of
+sending a file in pieces), `bluetooth/search.rs` (also the audio
+connection), `bluetooth/tone.rs` (a sound sent to headphones),
+`drivers/canvas.rs` and `drivers/touch_report.rs` (no chips).
+
 Rules a tool checks before an image is built (an extension of
 `tools/check.sh`):
 

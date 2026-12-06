@@ -69,7 +69,7 @@ impl Fault {
         out[12..16].copy_from_slice(&self.pc.to_le_bytes());
         out[16..20].copy_from_slice(&self.lr.to_le_bytes());
         out[20..20 + FILE_MOST].copy_from_slice(&self.file);
-        let sum = check(&out[..LEN - 4]);
+        let sum = crate::logic::checksum::fnv1a(&out[..LEN - 4]);
         out[LEN - 4..].copy_from_slice(&sum.to_le_bytes());
         out
     }
@@ -77,16 +77,11 @@ impl Fault {
     /// The record these bytes hold, if they hold one.
     pub fn decode(bytes: &[u8; LEN]) -> Option<Fault> {
         let word = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-        if bytes[..4] != MAGIC || word(LEN - 4) != check(&bytes[..LEN - 4]) {
+        if bytes[..4] != MAGIC || word(LEN - 4) != crate::logic::checksum::fnv1a(&bytes[..LEN - 4]) {
             return None;
         }
         let mut file = [0u8; FILE_MOST];
         file.copy_from_slice(&bytes[20..20 + FILE_MOST]);
         Some(Fault { kind: bytes[4], file, file_len: bytes[5].min(FILE_MOST as u8), irq: i16::from_le_bytes([bytes[6], bytes[7]]), line: word(8), pc: word(12), lr: word(16) })
     }
-}
-
-/// A check sum over the record (FNV-1a).
-fn check(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(0x811C_9DC5u32, |sum, &b| (sum ^ b as u32).wrapping_mul(0x0100_0193))
 }

@@ -3,8 +3,7 @@
 //! the chip back when it is not. The chip is the only way to this
 //! firmware from outside.
 //!
-//! Moved here from the main loop as it stood; the loop calls each part at
-//! the place where its code was.
+//! The main loop calls each part at its place in a pass.
 
 use core::fmt::Write;
 

@@ -3,7 +3,7 @@
 //! on both edges. PC13 is also a wake-up pin of the STM32.
 //!
 //! The lower button is not on the STM32 at all: it is wired to the Apollo,
-//! which reports it in messages (see `apollo_messages::KeyEvent`).
+//! which reports it in messages (see `drivers::apollo::messages::KeyEvent`).
 //!
 //! The button is sampled from the main loop (every 20 ms or so); a level has
 //! to be seen twice in a row before it counts.

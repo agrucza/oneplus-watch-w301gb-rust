@@ -1,4 +1,4 @@
-//! Firmware update over Bluetooth, speaking the stock firmware's protocol.
+//! The PC's commands over the Bluetooth serial port, in the stock firmware's protocol.
 //!
 //! The PC-side tool (`opw_bt.py`, and `tools/ota.sh` on top of it) works
 //! unchanged against this app and against the stock app:
@@ -77,10 +77,9 @@ use crate::logic::stay::{self, Mark};
 use crate::system::stay::{mark_read, mark_write, settle, MARK_FILE};
 use crate::boot::ticket;
 use crate::system::bluetooth::pc::files::{export_file, put_small_file};
-use crate::system::bluetooth::pc::package::{crc32_update, Package, PACKAGE_HEADER};
+use crate::system::bluetooth::pc::package::{Package, PACKAGE_HEADER};
 use crate::system::bluetooth::pc::serial::{spp_send, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
-use crate::logic::playlist;
-use crate::logic::text::Cursor;
+use crate::logic::{checksum::crc32_update, playlist, text::Cursor};
 use crate::system::storage::{self, own_files, FileWriter, Partition};
 
 /// How long a freshly booted image waits for a PC before giving up.

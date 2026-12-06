@@ -1,7 +1,7 @@
 //! The music player's screen: the files on the watch, the one that
 //! plays, and the buttons for it. Music goes to connected headphones.
 //!
-//! The first screen in the new shape (`ui::screen`): `Music` holds what
+//! A screen behind `ui::screen`: `Music` holds what
 //! the screen shows and what it is in the middle of, takes messages,
 //! and draws. The functions below it are its picture and where its
 //! buttons lie.

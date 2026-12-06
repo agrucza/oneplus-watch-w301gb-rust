@@ -14,8 +14,8 @@ pub mod bluetooth;
 pub mod brightness;
 #[path = "../../../src/logic/clock_file.rs"]
 pub mod clock_file;
-#[path = "../../../src/logic/crc8.rs"]
-pub mod crc8;
+#[path = "../../../src/logic/checksum.rs"]
+pub mod checksum;
 #[path = "../../../src/logic/damage.rs"]
 pub mod damage;
 #[path = "../../../src/logic/days.rs"]
