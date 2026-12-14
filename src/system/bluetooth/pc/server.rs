@@ -65,22 +65,27 @@
 //! "AT^W301OFFER=STOCK", "=TEST" (for the panic and the hang) and
 //! "=TIME"; without one the answer is "ERROR\r\n".
 
+mod music_in;
+mod staying;
+
 use core::fmt::Write;
 
 use embassy_time::{Duration, Instant, Timer};
+
+use music_in::MusicIn;
 
 use crate::drivers::cypress::{self, Link};
 use crate::system::clock;
 use crate::log::Log;
 use crate::{logic::transfer::{holds_keys, Transfer, NAME_MAX}, system::bluetooth::pc::progress};
-use crate::logic::stay::{self, Mark};
-use crate::system::stay::{mark_read, mark_write, settle, MARK_FILE};
+use crate::logic::stay::Mark;
+use crate::system::stay::{mark_write, settle};
 use crate::boot::ticket;
 use crate::system::bluetooth::pc::files::{export_file, put_small_file};
 use crate::system::bluetooth::pc::package::{Package, PACKAGE_HEADER};
 use crate::system::bluetooth::pc::serial::{spp_send, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
 use crate::{logic::{checksum::crc32_update, text::Cursor}, system::bluetooth::playlist};
-use crate::system::storage::{self, own_files, FileWriter, Partition};
+use crate::system::storage::{FileWriter, Partition};
 
 /// How long a freshly booted image waits for a PC before giving up.
 const FIRST_CONTACT_LIMIT: Duration = Duration::from_secs(30 * 60);
@@ -113,21 +118,6 @@ const AWAITED_FOR: Duration = Duration::from_secs(20);
 /// as gone.
 const REFUSE_FOR: Duration = Duration::from_secs(15);
 
-/// A music file on its way in.
-struct MusicIn {
-    writer: FileWriter,
-    /// The name it is stored under, and what it is called on the PC.
-    short: [u8; 12],
-    title: [u8; playlist::NAME_MAX],
-    title_len: usize,
-    /// The list of titles does not know the file yet.
-    new: bool,
-    /// A piece of it could not be written.
-    failed: bool,
-}
-
-/// The music folder as the filesystem code names it.
-const MUSIC_DIR: &str = "MUSIC";
 
 /// What one `Server::step` did.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -263,74 +253,6 @@ impl Server {
         core::mem::take(&mut self.chip_started)
     }
 
-    /// Book this image again in place of the stock firmware, if the
-    /// file the bootloader would install is this image. True if booked.
-    fn book_stay(&mut self, log: &mut Log) -> bool {
-        // Our own first 512 bytes, as flashed.
-        let own = unsafe { core::slice::from_raw_parts(0x0801_E000 as *const u8, 512) };
-        if storage::file_starts_with(self.image_partition, "ota/stm32/stm32_app.bin", own) && ticket::request_install(ticket::Source::Ota, 0x8B).is_ok() {
-            self.staying = true;
-            // The next start books this image from its first moment.
-            if kept::token().is_none_or(|token| token.build != BUILD) {
-                kept::set_token(stay::Token { build: BUILD, early: 0 });
-            }
-            let _ = writeln!(log.stamp(), "ota: a reset now comes back to this image");
-        } else {
-            self.image_file_is_ours = false;
-            let rebooked = self.leave_to_stock();
-            let _ = writeln!(log.stamp(), "ota: image file is not this image; a reset returns to stock{}", if rebooked { "" } else { " (the booking could NOT be changed)" });
-        }
-        self.staying
-    }
-
-    /// Book the stock firmware in place of this image, if this image is
-    /// what is booked (a start may have booked it from its first
-    /// moment), and take the token away. False if the booking could not
-    /// be changed.
-    fn leave_to_stock(&mut self) -> bool {
-        kept::clear_token();
-        self.staying = false;
-        !ticket::stays() || ticket::request_install(ticket::Source::PacketA, 0x8C).is_ok()
-    }
-
-    /// At start: an image a PC has reached before books itself again
-    /// without waiting for one, unless too many of its starts in a row
-    /// did not settle; then it gives itself up and the watch returns to
-    /// the stock firmware, which is what is booked until here
-    /// (`logic::stay`).
-    pub fn stay_if_reached(&mut self, log: &mut Log) {
-        let Some(files) = crate::system::storage::files() else {
-            return;
-        };
-        let _ = writeln!(log.stamp(), "ota: from its first moment this start had booked {}", if ticket::stayed_at_start() { "this image again (the token in memory was this build's)" } else { "the stock firmware (no token of this build in memory)" });
-        match stay::at_start(mark_read(files), BUILD) {
-            stay::Start::Unreached => {
-                let rebooked = self.leave_to_stock();
-                let _ = writeln!(log.stamp(), "ota: build {} has not been reached by a PC yet; a reset returns to stock until one shakes hands{}", BUILD, if rebooked { "" } else { " (the booking could NOT be changed)" });
-            }
-            stay::Start::Stay(mark) => {
-                // The count first: a start that is not counted could
-                // go round for ever.
-                if !mark_write(files, mark) {
-                    let rebooked = self.leave_to_stock();
-                    let _ = writeln!(log.stamp(), "ota: the mark of this build could not be written; a reset returns to stock{}", if rebooked { "" } else { " (the booking could NOT be changed)" });
-                    return;
-                }
-                self.marked = true;
-                let _ = writeln!(log.stamp(), "ota: build {} was reached by a PC before; start {} in a row that has not settled yet (the stock firmware after {})", BUILD, mark.unsettled, stay::UNSETTLED_MOST);
-                self.book_stay(log);
-            }
-            stay::Start::GiveUp => {
-                let _ = storage::delete(files, own_files::DIR, MARK_FILE);
-                let rebooked = self.leave_to_stock();
-                let _ = writeln!(log.stamp(), "ota: {} starts of build {} in a row did not settle; it is given up, returning to stock{}", stay::UNSETTLED_MOST, BUILD, if rebooked { "" } else { " (the booking could NOT be changed)" });
-                let _ = log.flush();
-                if rebooked {
-                    crate::hal::rtc::reset_on_the_second();
-                }
-            }
-        }
-    }
 
     /// True while a package is streaming in: the sender waits for every
     /// answer, so nothing slow should run in between.
@@ -338,86 +260,6 @@ impl Server {
         matches!(self.state, State::Receiving { .. })
     }
 
-    /// Close a music file that was coming in. Complete and written, its
-    /// title goes into the list of titles and the player reads the
-    /// folder again; otherwise the file is deleted.
-    /// True if the file is stored.
-    fn end_music(&mut self, complete: bool, log: &mut Log) -> bool {
-        let Some(music) = self.music_in.take() else {
-            return false;
-        };
-        let closed = music.writer.finish().is_ok();
-        let short = core::str::from_utf8(&music.short).unwrap_or("");
-        let Some(files) = crate::system::storage::files() else {
-            return false;
-        };
-        let stored = complete && closed && !music.failed;
-        if stored {
-            let mut line = [0u8; 12 + 1 + playlist::NAME_MAX + 1];
-            line[..12].copy_from_slice(&music.short);
-            line[12] = b'\t';
-            line[13..13 + music.title_len].copy_from_slice(&music.title[..music.title_len]);
-            line[13 + music.title_len] = b'\n';
-            let listed = !music.new || storage::append(files, MUSIC_DIR, playlist::INDEX, &line[..14 + music.title_len]).is_ok();
-            let _ = writeln!(log.stamp(), "music: the file is stored as {}{}", short, if listed { "" } else { "; its title could NOT be written" });
-        } else {
-            let deleted = storage::delete(files, MUSIC_DIR, short).is_ok();
-            let _ = writeln!(log.stamp(), "music: the file did not arrive whole or could not be written (complete {}, closed {}, write failed {}); {} {}", complete, closed, music.failed, short, if deleted { "is deleted" } else { "could NOT be deleted" });
-        }
-        crate::bus::bluetooth::ask_music(crate::bus::bluetooth::MusicRequest::Rescan);
-        stored
-    }
-
-    /// Open the file for a music file called `title` that is to come in:
-    /// the one of that title if there is one, else the first free of
-    /// our short names. None, with the reason logged, if it cannot be.
-    fn begin_music(&mut self, title: &str, size: usize, log: &mut Log) -> bool {
-        let Some(files) = crate::system::storage::files() else {
-            return false;
-        };
-        if !playlist::title_ok(title) || size == 0 {
-            let _ = writeln!(log.stamp(), "music: not a music file's name the watch takes ({} characters), or empty", title.len());
-            return false;
-        }
-        if self.music.active() {
-            let _ = writeln!(log.stamp(), "music: no file is taken while music plays");
-            return false;
-        }
-        let known = playlist::index_short(crate::system::bluetooth::music::read_index(files), title).filter(|s| s.len() == 12);
-        let mut short = [0u8; 12];
-        match known {
-            Some(known) => short.copy_from_slice(known.as_bytes()),
-            None => {
-                // Which of our numbers are taken, whatever the ending.
-                let mut taken = [false; 1000];
-                let _ = storage::list_files(files, "music", |name, _| {
-                    let number = name.get(..8).and_then(|n| n.strip_prefix("TRACK").or(n.strip_prefix("track"))).and_then(|n| n.parse::<usize>().ok());
-                    if let Some(number) = number.filter(|&n| n < taken.len()) {
-                        taken[number] = true;
-                    }
-                });
-                let Some(name) = (1..1000u16).find(|&n| !taken[n as usize]).and_then(|n| playlist::short_name(n, title)) else {
-                    let _ = writeln!(log.stamp(), "music: no name is free for another file");
-                    return false;
-                };
-                short = name;
-            }
-        }
-        match FileWriter::create(files, MUSIC_DIR, core::str::from_utf8(&short).unwrap_or("")) {
-            Ok(writer) => {
-                let mut kept = [0u8; playlist::NAME_MAX];
-                kept[..title.len()].copy_from_slice(title.as_bytes());
-                // The title stays out of the log: it is the wearer's music.
-                let _ = writeln!(log.stamp(), "music: receiving a file of {} bytes as {}{}", size, core::str::from_utf8(&short).unwrap_or(""), if known.is_some() { ", in place of the one of the same title" } else { "" });
-                self.music_in = Some(MusicIn { writer, short, title: kept, title_len: title.len(), new: known.is_none(), failed: false });
-                true
-            }
-            Err(step) => {
-                let _ = writeln!(log.stamp(), "music: the file could not be created (step {})", step);
-                false
-            }
-        }
-    }
 
     /// Whether the wearer accepted an offer of `what` shortly before; a
     /// yes is good for one transfer.
@@ -440,13 +282,6 @@ impl Server {
         self.take_accepted(kind) && name[..length] == *what.as_bytes()
     }
 
-    /// Whether a reset comes back to this firmware: the bootloader is
-    /// booked to install it again, which happens once a PC has been in
-    /// touch since the start. Otherwise a reset goes to the stock
-    /// firmware.
-    pub fn staying(&self) -> bool {
-        self.staying
-    }
 
     /// Wait up to 20 ms for a packet from the Bluetooth chip and deal with
     /// it. An install or a return request ends in a reset from in here.
