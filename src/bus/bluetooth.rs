@@ -8,6 +8,7 @@
 use crate::bus::{wake_main, Commands, State};
 use crate::logic::bluetooth::call::{Stage, NUMBER_MAX};
 use crate::logic::bluetooth::inquiry::{Found, List};
+use crate::logic::bluetooth::pair_table;
 use crate::logic::transfer::Progress;
 
 /// How far a sound sent to headphones is.
@@ -231,4 +232,118 @@ pub fn ask_search(request: SearchRequest) {
 /// The next request for the search unit, if one waits (the main task).
 pub fn take_search_request() -> Option<SearchRequest> {
     SEARCH_REQUESTS.take()
+}
+
+/// How far a pairing is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PairingStage {
+    Starting,
+    Ready,
+    Accepted,
+    Denied,
+    Paired,
+    Failed,
+    /// No slot is free: a device has to be removed first.
+    Full,
+    /// Paired, but the table could not be written: gone after a restart.
+    NotKept,
+}
+
+/// Written by `system::bluetooth::pairing`: how far a pairing is, and
+/// the last four characters of the watch's name (zeros while the name
+/// has not been built).
+pub static PAIRING: State<(PairingStage, [u8; 4]), 0> = State::new((PairingStage::Starting, [0; 4]));
+
+/// What the table of paired devices holds, for the page of devices.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PairedDevices {
+    /// For each slot that is in use: the device's type and address.
+    pub devices: [Option<(u8, [u8; 6])>; pair_table::SLOTS],
+    /// The name the table keeps for each slot's device, and its length.
+    pub names: [([u8; pair_table::NAME_MAX], u8); pair_table::SLOTS],
+    /// The table in memory is not what the file holds: a write failed.
+    pub unsaved: bool,
+    /// The device that last opened the serial port, as the chip gave
+    /// it: the PC that flashes.
+    pub serial: [u8; 6],
+}
+
+impl PairedDevices {
+    /// The device in slot `slot`: its type and its address.
+    pub fn device(&self, slot: usize) -> Option<(u8, [u8; 6])> {
+        *self.devices.get(slot)?
+    }
+
+    /// The name kept for the device in slot `slot`, and its length.
+    pub fn name(&self, slot: usize) -> ([u8; pair_table::NAME_MAX], u8) {
+        self.names.get(slot).copied().unwrap_or(([0; pair_table::NAME_MAX], 0))
+    }
+
+    /// Whether `address` is the device that last opened the serial port.
+    pub fn is_serial(&self, address: [u8; 6]) -> bool {
+        // Either byte order: which one that event uses has not been seen.
+        let mut reversed = self.serial;
+        reversed.reverse();
+        address != [0; 6] && (self.serial == address || reversed == address)
+    }
+}
+
+/// Written by `system::bluetooth::pairing`, and its field `serial` by
+/// the PC's server through it.
+pub static PAIRED: State<PairedDevices, 0> = State::new(PairedDevices { devices: [None; pair_table::SLOTS], names: [([0; pair_table::NAME_MAX], 0); pair_table::SLOTS], unsaved: false, serial: [0; 6] });
+
+/// Written by the display task: the watch is to be found by new
+/// devices (the pairing page is shown), and the chip may pair (the
+/// pairing page or the search page is shown, or a pairing is asked
+/// about). The pairing unit sets either back to false when the chip
+/// could not be told.
+pub static FIND_WANTED: State<bool, 0> = State::new(false);
+pub static PAIR_ALLOWED: State<bool, 0> = State::new(false);
+
+/// Say whether the watch is to be found by new devices (the display
+/// task).
+pub fn want_found(on: bool) {
+    if FIND_WANTED.get() != on {
+        FIND_WANTED.set(on);
+        wake_main();
+    }
+}
+
+/// Say whether the chip may pair (the display task).
+pub fn allow_pairing(on: bool) {
+    if PAIR_ALLOWED.get() != on {
+        PAIR_ALLOWED.set(on);
+        wake_main();
+    }
+}
+
+static PAIRING_LEFT: Commands<(), 1> = Commands::new();
+
+/// The pairing page and the search page were left (the display task):
+/// the next opening starts afresh, and a device chosen on the search
+/// page is no longer accepted without a question. Said again before
+/// the unit has taken it, it is one.
+pub fn leave_pairing() {
+    let _ = PAIRING_LEFT.send(());
+    wake_main();
+}
+
+/// Whether the pages were left since the last call (the main task).
+pub fn take_pairing_left() -> bool {
+    PAIRING_LEFT.take().is_some()
+}
+
+static PAIRED_REMOVALS: Commands<u8, 4> = Commands::new();
+
+/// Ask for the paired device in `slot` to be removed (the display
+/// task).
+pub fn ask_remove_paired(slot: u8) {
+    let _ = PAIRED_REMOVALS.send(slot);
+    wake_main();
+}
+
+/// The next slot whose device is to be removed, if one waits (the main
+/// task).
+pub fn take_remove_paired() -> Option<u8> {
+    PAIRED_REMOVALS.take()
 }

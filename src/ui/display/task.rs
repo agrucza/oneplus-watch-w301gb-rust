@@ -166,16 +166,17 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         // shown, and while a device that asked there is put to the
         // wearer.
         let asked = transfer.is_some_and(|progress| progress.what == crate::logic::transfer::Transfer::OfferedPairing);
-        crate::system::bluetooth::pairing::want(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
+        crate::bus::bluetooth::want_found(screen.visible && (screen.page == Page::Pair || (asked && screen.page == Page::Transfer)));
         // The chip may pair only while one of the two pages that pair
-        // is shown, or that question (`system::bluetooth::pairing`).
-        crate::system::bluetooth::pairing::allow(screen.visible && (matches!(screen.page, Page::Pair | Page::Search) || (asked && screen.page == Page::Transfer)));
-        if !matches!(screen.page, Page::Pair | Page::Search | Page::Transfer) && crate::system::bluetooth::pairing::stage() != crate::system::bluetooth::pairing::Stage::Starting {
-            crate::system::bluetooth::pairing::left();
+        // is shown, or that question (`bus::bluetooth::PAIR_ALLOWED`).
+        crate::bus::bluetooth::allow_pairing(screen.visible && (matches!(screen.page, Page::Pair | Page::Search) || (asked && screen.page == Page::Transfer)));
+        if !matches!(screen.page, Page::Pair | Page::Search | Page::Transfer) && crate::bus::bluetooth::PAIRING.get().0 != crate::bus::bluetooth::PairingStage::Starting {
+            crate::bus::bluetooth::leave_pairing();
         }
         if screen.page == Page::Pair {
-            use crate::system::bluetooth::pairing::Stage;
-            let state = match crate::system::bluetooth::pairing::stage() {
+            use crate::bus::bluetooth::PairingStage as Stage;
+            let (stage, suffix) = crate::bus::bluetooth::PAIRING.get();
+            let state = match stage {
                 Stage::Starting => pair::State::Starting,
                 Stage::Ready => pair::State::Ready,
                 Stage::Accepted => pair::State::Accepted,
@@ -185,7 +186,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 Stage::Full => pair::State::Full,
                 Stage::NotKept => pair::State::NotKept,
             };
-            let view = pair::View { state, suffix: crate::system::bluetooth::pairing::suffix() };
+            let view = pair::View { state, suffix };
             if screen.visible {
                 screen.changed |= tell(&mut screen.pair, Told::Pairing(view), &mut screen.t.changes[Page::Pair.index()]);
             }
@@ -205,9 +206,9 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 State::NotConnected => headphones::State::NotConnected,
                 State::Full => headphones::State::Full,
             };
-            let kept = match crate::system::bluetooth::pairing::stage() {
-                crate::system::bluetooth::pairing::Stage::Paired => headphones::Kept::Yes,
-                crate::system::bluetooth::pairing::Stage::NotKept | crate::system::bluetooth::pairing::Stage::Full => headphones::Kept::No,
+            let kept = match crate::bus::bluetooth::PAIRING.get().0 {
+                crate::bus::bluetooth::PairingStage::Paired => headphones::Kept::Yes,
+                crate::bus::bluetooth::PairingStage::NotKept | crate::bus::bluetooth::PairingStage::Full => headphones::Kept::No,
                 _ => headphones::Kept::Unknown,
             };
             use crate::bus::bluetooth::Tone;
@@ -258,15 +259,15 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
         if screen.page == Page::Devices {
             if screen.visible {
                 use crate::logic::bluetooth::pair_table::SLOTS;
-                use crate::system::bluetooth::pairing;
-                let count = (0..SLOTS).filter(|&n| pairing::shown(n).is_some()).count();
+                let table = crate::bus::bluetooth::PAIRED.get();
+                let count = (0..SLOTS).filter(|&n| table.device(n).is_some()).count();
                 let device = |n: usize| {
-                    let slot = (0..SLOTS).filter(|&slot| pairing::shown(slot).is_some()).nth(n)?;
-                    let (kind, address) = pairing::shown(slot)?;
+                    let slot = (0..SLOTS).filter(|&slot| table.device(slot).is_some()).nth(n)?;
+                    let (kind, address) = table.device(slot)?;
                     // The PC that flashes, if this is its only entry.
-                    let serial = pairing::serial(address) && (0..SLOTS).filter_map(pairing::shown).filter(|&(_, other)| other == address).count() == 1;
+                    let serial = table.is_serial(address) && (0..SLOTS).filter_map(|slot| table.device(slot)).filter(|&(_, other)| other == address).count() == 1;
                     // The name the table keeps, and with it the audio button.
-                    let (name, name_len) = pairing::shown_name(slot);
+                    let (name, name_len) = table.name(slot);
                     let audio = if name_len == 0 {
                         devices::Audio::None
                     } else if crate::bus::bluetooth::AUDIO_DEVICE.get().is(address) {
@@ -280,7 +281,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                     };
                     Some(devices::Device { slot, kind, address, serial, name, name_len, audio })
                 };
-                let paired = devices::Paired { count: count as u8, unsaved: pairing::unsaved(), device: &device };
+                let paired = devices::Paired { count: count as u8, unsaved: table.unsaved, device: &device };
                 screen.changed |= tell(&mut screen.devices, Told::Devices(&paired), &mut screen.t.changes[Page::Devices.index()]);
             }
         } else {

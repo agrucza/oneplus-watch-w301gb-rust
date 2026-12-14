@@ -3,8 +3,9 @@
 //! The stock firmware lets everything pair that finds the watch: it
 //! answers the chip's question "is this number right?" with a yes by
 //! itself (0x0802BBFC in B.70). Here the watch can be found only while
-//! the pairing page is shown (`want`), and the question goes to the
-//! wearer on the confirmation screen, with the number.
+//! the pairing page is shown (`bus::bluetooth::FIND_WANTED`), and the
+//! question goes to the wearer on the confirmation screen, with the
+//! number.
 //!
 //! A pairing the wearer accepted is kept: the chip's record goes into
 //! the first free slot of ours in the table (`pair_table`) and the
@@ -21,13 +22,15 @@
 //! Here the permission is taken back (0x0009 with 0, the user's
 //! decision; the stock app never sends it): the chip is allowed to
 //! pair only while the pairing page or the search page is shown
-//! (`allow`), and for a pairing still under way a little longer.
+//! (`bus::bluetooth::PAIR_ALLOWED`), and for a pairing still under way
+//! a little longer.
 
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use embassy_time::{Duration, Instant};
 
+use crate::bus::bluetooth::{take_pairing_left, take_remove_paired, PairedDevices, PairingStage as Stage, FIND_WANTED, PAIRED, PAIRING, PAIR_ALLOWED};
 use crate::drivers::cypress::{self, Link};
 use crate::logic::bluetooth::pair_table::{self, Refused, Table, FILE_LEN, RECORD_LEN, SLOTS};
 use crate::system::storage::{self, FileReader, FileWriter};
@@ -39,21 +42,6 @@ use crate::{logic::transfer::Transfer, system::bluetooth::pc::progress};
 /// after 30 s (Bluetooth's own limit for this question); a no sent
 /// before that ends it cleanly.
 const ANSWER_WITHIN: Duration = Duration::from_secs(25);
-
-/// How far a pairing is, for the page.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Stage {
-    Starting,
-    Ready,
-    Accepted,
-    Denied,
-    Paired,
-    Failed,
-    /// No slot is free: a device has to be removed first.
-    Full,
-    /// Paired, but the table could not be written: gone after a restart.
-    NotKept,
-}
 
 /// The stock firmware's file on volume 2, and the second copy in the
 /// log folder of the log volume, used at a start if the first is not
@@ -78,22 +66,9 @@ fn check() -> &'static mut Table {
     unsafe { &mut *(&raw mut CHECK) }
 }
 
-/// What the page of devices shows of each slot: in use, type, address.
-static SHOWN: [[AtomicU8; 8]; SLOTS] = [const { [const { AtomicU8::new(0) }; 8] }; SLOTS];
-/// The device that last opened the serial port: the PC that flashes.
-static SERIAL: [AtomicU8; 6] = [const { AtomicU8::new(0) }; 6];
-/// A slot the wearer asked to have removed, plus 1; 0 for none.
-static REMOVE: AtomicU8 = AtomicU8::new(0);
-/// The table in memory is not what the file holds: a write failed.
-static UNSAVED: AtomicBool = AtomicBool::new(false);
-
-/// The names the table keeps, for the page of devices.
-static NAMES: embassy_sync::blocking_mutex::Mutex<embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex, core::cell::RefCell<[([u8; pair_table::NAME_MAX], u8); SLOTS]>> =
-    embassy_sync::blocking_mutex::Mutex::new(core::cell::RefCell::new([([0; pair_table::NAME_MAX], 0); SLOTS]));
-
 /// The name kept for the device in slot `slot`, and its length.
 pub fn shown_name(slot: usize) -> ([u8; pair_table::NAME_MAX], u8) {
-    NAMES.lock(|names| names.borrow().get(slot).copied().unwrap_or(([0; pair_table::NAME_MAX], 0)))
+    PAIRED.get().name(slot)
 }
 
 /// An audio device said what it is called (`search`, event 0x0514):
@@ -110,63 +85,53 @@ pub fn name_device(address: [u8; 6], name: &[u8], log: &mut Log) {
     }
 }
 
+/// Say what the table holds (`bus::bluetooth::PAIRED`).
 fn publish() {
     let table = table();
-    NAMES.lock(|names| {
-        for (n, kept) in names.borrow_mut().iter_mut().enumerate() {
-            let name = pair_table::name(table, n);
-            *kept = ([0; pair_table::NAME_MAX], name.len() as u8);
-            kept.0[..name.len()].copy_from_slice(name);
-        }
-    });
-    for (n, shown) in SHOWN.iter().enumerate() {
-        let entry = pair_table::entry(table, n);
-        shown[0].store(entry.is_some() as u8, Ordering::Relaxed);
-        shown[1].store(entry.map_or(0, |e| e.kind), Ordering::Relaxed);
-        for i in 0..6 {
-            shown[2 + i].store(entry.map_or(0, |e| e.address[i]), Ordering::Relaxed);
-        }
+    let mut paired = PAIRED.get();
+    for n in 0..SLOTS {
+        let name = pair_table::name(table, n);
+        paired.names[n] = ([0; pair_table::NAME_MAX], name.len() as u8);
+        paired.names[n].0[..name.len()].copy_from_slice(name);
+        paired.devices[n] = pair_table::entry(table, n).map(|entry| (entry.kind, entry.address));
     }
+    PAIRED.set(paired);
 }
 
-/// The device in slot `slot` for the page: its type and its address.
+/// Say whether the table in memory differs from the file.
+fn set_unsaved(unsaved: bool) {
+    PAIRED.set(PairedDevices { unsaved, ..PAIRED.get() });
+}
+
+/// The device in slot `slot`: its type and its address.
 pub fn shown(slot: usize) -> Option<(u8, [u8; 6])> {
-    let shown = SHOWN.get(slot)?;
-    (shown[0].load(Ordering::Relaxed) != 0).then(|| (shown[1].load(Ordering::Relaxed), [2, 3, 4, 5, 6, 7].map(|i| shown[i].load(Ordering::Relaxed))))
+    PAIRED.get().device(slot)
 }
 
 /// A device opened the serial port; `peer` as the chip gives it.
 pub fn serial_peer(peer: &[u8]) {
-    for (to, from) in SERIAL.iter().zip(peer.iter()) {
-        to.store(*from, Ordering::Relaxed);
+    let mut paired = PAIRED.get();
+    for (to, from) in paired.serial.iter_mut().zip(peer.iter()) {
+        *to = *from;
     }
-}
-
-/// Whether `address` is the device that last opened the serial port.
-pub fn serial(address: [u8; 6]) -> bool {
-    // Either byte order: which one that event uses has not been seen.
-    let serial = [0, 1, 2, 3, 4, 5].map(|i| SERIAL[i].load(Ordering::Relaxed));
-    let mut reversed = serial;
-    reversed.reverse();
-    address != [0; 6] && (serial == address || reversed == address)
+    PAIRED.set(paired);
 }
 
 /// A device the wearer chose on the search page (`search`): its
 /// pairing is accepted without a question, and its record kept. The
 /// seventh byte counts up with every choice; 0 for none yet.
 static CHOSEN: [AtomicU8; 7] = [const { AtomicU8::new(0) }; 7];
-/// The pages were left: the choice no longer counts.
-static FORGET: AtomicBool = AtomicBool::new(false);
 
 /// The wearer chose `address` to connect to; as the search reported it.
 /// Main task only.
 pub fn chosen(address: [u8; 6]) {
+    // The pages were left before this choice: it is not what was left.
+    let _ = take_pairing_left();
     for (to, from) in CHOSEN.iter().zip(address.iter()) {
         to.store(*from, Ordering::Relaxed);
     }
     let count = CHOSEN[6].load(Ordering::Relaxed);
     CHOSEN[6].store(if count == 255 { 1 } else { count + 1 }, Ordering::Relaxed);
-    FORGET.store(false, Ordering::Relaxed);
     // As after a yes to a question: the device has to finish.
     set_stage(Stage::Accepted);
 }
@@ -181,16 +146,6 @@ pub fn room_for(address: [u8; 6]) -> bool {
 /// chip carries it the same way round.
 fn same(a: [u8; 6], b: &[u8]) -> bool {
     a[..] == *b || a.iter().rev().eq(b.iter())
-}
-
-/// Ask for the device in `slot` to be removed (the display task).
-pub fn request_remove(slot: usize) {
-    REMOVE.store(slot as u8 + 1, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-pub fn unsaved() -> bool {
-    UNSAVED.load(Ordering::Relaxed)
 }
 
 /// Read a file of the table's length into the checking buffer.
@@ -229,7 +184,7 @@ pub fn load(log: &mut Log) -> Option<&'static Table> {
             }
             table.copy_from_slice(check());
             // The file itself is written again with the next change.
-            UNSAVED.store(true, Ordering::Relaxed);
+            set_unsaved(true);
         }
     }
     publish();
@@ -256,7 +211,7 @@ fn save(log: &mut Log) -> bool {
     });
     if let Err(step) = copy {
         let _ = writeln!(log.stamp(), "pairing: the second copy could NOT be written (step {}); the pairing file is left as it is", step);
-        UNSAVED.store(true, Ordering::Relaxed);
+        set_unsaved(true);
         return false;
     }
     let file = storage::inspect(VOLUME).map_err(|_| 1u8).and_then(|p| write(p, &[], FILE, FILE));
@@ -264,20 +219,14 @@ fn save(log: &mut Log) -> bool {
         Ok(()) => writeln!(log.stamp(), "pairing: the table is written and read back, file and second copy"),
         Err(step) => writeln!(log.stamp(), "pairing: the pairing file could NOT be written (step {}); the second copy holds the table", step),
     };
-    UNSAVED.store(file.is_err(), Ordering::Relaxed);
+    set_unsaved(file.is_err());
     let _ = log.flush();
     file.is_ok()
 }
 
-static WANTED: AtomicBool = AtomicBool::new(false);
-static STAGE: AtomicU8 = AtomicU8::new(0);
 /// The chip was set up afresh: it is not to be found and knows no name.
 static CHIP_FRESH: AtomicBool = AtomicBool::new(true);
-/// The last four characters of the watch's name, once it was built.
-static SUFFIX: [AtomicU8; 4] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
 
-/// Whether the chip may pair at all (`allow`).
-static ALLOW: AtomicBool = AtomicBool::new(false);
 /// A pairing the wearer accepted may still be under way when the page
 /// is left: the permission is taken back when it is through, or after
 /// this long.
@@ -285,50 +234,12 @@ const WITHDRAW_AFTER: Duration = Duration::from_secs(40);
 /// A withdrawal the chip could not be sent is tried again after this.
 const WITHDRAW_RETRY: Duration = Duration::from_secs(10);
 
-/// Say whether the chip may pair (the display task: while the pairing
-/// page or the search page is shown, or a pairing is asked about).
-pub fn allow(on: bool) {
-    if ALLOW.swap(on, Ordering::Relaxed) != on {
-        crate::hal::wake::nudge();
-    }
-}
-
-/// Say whether the watch is to be found by new devices (the display
-/// task, from whether the pairing page is shown).
-pub fn want(on: bool) {
-    if WANTED.swap(on, Ordering::Relaxed) != on {
-        crate::hal::wake::nudge();
-    }
-}
-
-pub fn stage() -> Stage {
-    match STAGE.load(Ordering::Relaxed) {
-        1 => Stage::Ready,
-        2 => Stage::Accepted,
-        3 => Stage::Denied,
-        4 => Stage::Paired,
-        5 => Stage::Failed,
-        6 => Stage::Full,
-        7 => Stage::NotKept,
-        _ => Stage::Starting,
-    }
-}
-
-/// The pairing page and the search page were left: the next opening
-/// starts afresh, and a device chosen on the search page is no longer
-/// accepted without a question.
-pub fn left() {
-    set_stage(Stage::Starting);
-    FORGET.store(true, Ordering::Relaxed);
+fn stage() -> Stage {
+    PAIRING.get().0
 }
 
 fn set_stage(stage: Stage) {
-    STAGE.store(stage as u8, Ordering::Relaxed);
-}
-
-/// The last four characters of the name; zeros while not known.
-pub fn suffix() -> [u8; 4] {
-    [0, 1, 2, 3].map(|i| SUFFIX[i].load(Ordering::Relaxed))
+    PAIRING.set((stage, PAIRING.get().1));
 }
 
 /// The chip was set up from its start (`bluetooth::set_up`).
@@ -377,11 +288,14 @@ pub struct Pairing {
     chosen_seen: u8,
     /// That choice: the device whose question is not put to the wearer.
     chosen: Option<[u8; 6]>,
+    /// The pages were left while the count of choices stood at this:
+    /// that choice no longer counts.
+    forget: Option<u8>,
 }
 
 impl Pairing {
     pub const fn new() -> Self {
-        Self { findable: false, prepared: false, allowed: false, withdraw: None, asked: None, answer: None, accepted: None, staged: None, staged_tapped: false, chosen_seen: 0, chosen: None }
+        Self { findable: false, prepared: false, allowed: false, withdraw: None, asked: None, answer: None, accepted: None, staged: None, staged_tapped: false, chosen_seen: 0, chosen: None, forget: None }
     }
 
     /// Take a packet from the chip if it belongs to pairing. Nothing is
@@ -390,12 +304,18 @@ impl Pairing {
     /// yes to that device.
     fn take_choice(&mut self) {
         let count = CHOSEN[6].load(Ordering::Relaxed);
+        // The pages were left (`bus::bluetooth::leave_pairing`): the
+        // next opening starts afresh.
+        if take_pairing_left() {
+            set_stage(Stage::Starting);
+            self.forget = Some(count);
+        }
         if count != self.chosen_seen {
             self.chosen_seen = count;
             let address = [0, 1, 2, 3, 4, 5].map(|i| CHOSEN[i].load(Ordering::Relaxed));
             self.chosen = Some(address);
             self.accepted = Some(address);
-        } else if FORGET.swap(false, Ordering::Relaxed) && self.chosen.is_some() {
+        } else if self.forget.take() == Some(count) && self.chosen.is_some() {
             // Taken back; a record on its way for it is not kept.
             if self.accepted == self.chosen {
                 self.accepted = None;
@@ -569,7 +489,11 @@ impl Pairing {
         // another slot carries the same record, out of the table, and
         // the table written. The last device stays: without any, the
         // chip is not made connectable at a start.
-        let remove = REMOVE.swap(0, Ordering::Relaxed) as usize;
+        // Of several asked for since the last pass, the last counts.
+        let mut remove = 0;
+        while let Some(slot) = take_remove_paired() {
+            remove = slot as usize + 1;
+        }
         if remove != 0 && pair_table::entries(table()).count() > 1 {
             if let Some((id, still_used)) = pair_table::remove(table(), remove - 1) {
                 let told = still_used || link.send(cypress::CMD_DELETE_NVRAM_DATA, &id.to_le_bytes()).await;
@@ -580,7 +504,7 @@ impl Pairing {
             }
         }
         // Whether the chip may pair: while a page that pairs is shown.
-        let allow = ALLOW.load(Ordering::Relaxed) || WANTED.load(Ordering::Relaxed);
+        let allow = PAIR_ALLOWED.get() || FIND_WANTED.get();
         if allow {
             self.withdraw = None;
             if !self.allowed {
@@ -588,8 +512,8 @@ impl Pairing {
                 let _ = writeln!(log.stamp(), "pairing: the chip is told that pairing is allowed: {}", if self.allowed { "sent" } else { "NOT sent" });
                 if !self.allowed {
                     // Not tried again every pass: the page has to be opened anew.
-                    ALLOW.store(false, Ordering::Relaxed);
-                    WANTED.store(false, Ordering::Relaxed);
+                    PAIR_ALLOWED.set(false);
+                    FIND_WANTED.set(false);
                 }
             }
         } else if self.allowed {
@@ -610,7 +534,7 @@ impl Pairing {
                 let _ = log.flush();
             }
         }
-        let mut wanted = WANTED.load(Ordering::Relaxed) && self.allowed;
+        let mut wanted = FIND_WANTED.get() && self.allowed;
         // With no slot free the watch is not to be found at all.
         if wanted && !self.findable && pair_table::free_slot(table()).is_none() {
             if stage() != Stage::Full {
@@ -625,9 +549,7 @@ impl Pairing {
                 match factory_file::bluetooth_address(log) {
                     Some(address) => {
                         let name = name(address);
-                        for (i, byte) in name[14..].iter().enumerate() {
-                            SUFFIX[i].store(*byte, Ordering::Relaxed);
-                        }
+                        PAIRING.set((stage(), [name[14], name[15], name[16], name[17]]));
                         sent = link.send(cypress::CMD_SET_LOCAL_NAME, &name).await;
                         self.prepared = sent;
                         let _ = writeln!(log.stamp(), "pairing: the name given: {}", if sent { "sent" } else { "NOT sent" });
@@ -641,14 +563,14 @@ impl Pairing {
                 self.findable = wanted;
                 let _ = writeln!(log.stamp(), "pairing: the watch can {} be found by new devices", if wanted { "now" } else { "no longer" });
                 // How the last pairing went stays on the page through
-                // a dark display; leaving the page clears it (`left`).
+                // a dark display; leaving the page clears it (`bus::bluetooth::leave_pairing`).
                 if wanted && stage() == Stage::Starting {
                     set_stage(Stage::Ready);
                 }
             } else if wanted {
                 // Not tried again every pass: the page has to be opened anew.
                 let _ = writeln!(log.stamp(), "pairing: the chip could not be told; open the page again");
-                WANTED.store(false, Ordering::Relaxed);
+                FIND_WANTED.set(false);
             }
             let _ = log.flush();
         }

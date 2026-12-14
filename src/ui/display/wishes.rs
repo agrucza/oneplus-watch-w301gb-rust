@@ -62,7 +62,7 @@ impl Display {
             // The main task does it (`system::bluetooth::pairing`).
             Wish::Devices(DeviceWish::Remove(slot)) => {
                 let _ = writeln!(log.stamp(), "devices: removing the device in slot {} was asked for by a tap", slot);
-                crate::system::bluetooth::pairing::request_remove(slot);
+                crate::bus::bluetooth::ask_remove_paired(slot as u8);
             }
             // Done by the display task on its next pass.
             Wish::Power(choice) => self.power_do = Some(choice),
