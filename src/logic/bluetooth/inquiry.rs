@@ -91,10 +91,6 @@ impl List {
         Self { items: [Found::NONE; MOST], len: 0 }
     }
 
-    pub fn clear(&mut self) {
-        *self = Self::new();
-    }
-
     pub fn found(&self) -> &[Found] {
         &self.items[..self.len as usize]
     }

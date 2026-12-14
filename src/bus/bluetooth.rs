@@ -7,6 +7,7 @@
 
 use crate::bus::{wake_main, Commands, State};
 use crate::logic::bluetooth::call::{Stage, NUMBER_MAX};
+use crate::logic::bluetooth::inquiry::{Found, List};
 use crate::logic::transfer::Progress;
 
 /// How far a sound sent to headphones is.
@@ -139,4 +140,95 @@ pub fn ask_transfer(request: TransferRequest) {
 /// The next request about the transfer, if one waits (the main task).
 pub fn take_transfer_request() -> Option<TransferRequest> {
     TRANSFER_REQUESTS.take()
+}
+
+/// How far the search for headphones is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SearchStage {
+    /// The chip has not been told yet.
+    Starting,
+    Searching,
+    /// The chip said the search is over.
+    Ended,
+    /// The chip could not be told.
+    Failed,
+    /// The device the wearer tapped is being connected to.
+    Connecting,
+    Connected,
+    /// The chip said the connection failed, or said nothing in time.
+    NotConnected,
+    /// No place is free to keep another device.
+    Full,
+}
+
+/// Written by `system::bluetooth::search`: how far the search is, and
+/// a number that counts up whenever `SEARCH_FOUND` or `SEARCH_CHOSEN`
+/// changes.
+pub static SEARCH: State<(SearchStage, u8), 0> = State::new((SearchStage::Starting, 0));
+
+/// Written by `system::bluetooth::search`: the devices found so far.
+pub static SEARCH_FOUND: State<List, 0> = State::new(List::new());
+
+/// Written by `system::bluetooth::search`: the device last tapped, or
+/// the one that is connected.
+pub static SEARCH_CHOSEN: State<Found, 0> = State::new(Found::NONE);
+
+/// The audio device that is connected, if one is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AudioDevice {
+    /// An audio device is connected, whoever began it.
+    pub connected: bool,
+    /// Its address, as the chip's event gave it.
+    pub address: [u8; 6],
+}
+
+impl AudioDevice {
+    /// Whether `address` (as the pairing table writes it) is the audio
+    /// device that is connected.
+    pub fn is(&self, address: [u8; 6]) -> bool {
+        self.connected && address != [0; 6] && (self.address == address || self.address.iter().rev().eq(address.iter()))
+    }
+}
+
+/// Written by `system::bluetooth::search`.
+pub static AUDIO_DEVICE: State<AudioDevice, 0> = State::new(AudioDevice { connected: false, address: [0; 6] });
+
+/// Written by the display task: the search page is shown, so a search
+/// is wanted.
+pub static SEARCH_WANTED: State<bool, 0> = State::new(false);
+
+/// Say whether a search is wanted (the display task, from whether the
+/// search page is shown).
+pub fn want_search(on: bool) {
+    if SEARCH_WANTED.get() != on {
+        SEARCH_WANTED.set(on);
+        wake_main();
+    }
+}
+
+/// What the wearer asks of the search unit.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SearchRequest {
+    /// Search once more after a search has ended.
+    Again,
+    /// Connect to the device at this place of the list.
+    Connect(u8),
+    /// Connect to the paired device in this slot of the pairing table
+    /// as an audio device (from the page of devices).
+    ConnectPaired(u8),
+    /// End the audio connection.
+    Disconnect,
+}
+
+static SEARCH_REQUESTS: Commands<SearchRequest, 4> = Commands::new();
+
+/// Hand a request to the search unit (the display task).
+pub fn ask_search(request: SearchRequest) {
+    let _ = SEARCH_REQUESTS.send(request);
+    wake_main();
+}
+
+/// The next request for the search unit, if one waits (the main task).
+pub fn take_search_request() -> Option<SearchRequest> {
+    SEARCH_REQUESTS.take()
 }

@@ -148,9 +148,9 @@ impl Sound {
             // watch's volume setting; one the
             // chip cannot be given, and the recording, to the speaker.
             let start = match start {
-                Some(n) if n < sounds::SOUNDS.len() && crate::system::bluetooth::search::connected() && !server.music.active() => {
+                Some(n) if n < sounds::SOUNDS.len() && server.search.audio_connected() && !server.music.active() => {
                     let volume = crate::system::bluetooth::tone::HEADPHONES[settings.volume.min(3) as usize];
-                    if server.tone.start(link, parts.image, sounds::SOUNDS[n].1, volume, crate::system::bluetooth::search::remote().0, log).await {
+                    if server.tone.start(link, parts.image, sounds::SOUNDS[n].1, volume, server.search.remote().0, log).await {
                         self.to_headphones = true;
                         shared::set_playing(Some(n));
                         None

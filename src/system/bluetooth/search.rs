@@ -11,156 +11,41 @@
 //! yes: `pairing` accepts that device's question without asking and
 //! keeps its record.
 
-use core::cell::RefCell;
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant};
 
+use crate::bus::bluetooth::{take_search_request, AudioDevice, SearchRequest, SearchStage as State, AUDIO_DEVICE, SEARCH, SEARCH_CHOSEN, SEARCH_FOUND, SEARCH_WANTED};
 use crate::drivers::cypress::{self, Link};
-use crate::logic::bluetooth::inquiry::{self, Found, List};
+use crate::logic::bluetooth::inquiry::{self, Found};
 use crate::logic::bluetooth::pair_table;
 use crate::system::bluetooth::pairing;
 use crate::log::Log;
 
-/// How far a search is, for the page.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum State {
-    /// The chip has not been told yet.
-    Starting,
-    Searching,
-    /// The chip said the search is over.
-    Ended,
-    /// The chip could not be told.
-    Failed,
-    /// The device the wearer tapped is being connected to.
-    Connecting,
-    Connected,
-    /// The chip said the connection failed, or said nothing in time.
-    NotConnected,
-    /// No place is free to keep another device.
-    Full,
-}
-
 /// How long the chip has to say how a connection went.
 const CONNECT_WITHIN: Duration = Duration::from_secs(30);
 
-static WANTED: AtomicBool = AtomicBool::new(false);
-static AGAIN: AtomicBool = AtomicBool::new(false);
-static STATE: AtomicU8 = AtomicU8::new(0);
-/// Counts up whenever the list changes.
-static CHANGES: AtomicU8 = AtomicU8::new(0);
 /// The chip was set up afresh: no search runs in it.
 static CHIP_FRESH: AtomicBool = AtomicBool::new(false);
-/// The place in the list the wearer tapped, plus 1; 0 for none.
-static TAPPED: AtomicU8 = AtomicU8::new(0);
-/// A slot of the pairing table whose device is to be connected to,
-/// plus 1; 0 for none. And a wish to end the audio connection.
-static CONNECT_SLOT: AtomicU8 = AtomicU8::new(0);
-static DISCONNECT: AtomicBool = AtomicBool::new(false);
-/// The address of the audio device that is connected, as the chip's
-/// event gave it.
-static PEER: [AtomicU8; 6] = [const { AtomicU8::new(0) }; 6];
-/// An audio device is connected, whoever began it.
-static CONNECTED: AtomicBool = AtomicBool::new(false);
-/// What the headphones last said of their own volume: the handle of
-/// the remote-control connection it came over, and the volume in
-/// hundredths; 255 while not known.
-static REMOTE: [AtomicU8; 3] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(255)];
-/// The audio connection's handle, as the chip gave it.
-static HANDLE: [AtomicU8; 2] = [AtomicU8::new(1), AtomicU8::new(0)];
-static CHOSEN: Mutex<CriticalSectionRawMutex, RefCell<Found>> = Mutex::new(RefCell::new(Found::NONE));
-static LIST: Mutex<CriticalSectionRawMutex, RefCell<List>> = Mutex::new(RefCell::new(List::new()));
 
-/// Say whether a search is wanted (the display task, from whether the
-/// search page is shown).
-pub fn want(on: bool) {
-    if WANTED.swap(on, Ordering::Relaxed) != on {
-        crate::hal::wake::nudge();
-    }
-}
-
-/// Search once more after a search has ended (the display task).
-pub fn again() {
-    AGAIN.store(true, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-pub fn state() -> State {
-    match STATE.load(Ordering::Relaxed) {
-        1 => State::Searching,
-        2 => State::Ended,
-        3 => State::Failed,
-        4 => State::Connecting,
-        5 => State::Connected,
-        6 => State::NotConnected,
-        7 => State::Full,
-        _ => State::Starting,
-    }
+fn state() -> State {
+    SEARCH.get().0
 }
 
 fn set_state(state: State) {
-    STATE.store(state as u8, Ordering::Relaxed);
+    SEARCH.set((state, SEARCH.get().1));
 }
 
-/// A number that changes with the list.
-pub fn changes() -> u8 {
-    CHANGES.load(Ordering::Relaxed)
-}
-
-/// The devices found so far.
-pub fn list() -> List {
-    LIST.lock(|list| *list.borrow())
-}
-
-/// Connect to the device at place `n` of the list (the display task).
-pub fn connect(n: usize) {
-    TAPPED.store(n as u8 + 1, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-/// Connect to the paired device in slot `slot` of the pairing table
-/// as an audio device (the display task, from the page of devices).
-pub fn connect_paired(slot: usize) {
-    CONNECT_SLOT.store(slot as u8 + 1, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-/// End the audio connection (the display task).
-pub fn disconnect() {
-    DISCONNECT.store(true, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-/// Whether `address` (as the pairing table writes it) is the audio
-/// device that is connected.
-pub fn connected_to(address: [u8; 6]) -> bool {
-    let peer = [0, 1, 2, 3, 4, 5].map(|i| PEER[i].load(Ordering::Relaxed));
-    connected() && address != [0; 6] && (peer == address || peer.iter().rev().eq(address.iter()))
+/// The list or the chosen device has changed: the page takes them anew.
+fn changed() {
+    let (state, changes) = SEARCH.get();
+    SEARCH.set((state, changes.wrapping_add(1)));
 }
 
 /// Whether an audio device is connected.
-pub fn connected() -> bool {
-    CONNECTED.load(Ordering::Relaxed)
-}
-
-/// The remote-control connection's handle, and the headphones' own
-/// volume in hundredths if they have said it.
-pub fn remote() -> ([u8; 2], Option<u8>) {
-    let volume = REMOTE[2].load(Ordering::Relaxed);
-    ([REMOTE[0].load(Ordering::Relaxed), REMOTE[1].load(Ordering::Relaxed)], (volume != 255).then_some(volume))
-}
-
-/// The audio connection's handle.
-pub fn handle() -> [u8; 2] {
-    [HANDLE[0].load(Ordering::Relaxed), HANDLE[1].load(Ordering::Relaxed)]
-}
-
-/// The device last tapped, or the one that is connected.
-pub fn chosen() -> Found {
-    CHOSEN.lock(|chosen| *chosen.borrow())
+fn connected() -> bool {
+    AUDIO_DEVICE.get().connected
 }
 
 /// The chip was set up from its start (`bluetooth::set_up`).
@@ -175,6 +60,14 @@ pub struct Search {
     reports: u16,
     /// Until when the chip may say how the connection went.
     connecting: Option<Instant>,
+    /// Searching once more was asked for and has not begun.
+    again: bool,
+    /// What the headphones last said of their own volume: the handle
+    /// of the remote-control connection it came over, and the volume
+    /// in hundredths if they have said it.
+    remote: ([u8; 2], Option<u8>),
+    /// The audio connection's handle, as the chip gave it.
+    handle: [u8; 2],
 }
 
 impl Search {
@@ -191,12 +84,23 @@ impl Search {
             return ([0; inquiry::NAME_MAX], 0);
         }
         (0..pair_table::SLOTS)
-            .find(|&slot| pairing::shown(slot).is_some_and(|(_, address)| connected_to(address)))
+            .find(|&slot| pairing::shown(slot).is_some_and(|(_, address)| AUDIO_DEVICE.get().is(address)))
             .map_or(([0; inquiry::NAME_MAX], 0), pairing::shown_name)
     }
 
     pub const fn new() -> Self {
-        Self { running: false, since: Instant::from_ticks(0), reports: 0, connecting: None }
+        Self { running: false, since: Instant::from_ticks(0), reports: 0, connecting: None, again: false, remote: ([0; 2], None), handle: [1, 0] }
+    }
+
+    /// The remote-control connection's handle, and the headphones' own
+    /// volume in hundredths if they have said it.
+    pub fn remote(&self) -> ([u8; 2], Option<u8>) {
+        self.remote
+    }
+
+    /// The audio connection's handle.
+    pub fn handle(&self) -> [u8; 2] {
+        self.handle
     }
 
     /// Take a packet from the chip if it belongs to a search.
@@ -208,9 +112,11 @@ impl Search {
                     let _ = writeln!(log.stamp(), "search: a report of {} bytes, too short", payload.len());
                     return true;
                 };
-                let listed = found.is_audio() && LIST.lock(|list| list.borrow_mut().add(found));
+                let mut list = SEARCH_FOUND.get();
+                let listed = found.is_audio() && list.add(found);
                 if listed {
-                    CHANGES.fetch_add(1, Ordering::Relaxed);
+                    SEARCH_FOUND.set(list);
+                    changed();
                     crate::hal::wake::nudge();
                 }
                 // Neither the address nor the name goes to the log:
@@ -245,19 +151,19 @@ impl Search {
             // Neither brings the address into the log.
             cypress::EVT_AUDIO_CONNECTED => {
                 let _ = writeln!(log.stamp(), "audio: a device is connected, {} bytes, handle {:?}", payload.len(), payload.get(6..8));
-                CONNECTED.store(true, Ordering::Relaxed);
-                for (to, from) in PEER.iter().zip(payload.iter()) {
-                    to.store(*from, Ordering::Relaxed);
+                let mut address = AUDIO_DEVICE.get().address;
+                for (to, from) in address.iter_mut().zip(payload.iter()) {
+                    *to = *from;
                 }
+                AUDIO_DEVICE.set(AudioDevice { connected: true, address });
                 if let Some(handle) = payload.get(6..8) {
-                    HANDLE[0].store(handle[0], Ordering::Relaxed);
-                    HANDLE[1].store(handle[1], Ordering::Relaxed);
+                    self.handle = [handle[0], handle[1]];
                 }
                 // One that came by itself is shown as connected too,
                 // unless a search is under way.
                 if matches!(state(), State::Connecting | State::Starting) && !self.running {
                     if state() == State::Starting {
-                        CHOSEN.lock(|chosen| *chosen.borrow_mut() = Found::NONE);
+                        SEARCH_CHOSEN.set(Found::NONE);
                     }
                     self.connecting = None;
                     set_state(State::Connected);
@@ -272,15 +178,14 @@ impl Search {
                 let mut address = [0u8; 6];
                 address.copy_from_slice(&payload[..6]);
                 pairing::name_device(address, &payload[7..7 + len], log);
-                CHOSEN.lock(|chosen| {
-                    let mut chosen = chosen.borrow_mut();
-                    chosen.name = [0; inquiry::NAME_MAX];
-                    for (to, &from) in chosen.name.iter_mut().zip(&payload[7..7 + len]) {
-                        *to = if (0x20..0x7F).contains(&from) { from } else { b'?' };
-                    }
-                    chosen.name_len = len as u8;
-                });
-                CHANGES.fetch_add(1, Ordering::Relaxed);
+                let mut chosen = SEARCH_CHOSEN.get();
+                chosen.name = [0; inquiry::NAME_MAX];
+                for (to, &from) in chosen.name.iter_mut().zip(&payload[7..7 + len]) {
+                    *to = if (0x20..0x7F).contains(&from) { from } else { b'?' };
+                }
+                chosen.name_len = len as u8;
+                SEARCH_CHOSEN.set(chosen);
+                changed();
                 crate::hal::wake::nudge();
                 true
             }
@@ -294,20 +199,19 @@ impl Search {
                 true
             }
             cypress::EVT_HEADPHONE_VOLUME if payload.len() >= 3 => {
-                for (to, from) in REMOTE.iter().zip(payload.iter()) {
-                    to.store(*from, Ordering::Relaxed);
-                }
+                // 255 stands for a volume that is not known.
+                self.remote = ([payload[0], payload[1]], (payload[2] != 255).then_some(payload[2]));
                 let _ = writeln!(log.stamp(), "audio: the headphones say their volume is {} of 100 (handle {:02x} {:02x})", payload[2], payload[0], payload[1]);
                 true
             }
             cypress::EVT_AUDIO_DISCONNECTED => {
                 let _ = writeln!(log.stamp(), "audio: the device is disconnected, {} bytes", payload.len());
-                CONNECTED.store(false, Ordering::Relaxed);
-                REMOTE[2].store(255, Ordering::Relaxed);
+                AUDIO_DEVICE.set(AudioDevice { connected: false, ..AUDIO_DEVICE.get() });
+                self.remote.1 = None;
                 if state() == State::Connected {
                     // The list again if the page is shown, else a new
                     // search at its next opening.
-                    set_state(if WANTED.load(Ordering::Relaxed) { State::Ended } else { State::Starting });
+                    set_state(if SEARCH_WANTED.get() { State::Ended } else { State::Starting });
                     crate::hal::wake::nudge();
                 }
                 true
@@ -321,11 +225,23 @@ impl Search {
         if CHIP_FRESH.swap(false, Ordering::Relaxed) {
             self.running = false;
             self.connecting = None;
-            CONNECTED.store(false, Ordering::Relaxed);
+            AUDIO_DEVICE.set(AudioDevice { connected: false, ..AUDIO_DEVICE.get() });
             set_state(State::Starting);
         }
         if !link.is_open() {
             return;
+        }
+        // What was asked for since the last pass (`bus::bluetooth`). Of
+        // each kind the last one counts; they are done in the order
+        // below, whatever order they came in.
+        let (mut slot, mut disconnect, mut tapped) = (0, false, 0);
+        while let Some(request) = take_search_request() {
+            match request {
+                SearchRequest::Again => self.again = true,
+                SearchRequest::Connect(place) => tapped = place as usize + 1,
+                SearchRequest::ConnectPaired(paired) => slot = paired as usize + 1,
+                SearchRequest::Disconnect => disconnect = true,
+            }
         }
         if self.connecting.is_some_and(|until| Instant::now() > until) {
             let _ = writeln!(log.stamp(), "audio: the chip said nothing about the connection in {} s", CONNECT_WITHIN.as_secs());
@@ -336,17 +252,14 @@ impl Search {
         // goes out last byte first, as in the chip's other commands
         // (the table has it first byte first); the search hands it over
         // that way round too.
-        let slot = CONNECT_SLOT.swap(0, Ordering::Relaxed) as usize;
         if slot != 0 && !connected() && state() != State::Connecting {
             if let Some((_, mut address)) = pairing::shown(slot - 1) {
                 let (name, len) = pairing::shown_name(slot - 1);
-                CHOSEN.lock(|chosen| {
-                    let mut chosen = chosen.borrow_mut();
-                    *chosen = Found::NONE;
-                    chosen.name[..len as usize].copy_from_slice(&name[..len as usize]);
-                    chosen.name_len = len;
-                });
-                CHANGES.fetch_add(1, Ordering::Relaxed);
+                let mut chosen = Found::NONE;
+                chosen.name[..len as usize].copy_from_slice(&name[..len as usize]);
+                chosen.name_len = len;
+                SEARCH_CHOSEN.set(chosen);
+                changed();
                 address.reverse();
                 let mut sent = true;
                 if self.running {
@@ -362,17 +275,16 @@ impl Search {
                 let _ = log.flush();
             }
         }
-        if DISCONNECT.swap(false, Ordering::Relaxed) && connected() {
-            let sent = link.send(cypress::CMD_AUDIO_DISCONNECT, &handle()).await;
+        if disconnect && connected() {
+            let sent = link.send(cypress::CMD_AUDIO_DISCONNECT, &self.handle).await;
             let _ = writeln!(log.stamp(), "audio: asked to end the connection: {}", if sent { "sent" } else { "NOT sent" });
             let _ = log.flush();
         }
-        let wanted = WANTED.load(Ordering::Relaxed);
+        let wanted = SEARCH_WANTED.get();
         // A tap on a found device, while the list is shown.
-        let tapped = TAPPED.swap(0, Ordering::Relaxed) as usize;
         if tapped != 0 && wanted && matches!(state(), State::Searching | State::Ended) {
-            if let Some(&device) = list().found().get(tapped - 1) {
-                CHOSEN.lock(|chosen| *chosen.borrow_mut() = device);
+            if let Some(&device) = SEARCH_FOUND.get().found().get(tapped - 1) {
+                SEARCH_CHOSEN.set(device);
                 if !pairing::room_for(device.address) {
                     let _ = writeln!(log.stamp(), "audio: no slot is free to keep another device, not connected to");
                     set_state(State::Full);
@@ -399,7 +311,7 @@ impl Search {
             if state() == State::Connecting {
                 return;
             }
-            AGAIN.store(false, Ordering::Relaxed);
+            self.again = false;
             if self.running {
                 let sent = link.send(cypress::CMD_INQUIRY, &[0]).await;
                 let _ = writeln!(log.stamp(), "search: ended from here after {} ms, {} reports{}", self.since.elapsed().as_millis(), self.reports, if sent { "" } else { "; the chip could NOT be told" });
@@ -415,12 +327,12 @@ impl Search {
         }
         let start = match state() {
             State::Starting => !self.running,
-            State::Ended | State::Failed | State::Connected | State::NotConnected | State::Full => AGAIN.swap(false, Ordering::Relaxed),
+            State::Ended | State::Failed | State::Connected | State::NotConnected | State::Full => core::mem::take(&mut self.again),
             State::Searching | State::Connecting => false,
         };
         if start {
-            LIST.lock(|list| list.borrow_mut().clear());
-            CHANGES.fetch_add(1, Ordering::Relaxed);
+            SEARCH_FOUND.set(inquiry::List::new());
+            changed();
             self.reports = 0;
             self.since = Instant::now();
             self.running = link.send(cypress::CMD_INQUIRY, &[1]).await;

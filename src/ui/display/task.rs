@@ -191,10 +191,11 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             }
         }
         // The search for headphones runs while its page is shown.
-        crate::system::bluetooth::search::want(screen.visible && screen.page == Page::Search);
+        crate::bus::bluetooth::want_search(screen.visible && screen.page == Page::Search);
         if screen.page == Page::Search && screen.visible {
-            use crate::system::bluetooth::search::State;
-            let state = match crate::system::bluetooth::search::state() {
+            use crate::bus::bluetooth::SearchStage as State;
+            let (stage, list_changes) = crate::bus::bluetooth::SEARCH.get();
+            let state = match stage {
                 State::Starting => headphones::State::Starting,
                 State::Searching => headphones::State::Searching,
                 State::Ended => headphones::State::Ended,
@@ -217,7 +218,7 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 Tone::Failed if changes != screen.tone_end_seen => headphones::Sound::Failed,
                 _ => headphones::Sound::None,
             };
-            let now = headphones::Now { state, kept, sound, changes: crate::system::bluetooth::search::changes(), list: &crate::system::bluetooth::search::list, chosen: &crate::system::bluetooth::search::chosen };
+            let now = headphones::Now { state, kept, sound, changes: list_changes, list: &|| crate::bus::bluetooth::SEARCH_FOUND.get(), chosen: &|| crate::bus::bluetooth::SEARCH_CHOSEN.get() };
             screen.changed |= tell(&mut screen.search, Told::Search(&now), &mut screen.t.changes[Page::Search.index()]);
         }
         // How a sound to headphones ended is shown only until the
@@ -268,11 +269,11 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                     let (name, name_len) = pairing::shown_name(slot);
                     let audio = if name_len == 0 {
                         devices::Audio::None
-                    } else if crate::system::bluetooth::search::connected_to(address) {
+                    } else if crate::bus::bluetooth::AUDIO_DEVICE.get().is(address) {
                         devices::Audio::Connected
-                    } else if crate::system::bluetooth::search::connected() {
+                    } else if crate::bus::bluetooth::AUDIO_DEVICE.get().connected {
                         devices::Audio::Busy
-                    } else if crate::system::bluetooth::search::state() == crate::system::bluetooth::search::State::Connecting {
+                    } else if crate::bus::bluetooth::SEARCH.get().0 == crate::bus::bluetooth::SearchStage::Connecting {
                         devices::Audio::Connecting
                     } else {
                         devices::Audio::Off

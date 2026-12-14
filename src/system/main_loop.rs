@@ -219,8 +219,8 @@ pub(crate) async fn main_loop(
         server.tone.poll(&mut log);
         if let Some(files) = crate::system::storage::files() {
             let step = shared::settings().volume.min(3) as usize;
-            let headphones = (crate::system::bluetooth::tone::HEADPHONES[step], crate::system::bluetooth::search::remote().0);
-            server.music.poll(&mut link, parts.image, files, crate::system::bluetooth::search::connected(), crate::system::bluetooth::search::handle(), headphones, &mut log).await;
+            let headphones = (crate::system::bluetooth::tone::HEADPHONES[step], server.search.remote().0);
+            server.music.poll(&mut link, parts.image, files, server.search.audio_connected(), server.search.handle(), headphones, &mut log).await;
         }
         care.silent_caller(activity, &mut link, &mut server, &mut log).await;
         keep.save_log_when_idle(activity == Activity::Idle && !server.transferring(), &mut log);

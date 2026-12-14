@@ -46,18 +46,18 @@ impl Display {
                 let _ = writeln!(log.stamp(), "search: a sound for the headphones was asked for by a tap");
                 crate::bus::bluetooth::ask_tone(crate::bus::bluetooth::ToneRequest::Play);
             }
-            Wish::Search(SearchWish::Again) => crate::system::bluetooth::search::again(),
+            Wish::Search(SearchWish::Again) => crate::bus::bluetooth::ask_search(crate::bus::bluetooth::SearchRequest::Again),
             Wish::Search(SearchWish::Connect(n)) => {
                 let _ = writeln!(log.stamp(), "search: place {} of the list was tapped", n + 1);
-                crate::system::bluetooth::search::connect(n);
+                crate::bus::bluetooth::ask_search(crate::bus::bluetooth::SearchRequest::Connect(n as u8));
             }
             Wish::Devices(DeviceWish::Connect(slot)) => {
                 let _ = writeln!(log.stamp(), "devices: connecting to the device in slot {} was asked for by a tap", slot);
-                crate::system::bluetooth::search::connect_paired(slot);
+                crate::bus::bluetooth::ask_search(crate::bus::bluetooth::SearchRequest::ConnectPaired(slot as u8));
             }
             Wish::Devices(DeviceWish::Disconnect) => {
                 let _ = writeln!(log.stamp(), "devices: ending the audio connection was asked for by a tap");
-                crate::system::bluetooth::search::disconnect();
+                crate::bus::bluetooth::ask_search(crate::bus::bluetooth::SearchRequest::Disconnect);
             }
             // The main task does it (`system::bluetooth::pairing`).
             Wish::Devices(DeviceWish::Remove(slot)) => {
