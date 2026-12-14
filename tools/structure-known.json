@@ -13,8 +13,9 @@
   "src/system/bluetooth/tone.rs": 1,
   "src/system/clock.rs": 1,
   "src/system/start.rs": 1,
+  "src/system/storage/card.rs": 13,
   "src/system/storage/factory_file.rs": 1,
-  "src/system/storage/mod.rs": 14,
+  "src/system/storage/mod.rs": 1,
   "src/ui/display/mod.rs": 2
  },
  "hidden": {
@@ -55,7 +56,6 @@
   "src/hal/sdmmc.rs": 512,
   "src/system/bluetooth/music.rs": 649,
   "src/system/bluetooth/pairing.rs": 578,
-  "src/system/bluetooth/pc/server.rs": 1003,
-  "src/system/storage/mod.rs": 868
+  "src/system/bluetooth/pc/server.rs": 1003
  }
 }
