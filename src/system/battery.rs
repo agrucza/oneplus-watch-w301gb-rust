@@ -77,7 +77,7 @@ impl Battery {
         let seconds = Instant::now().as_secs() as u32;
         let seen = self.run_time.update(seconds, percent, charging);
         let left = self.run_time.minutes_left(seconds);
-        battery_life::publish(left);
+        shared::BATTERY_MINUTES_LEFT.set(left);
         if seen != Seen::Same {
             let line = log.stamp();
             let _ = match (seen, self.run_time.fall(), left) {

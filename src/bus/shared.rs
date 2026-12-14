@@ -14,6 +14,8 @@
 //!   queue. A full queue drops the newest event; that is counted, and the
 //!   main task says so in the log. Light readings, four a second, have a
 //!   queue of their own, so that they cannot crowd the others out.
+//! - How long the battery will last, for the status page; a change of
+//!   it wakes nobody.
 //! - Whether the picture is visible, for the main task to tell the Apollo.
 //! - A request to switch the watch off, which the main task passes to the
 //!   Apollo.
@@ -99,6 +101,11 @@ static SOUND: AtomicU8 = AtomicU8::new(NO_SOUND);
 const NO_SOUND: u8 = 0xFF;
 /// The sound that plays, as a number in `sounds::SOUNDS`.
 static PLAYING: bus::State<Option<u8>, 1> = bus::State::new(None);
+
+/// Written by `system::battery`: the minutes the battery will last by
+/// its fall so far, if there is a figure. Read by the display task for
+/// the status page; no one is woken by it.
+pub static BATTERY_MINUTES_LEFT: bus::State<Option<u32>, 0> = bus::State::new(None);
 
 pub fn set_state(state: State) {
     STATE.set(state);

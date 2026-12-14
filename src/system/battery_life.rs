@@ -10,25 +10,6 @@
 //! the firmware begins it afresh, as does the charger and a percent
 //! that rises without one (the gauge thinking again).
 
-use core::sync::atomic::{AtomicU32, Ordering};
-
-/// The minutes left as the display task reads them; `u32::MAX` while
-/// there is no figure.
-static MINUTES_LEFT: AtomicU32 = AtomicU32::new(u32::MAX);
-
-/// The minutes left, if there is a figure (the display task).
-pub fn minutes_left() -> Option<u32> {
-    match MINUTES_LEFT.load(Ordering::Relaxed) {
-        u32::MAX => None,
-        minutes => Some(minutes),
-    }
-}
-
-/// Hand the figure to the display task (the main loop).
-pub fn publish(minutes: Option<u32>) {
-    MINUTES_LEFT.store(minutes.unwrap_or(u32::MAX), Ordering::Relaxed);
-}
-
 /// The battery counts as low at this many percent, and as critical at
 /// this many: the stock app's two warnings (0x0805CE34 in B.70: at 10 %
 /// or less, and again under 6 %).
