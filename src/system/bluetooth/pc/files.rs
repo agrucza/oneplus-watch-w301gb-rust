@@ -48,7 +48,7 @@ pub(super) async fn export_file(
     if let Some(reader) = reader.as_mut() {
         let mut left = reader.len() as usize;
         let whole = left;
-        progress::begin(Transfer::Sending);
+        progress::begin_sized(Transfer::Sending, whole);
         while left > 0 && result.is_ok() {
             if progress::cancelled() {
                 result = Err("ended on the watch");

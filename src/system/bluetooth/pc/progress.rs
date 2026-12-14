@@ -23,6 +23,12 @@ pub fn begin(transfer: Transfer) {
     begun(Progress::begun(transfer));
 }
 
+/// Say that `transfer` has begun, and that the whole of it has `bytes`
+/// bytes.
+pub fn begin_sized(transfer: Transfer, bytes: usize) {
+    begun(Progress::sized(transfer, bytes));
+}
+
 /// Ask the wearer about a file named `name`, of which `NAME_MAX`
 /// characters are shown.
 pub fn begin_named(transfer: Transfer, name: &[u8]) {

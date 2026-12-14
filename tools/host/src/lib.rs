@@ -2286,7 +2286,7 @@ mod sounds {
 mod transfer {
     use crate::ui::dialogs::confirm::{answer_at, no_rect, yes_rect};
     use crate::ui::overlays::transfer::{cancel_at, cancel_rect, question};
-    use crate::logic::transfer::{holds_keys, Progress, Transfer, NAME_MAX};
+    use crate::logic::transfer::{holds_keys, size_text, Progress, Transfer, NAME_MAX};
 
     #[test]
     fn the_button_is_hit_in_its_middle_and_nowhere_near_the_top() {
@@ -2362,6 +2362,21 @@ mod transfer {
         assert_eq!(Progress::begun(Transfer::Offered).name().1, 0);
         assert_eq!(Progress::pairing(482_913).number, 482_913);
         assert_eq!(Progress::pairing(482_913).what, Transfer::OfferedPairing);
+    }
+
+    #[test]
+    fn a_size_is_said_in_the_largest_unit_that_fits() {
+        assert_eq!(size_text(0).as_str(), "0 B");
+        assert_eq!(size_text(1023).as_str(), "1023 B");
+        assert_eq!(size_text(1024).as_str(), "1 KB");
+        assert_eq!(size_text(507_484).as_str(), "495 KB");
+        assert_eq!(size_text(1_048_575).as_str(), "1023 KB");
+        assert_eq!(size_text(1_048_576).as_str(), "1.0 MB");
+        assert_eq!(size_text(3_406_505).as_str(), "3.2 MB");
+        assert_eq!(size_text(u32::MAX).as_str(), "4095.9 MB");
+        assert_eq!(Progress::sized(Transfer::Receiving, 507_484).bytes, 507_484);
+        assert_eq!(Progress::sized(Transfer::Receiving, 507_484).at(1, 2).bytes, 507_484);
+        assert_eq!(Progress::begun(Transfer::Receiving).bytes, 0);
     }
 }
 

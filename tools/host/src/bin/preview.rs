@@ -81,7 +81,7 @@ fn main() {
             let set = w301_host::logic::settings::Settings { brightness: Some(2), display_off_s: 30, raise_to_wake: false, quiet: true, move_reminder: true, ..w301_host::logic::settings::Settings::START };
             w301_host::ui::screens::quick::draw(&mut frame, &whole, &set)
         }
-        Some("waiting") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Waiting, 0, 0, ([0; 36], 0)),
+        Some("waiting") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Waiting, 0, 0, 0, ([0; 36], 0)),
         Some("gps") | Some("gps-fix") => {
             use w301_host::drivers::apollo::messages::Gps;
             let fix = args.get(2).map(|s| s.as_str()) == Some("gps-fix");
@@ -90,7 +90,7 @@ fn main() {
             let report = Gps { fix, used: if fix { 6 } else { 0 }, in_view: 8, strongest, lat_e7: 560_000_000, lon_e7: 30_000_000, speed_dmh: 12, utc: 0, ttff_ms: if fix { 187_000 } else { 0 } };
             w301_host::ui::screens::gps::draw(&mut frame, &whole, &w301_host::ui::screens::gps::View { report: Some(report), seconds: 73, stopped: false });
         }
-        Some("pairing") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::OfferedPairing, 0, 482_913, ([0; 36], 0)),
+        Some("pairing") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::OfferedPairing, 0, 0, 482_913, ([0; 36], 0)),
         Some("devices") | Some("devices-ask") => {
             let asking = args.get(2).map(|s| s.as_str()) == Some("devices-ask");
             let mut name = [0u8; 32];
@@ -156,9 +156,9 @@ fn main() {
             };
             let mut name = ([0u8; NAME_MAX], file.len() as u8);
             name.0[..file.len()].copy_from_slice(file);
-            w301_host::ui::overlays::transfer::draw(&mut frame, &whole, kind, 0, 0, name)
+            w301_host::ui::overlays::transfer::draw(&mut frame, &whole, kind, 0, 0, 0, name)
         }
-        Some("transfer") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Receiving, 42, 0, ([0; 36], 0)),
+        Some("transfer") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Receiving, 42, 507_484, 0, ([0; 36], 0)),
         Some("sounds") => w301_host::ui::screens::sounds::draw(&mut frame, &whole, Some(2)),
         Some("compass") => {
             let view = w301_host::ui::screens::compass::View { degrees: 291, calibrated: true };

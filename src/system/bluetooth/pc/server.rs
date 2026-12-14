@@ -436,7 +436,7 @@ impl Server {
                             self.state = State::Receiving { total: size, received: 0 };
                             self.chunk_len = 0;
                             self.receiving_since = Instant::now();
-                            progress::begin(Transfer::ReceivingMusic);
+                            progress::begin_sized(Transfer::ReceivingMusic, size);
                             answer = b"330";
                         } else {
                             // Accepted and shown, but it did not begin.
@@ -473,7 +473,7 @@ impl Server {
                                 self.state = State::Receiving { total: size, received: 0 };
                                 self.chunk_len = 0;
                                 self.receiving_since = Instant::now();
-                                progress::begin(Transfer::Receiving);
+                                progress::begin_sized(Transfer::Receiving, size);
                                 answer = b"330";
                                 let _ = writeln!(log.stamp(), "ota: receiving package, {} bytes", size);
                             }
