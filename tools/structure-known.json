@@ -55,7 +55,6 @@
   "src/drivers/touch.rs": 524,
   "src/hal/sdmmc.rs": 512,
   "src/system/bluetooth/music.rs": 649,
-  "src/system/bluetooth/pairing.rs": 578,
-  "src/system/bluetooth/pc/server.rs": 591
+  "src/system/bluetooth/pairing.rs": 578
  }
 }

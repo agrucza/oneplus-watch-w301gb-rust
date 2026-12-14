@@ -65,6 +65,7 @@
 //! "AT^W301OFFER=STOCK", "=TEST" (for the panic and the hang) and
 //! "=TIME"; without one the answer is "ERROR\r\n".
 
+mod after_answer;
 mod music_in;
 mod offers;
 mod receiving;
@@ -72,21 +73,22 @@ mod staying;
 
 use core::fmt::Write;
 
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant};
 
+use after_answer::After;
 use music_in::MusicIn;
 
+use crate::boot::BUILD;
 use crate::drivers::cypress::{self, Link};
 use crate::system::clock;
 use crate::log::Log;
 use crate::{logic::transfer::{Transfer, NAME_MAX}, system::bluetooth::pc::progress};
 use crate::logic::stay::Mark;
-use crate::system::stay::{mark_write, settle};
-use crate::boot::ticket;
-use crate::system::bluetooth::pc::files::{export_file, put_small_file};
+use crate::system::stay::mark_write;
+use crate::system::bluetooth::pc::files::put_small_file;
 use crate::system::bluetooth::pc::package::Package;
-use crate::system::bluetooth::pc::serial::{spp_send, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
-use crate::{logic::text::Cursor, system::bluetooth::playlist};
+use crate::system::bluetooth::pc::serial::{CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
+use crate::system::bluetooth::playlist;
 use crate::system::storage::Partition;
 
 /// How long a freshly booted image waits for a PC before giving up.
@@ -107,9 +109,6 @@ enum State {
     /// answer, which the wearer gives on the display, until `until`.
     Offered { handle: [u8; 2], until: Instant, what: Transfer },
 }
-
-
-
 
 /// What one `Server::step` did.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -173,8 +172,6 @@ pub struct Server {
     pub tone: crate::system::bluetooth::tone::Tone,
     pub music: crate::system::bluetooth::music::Music,
 }
-
-use crate::boot::{kept, BUILD};
 
 impl Server {
     /// `None` on the second call.
@@ -245,14 +242,11 @@ impl Server {
         core::mem::take(&mut self.chip_started)
     }
 
-
     /// True while a package is streaming in: the sender waits for every
     /// answer, so nothing slow should run in between.
     pub fn transferring(&self) -> bool {
         matches!(self.state, State::Receiving { .. })
     }
-
-
 
     /// Wait up to 20 ms for a packet from the Bluetooth chip and deal with
     /// it. An install or a return request ends in a reset from in here.
@@ -360,15 +354,8 @@ impl Server {
         // An answer that is put together here, where `answer` is fixed text.
         let mut report = [0u8; 96];
         let mut report_len = 0;
-        let mut install = false;
-        let mut to_stock = false;
-        let mut panic_asked = false;
-        let mut hang_asked = false;
-        let mut export: Option<([u8; 128], usize)> = None; // "<volume>:<path>" to send to the PC
-        // The music files are to be listed for the PC, or one deleted:
-        // done below, with the link.
-        let mut list_music = false;
-        let mut remove_music: Option<([u8; playlist::NAME_MAX], usize)> = None;
+        // What is left to do when the answer is sent, with the link.
+        let mut after = After::Nothing;
     
         match self.state {
             State::Commands => {
@@ -407,7 +394,7 @@ impl Server {
                         let mut name = [0u8; 128];
                         let n = what.len().min(name.len());
                         name[..n].copy_from_slice(&what.as_bytes()[..n]);
-                        export = Some((name, n));
+                        after = After::Export(name, n);
                     } else {
                         let _ = writeln!(log.stamp(), "export: {} was not offered and accepted on the watch: refused", what);
                         answer = b"ERROR\r\n";
@@ -417,7 +404,10 @@ impl Server {
                 } else if text.contains("FI^SETUNCOMPFLAG") {
                     answer = b"OK\r\n";
                 } else if text.contains("FI^OTAUPDATE") {
-                    install = self.ready_image.is_some();
+                    let install = self.ready_image.is_some();
+                    if install {
+                        after = After::Install;
+                    }
                     answer = if install { b"OK\r\n" } else { b"ERROR\r\n" };
                 } else if text.contains("AT^W301TIME?") {
                     report_len = clock::report(&mut report);
@@ -435,7 +425,7 @@ impl Server {
                     answer = if accepted && put_small_file(put.trim_end(), log) { b"OK\r\n" } else { b"ERROR\r\n" };
                 } else if text.contains("AT^W301MUSIC?") {
                     if self.take_accepted(Transfer::OfferedList) {
-                        list_music = true;
+                        after = After::ListMusic;
                     } else {
                         let _ = writeln!(log.stamp(), "music: the list was not offered and accepted on the watch: refused");
                         answer = b"ERROR\r\n";
@@ -446,15 +436,17 @@ impl Server {
                     if self.take_accepted(Transfer::OfferedMusicDelete) && name.len() <= playlist::NAME_MAX {
                         let mut kept = [0u8; playlist::NAME_MAX];
                         kept[..name.len()].copy_from_slice(name.as_bytes());
-                        remove_music = Some((kept, name.len()));
+                        after = After::RemoveMusic(kept, name.len());
                     } else {
                         let _ = writeln!(log.stamp(), "music: deleting was not offered and accepted on the watch: refused");
                         answer = b"ERROR\r\n";
                     }
                     progress::end();
                 } else if text.contains("AT^W301STOCK") {
-                    to_stock = self.take_accepted(Transfer::OfferedStock);
-                    if !to_stock {
+                    let to_stock = self.take_accepted(Transfer::OfferedStock);
+                    if to_stock {
+                        after = After::ToStock;
+                    } else {
                         let _ = writeln!(log.stamp(), "bluetooth: the return to stock was not offered and accepted on the watch: refused");
                     }
                     answer = if to_stock { b"OK\r\n" } else { b"ERROR\r\n" };
@@ -465,8 +457,10 @@ impl Server {
                     if !accepted {
                         let _ = writeln!(log.stamp(), "bluetooth: a panic or a hang was not offered and accepted on the watch: refused");
                     }
-                    panic_asked = accepted && text.contains("AT^W301PANIC");
-                    hang_asked = accepted && text.contains("AT^W301HANG");
+                    // Both in one command: the panic, which comes first.
+                    if accepted {
+                        after = if text.contains("AT^W301PANIC") { After::Panic } else { After::Hang };
+                    }
                     answer = if accepted { b"OK\r\n" } else { b"ERROR\r\n" };
                 } else {
                     answer = b"ERROR\r\n";
@@ -494,98 +488,7 @@ impl Server {
             }
         }
     
-        if list_music {
-            // A line a file: what the player calls it, a tab, its size.
-            let mut sent = Ok(false);
-            for n in 0..self.music.count() {
-                let Some(track) = self.music.track(n) else {
-                    break;
-                };
-                let mut line = [0u8; playlist::NAME_MAX + 16];
-                let name = track.shown().as_bytes();
-                line[..name.len()].copy_from_slice(name);
-                let mut rest = Cursor::new(&mut line[name.len()..]);
-                let _ = write!(rest, "\t{}\r\n", track.size);
-                let len = name.len() + rest.len();
-                sent = spp_send(link, handle, &line[..len]).await;
-                if sent.is_err() {
-                    break;
-                }
-            }
-            if sent.is_ok() {
-                sent = spp_send(link, handle, b"OK\r\n").await;
-            }
-            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", self.music.count(), sent.map(|_| ()));
-        }
-        if let Some((name, n)) = remove_music {
-            let name = core::str::from_utf8(&name[..n]).unwrap_or("");
-            let removed = match crate::system::storage::files() {
-                Some(files) => self.music.remove_title(name, link, self.image_partition, files, log).await,
-                None => false,
-            };
-            let answer: &[u8] = if removed { b"OK\r\n" } else { b"ERROR\r\n" };
-            if spp_send(link, handle, answer).await.is_err() {
-                let _ = writeln!(log.stamp(), "bluetooth: answer could not be sent");
-            }
-        }
-
-        if let Some((name, n)) = export {
-            let what = core::str::from_utf8(&name[..n]).unwrap_or("");
-            // Write out what is still in RAM first, so a pulled log is complete.
-            let _ = log.flush();
-            let sent = export_file(link, handle, what, self.chunk).await;
-            match sent {
-                Ok(bytes) => {
-                    let _ = writeln!(log.stamp(), "export: sent {} ({} bytes)", what, bytes);
-                }
-                Err(reason) => {
-                    let _ = writeln!(log.stamp(), "export of {} failed: {}", what, reason);
-                }
-            }
-        }
-    
-        if panic_asked {
-            Timer::after_millis(300).await; // let the answer reach the PC
-            let _ = writeln!(log.stamp(), "bluetooth: a panic was asked for");
-            let _ = log.flush();
-            panic!("asked for by the PC");
-        }
-        if hang_asked {
-            Timer::after_millis(300).await; // let the answer reach the PC
-            let _ = writeln!(log.stamp(), "bluetooth: a hang was asked for; the watchdog ends it in about 20 s");
-            let _ = log.flush();
-            #[allow(clippy::empty_loop)]
-            loop {
-                core::hint::spin_loop();
-            }
-        }
-        if install || to_stock {
-            Timer::after_millis(300).await; // let the answer reach the PC
-            if install {
-                let _ = writeln!(log.stamp(), "ota: installing the received image, rebooting");
-                // Asked for, so this start does not count among those
-                // that did not settle.
-                settle(log);
-                let _ = log.flush();
-                // The bootloader installs 1:ota/stm32/stm32_app.bin on the next reset.
-                let booked = ticket::request_install(ticket::Source::Ota, 0x8A);
-                if booked.is_err() {
-                    // The earlier ticket (back to the stock app) is still in place.
-                    let _ = writeln!(log.stamp(), "ota: could not book the install");
-                    let _ = log.flush();
-                }
-            } else {
-                let _ = writeln!(log.stamp(), "bluetooth: return to the stock firmware requested");
-                let _ = log.flush();
-                if ticket::request_install(ticket::Source::PacketA, 0x8C).is_err() {
-                    let _ = writeln!(log.stamp(), "bluetooth: could not book the stock firmware; staying");
-                    let _ = log.flush();
-                    return Activity::Handled;
-                }
-                kept::clear_token();
-            }
-            crate::hal::rtc::reset_on_the_second();
-        }
+        self.after_answer(after, link, handle, log).await;
         Activity::Handled
     }
 }
