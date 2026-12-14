@@ -364,7 +364,7 @@ impl Server {
             let deleted = storage::delete(files, MUSIC_DIR, short).is_ok();
             let _ = writeln!(log.stamp(), "music: the file did not arrive whole or could not be written (complete {}, closed {}, write failed {}); {} {}", complete, closed, music.failed, short, if deleted { "is deleted" } else { "could NOT be deleted" });
         }
-        crate::system::bluetooth::music::rescan();
+        crate::bus::bluetooth::ask_music(crate::bus::bluetooth::MusicRequest::Rescan);
         stored
     }
 
@@ -909,8 +909,8 @@ impl Server {
         if list_music {
             // A line a file: what the player calls it, a tab, its size.
             let mut sent = Ok(false);
-            for n in 0..crate::system::bluetooth::music::count() {
-                let Some(track) = crate::system::bluetooth::music::track(n) else {
+            for n in 0..self.music.count() {
+                let Some(track) = self.music.track(n) else {
                     break;
                 };
                 let mut line = [0u8; playlist::NAME_MAX + 16];
@@ -927,7 +927,7 @@ impl Server {
             if sent.is_ok() {
                 sent = spp_send(link, handle, b"OK\r\n").await;
             }
-            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", crate::system::bluetooth::music::count(), sent.map(|_| ()));
+            let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", self.music.count(), sent.map(|_| ()));
         }
         if let Some((name, n)) = remove_music {
             let name = core::str::from_utf8(&name[..n]).unwrap_or("");

@@ -84,7 +84,7 @@ impl Sound {
                 if !self.ringing {
                     let _ = writeln!(log.stamp(), "call: ringing");
                     if server.music.active() {
-                        crate::system::bluetooth::music::command(crate::system::bluetooth::music::Command::Stop);
+                        crate::bus::bluetooth::ask_music(crate::bus::bluetooth::MusicRequest::Stop);
                     }
                 }
                 if self.ring_vibrated.is_none_or(|at| at.elapsed() >= RING_EVERY) {

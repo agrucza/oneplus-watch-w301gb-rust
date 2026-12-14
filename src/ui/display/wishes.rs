@@ -20,16 +20,16 @@ impl Display {
 
     /// Do what a screen asks of the system (`screen::Wish`).
     pub(super) fn grant(&mut self, wish: Wish, log: &mut Log) {
-        use crate::system::bluetooth::music::{command, delete, Command};
+        use crate::bus::bluetooth::{ask_music, MusicRequest};
         match wish {
-            Wish::Player(PlayerWish::Play(n)) => command(Command::Play(n)),
-            Wish::Player(PlayerWish::Stop) => command(Command::Stop),
-            Wish::Player(PlayerWish::Previous) => command(Command::Previous),
-            Wish::Player(PlayerWish::Toggle) => command(Command::Toggle),
-            Wish::Player(PlayerWish::Next) => command(Command::Next),
+            Wish::Player(PlayerWish::Play(n)) => ask_music(MusicRequest::Play(n as u8)),
+            Wish::Player(PlayerWish::Stop) => ask_music(MusicRequest::Stop),
+            Wish::Player(PlayerWish::Previous) => ask_music(MusicRequest::Previous),
+            Wish::Player(PlayerWish::Toggle) => ask_music(MusicRequest::Toggle),
+            Wish::Player(PlayerWish::Next) => ask_music(MusicRequest::Next),
             Wish::Player(PlayerWish::Delete(n)) => {
                 let _ = writeln!(log.stamp(), "music: deleting track {} was asked for by a tap", n + 1);
-                delete(n);
+                ask_music(MusicRequest::Delete(n as u8));
             }
             Wish::Volume(step) => self.set(settings::Tap::Volume(step), log),
             // The main task plays it, or ends what plays.
@@ -98,7 +98,7 @@ impl Display {
                     launcher::App::Sound => Page::Sounds,
                     launcher::App::Music => {
                         // Files may have come since it was last open.
-                        crate::system::bluetooth::music::rescan();
+                        ask_music(MusicRequest::Rescan);
                         Page::Music
                     }
                     launcher::App::Power => Page::Power,

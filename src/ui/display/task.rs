@@ -241,8 +241,10 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             screen.music.on(Message::Hidden);
         }
         if screen.page == Page::Music && screen.visible {
-            use crate::system::bluetooth::music::{self as player, State};
-            let state = match player::state() {
+            use crate::bus::bluetooth::MusicStage as State;
+            let player = crate::bus::bluetooth::MUSIC.get();
+            let titles = crate::bus::bluetooth::MUSIC_TITLES.get();
+            let state = match player.stage {
                 State::Stopped => music::State::Stopped,
                 State::Starting => music::State::Starting,
                 State::Playing => music::State::Playing,
@@ -250,8 +252,8 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 State::Failed => music::State::Failed,
                 State::NoHeadphones => music::State::NoHeadphones,
             };
-            let track = |n: usize| player::track(n).map(|track| Track { name: music::Row::new(track.shown()), built_in: track.built_in });
-            let now = Player { state, current: player::current() as u8, percent: player::percent(), count: player::count() as u8, changes: player::changes(), track: &track };
+            let track = |n: usize| titles[..player.count as usize].get(n).map(|title| Track { name: music::Row::new(title.name()), built_in: title.built_in });
+            let now = Player { state, current: player.current, percent: player.percent, count: player.count, changes: player.list_changes, track: &track };
             let lists = &mut screen.t.changes[Page::Music.index()];
             screen.changed |= tell(&mut screen.music, Told::Player(&now), lists);
             screen.changed |= tell(&mut screen.music, Told::Volume(shared::settings().volume.min(settings::VOLUMES - 1)), lists);

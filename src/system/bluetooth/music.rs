@@ -25,14 +25,11 @@
 //!   and passes on the headphones' buttons (0x0703 play, 0x0705 pause,
 //!   0x0706 next, 0x0707 previous).
 
-use core::cell::RefCell;
 use core::fmt::Write;
-use core::sync::atomic::{AtomicU8, Ordering};
 
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant};
 
+use crate::bus::bluetooth::{take_music_request, MusicRequest, MusicState, MusicStage as State, MusicTitle, MUSIC, MUSIC_NAME_MAX, MUSIC_TITLES, MUSIC_TRACKS};
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
 use crate::system::bluetooth::playlist::{self, List, PIECE};
@@ -52,24 +49,12 @@ const AHEAD: u32 = 5;
 const FOLDER: &str = "music";
 const BUILT_IN: &str = "packetA/tone";
 
-/// How far the player is, for the page.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum State {
-    Stopped,
-    /// The chip was told to start and has not asked for data yet.
-    Starting,
-    Playing,
-    Paused,
-    /// The file could not be read, the chip could not be told, it
-    /// stopped asking, or it said it cannot play the file.
-    Failed,
-    /// Asked to play with no headphones connected.
-    NoHeadphones,
-}
+// What is said on the bus has room for the whole list.
+const _: () = assert!(playlist::MOST <= MUSIC_TRACKS && playlist::NAME_MAX <= MUSIC_NAME_MAX);
 
 /// What the wearer asks of the player.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Command {
+enum Command {
     /// Play track `n` of the list from its start.
     Play(usize),
     /// Pause what plays, go on with what is paused, start what is chosen.
@@ -79,56 +64,24 @@ pub enum Command {
     Stop,
 }
 
-static STATE: AtomicU8 = AtomicU8::new(0);
-/// The track chosen: the one that plays, or would.
-static CURRENT: AtomicU8 = AtomicU8::new(0);
-/// How far through its file the playing track is, in hundredths.
-static PERCENT: AtomicU8 = AtomicU8::new(0);
-/// A command not yet taken: 0 none, 1 toggle, 2 next, 3 previous,
-/// 4 stop, 0x80 + n play track n.
-static COMMAND: AtomicU8 = AtomicU8::new(0);
-/// Counts up whenever the list changes.
-static CHANGES: AtomicU8 = AtomicU8::new(0);
-/// The list is to be read from the folders again.
-static RESCAN: AtomicU8 = AtomicU8::new(1);
-static LIST: Mutex<CriticalSectionRawMutex, RefCell<List>> = Mutex::new(RefCell::new(List::new()));
+fn state() -> State {
+    MUSIC.get().stage
+}
 
-pub fn state() -> State {
-    match STATE.load(Ordering::Relaxed) {
-        1 => State::Starting,
-        2 => State::Playing,
-        3 => State::Paused,
-        4 => State::Failed,
-        5 => State::NoHeadphones,
-        _ => State::Stopped,
-    }
+/// Change what is said of the player (`bus::bluetooth::MUSIC`).
+fn say(change: impl FnOnce(&mut MusicState)) {
+    let mut now = MUSIC.get();
+    change(&mut now);
+    MUSIC.set(now);
 }
 
 fn set_state(state: State) {
-    STATE.store(state as u8, Ordering::Relaxed);
+    say(|now| now.stage = state);
     crate::hal::wake::nudge();
 }
 
-pub fn current() -> usize {
-    CURRENT.load(Ordering::Relaxed) as usize
-}
-
-pub fn percent() -> u8 {
-    PERCENT.load(Ordering::Relaxed)
-}
-
-pub fn changes() -> u8 {
-    CHANGES.load(Ordering::Relaxed)
-}
-
-/// How many tracks the list has.
-pub fn count() -> usize {
-    LIST.lock(|list| list.borrow().len as usize)
-}
-
-/// Track `n` of the list.
-pub fn track(n: usize) -> Option<playlist::Track> {
-    LIST.lock(|list| list.borrow().tracks().get(n).copied())
+fn current() -> usize {
+    MUSIC.get().current as usize
 }
 
 /// The list of titles as read from the music folder at the last scan;
@@ -148,36 +101,6 @@ pub fn read_index(files: Partition) -> &'static [u8] {
         file.close();
     }
     &index.0[..index.1]
-}
-
-/// Ask something of the player (the display task).
-pub fn command(command: Command) {
-    COMMAND.store(
-        match command {
-            Command::Toggle => 1,
-            Command::Next => 2,
-            Command::Previous => 3,
-            Command::Stop => 4,
-            Command::Play(n) => 0x80 | (n as u8 & 0x7F),
-        },
-        Ordering::Relaxed,
-    );
-    crate::hal::wake::nudge();
-}
-
-/// A track to be deleted: its number in the list plus 1; 0 for none.
-static DELETE: AtomicU8 = AtomicU8::new(0);
-
-/// Ask for track `n` to be taken off the watch (the display task).
-pub fn delete(n: usize) {
-    DELETE.store(n as u8 + 1, Ordering::Relaxed);
-    crate::hal::wake::nudge();
-}
-
-/// Have the folders read again (the display task, when the page opens).
-pub fn rescan() {
-    RESCAN.store(1, Ordering::Relaxed);
-    crate::hal::wake::nudge();
 }
 
 /// A file on its way.
@@ -225,11 +148,29 @@ pub struct Music {
     remote: [u8; 2],
     /// Files in a row the chip could not play.
     refused: u8,
+    /// The music files, as the folders were last read.
+    list: List,
+    /// The folders are to be read again; at a start they are.
+    rescan: bool,
+    /// A track to be deleted: its number in the list plus 1; 0 for none.
+    delete: usize,
+    /// A command not yet taken.
+    command: Option<Command>,
 }
 
 impl Music {
     pub const fn new() -> Self {
-        Self { playing: None, pending: None, handle: [1, 0], headphones: 0, remote: [0, 0], refused: 0 }
+        Self { playing: None, pending: None, handle: [1, 0], headphones: 0, remote: [0, 0], refused: 0, list: List::new(), rescan: true, delete: 0, command: None }
+    }
+
+    /// How many tracks the list has.
+    pub fn count(&self) -> usize {
+        self.list.len as usize
+    }
+
+    /// Track `n` of the list.
+    pub fn track(&self, n: usize) -> Option<playlist::Track> {
+        self.list.tracks().get(n).copied()
     }
 
     /// True while the chip's requests for data are the music's.
@@ -254,7 +195,7 @@ impl Music {
     /// folders read again. The file that came with the watch stays: it
     /// is on a volume that is not written. True if the file is gone.
     pub async fn remove(&mut self, n: usize, link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
-        let Some(track) = track(n) else {
+        let Some(track) = self.track(n) else {
             return false;
         };
         if track.built_in {
@@ -265,7 +206,7 @@ impl Music {
             self.close();
             self.pending = None;
             let _ = self.send_stop(link).await;
-            PERCENT.store(0, Ordering::Relaxed);
+            say(|now| now.percent = 0);
             set_state(State::Stopped);
         }
         // The name stays out of the log: it is the wearer's music.
@@ -282,19 +223,19 @@ impl Music {
                 writer.finish().is_ok() && written
             });
         }
-        let _ = writeln!(log.stamp(), "music: track {} of {} deleted: {:?}{}", n + 1, count(), deleted, if listed { "" } else { "; the list of titles could NOT be written" });
+        let _ = writeln!(log.stamp(), "music: track {} of {} deleted: {:?}{}", n + 1, self.count(), deleted, if listed { "" } else { "; the list of titles could NOT be written" });
         // The chosen track keeps its place where it can.
         if n < current() {
-            CURRENT.store(current() as u8 - 1, Ordering::Relaxed);
+            say(|now| now.current -= 1);
         }
-        Self::scan(image, files, log);
+        self.scan(image, files, log);
         let _ = log.flush();
         deleted.is_ok()
     }
 
     /// As `remove`, for the track the page calls `title`.
     pub async fn remove_title(&mut self, title: &str, link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
-        let found = (0..count()).find(|&n| track(n).is_some_and(|t| t.shown().eq_ignore_ascii_case(title) || t.name().eq_ignore_ascii_case(title)));
+        let found = (0..self.count()).find(|&n| self.track(n).is_some_and(|t| t.shown().eq_ignore_ascii_case(title) || t.name().eq_ignore_ascii_case(title)));
         match found {
             Some(n) => self.remove(n, link, image, files, log).await,
             None => {
@@ -305,11 +246,9 @@ impl Music {
     }
 
     /// Read the list of files from the two folders.
-    fn scan(image: Partition, files: Partition, log: &mut Log) {
+    fn scan(&mut self, image: Partition, files: Partition, log: &mut Log) {
         // Built in place: the list is too large to be passed around.
-        static mut SCANNED: List = List::new();
-        // Safety: only the main task runs this, one use at a time.
-        let list = unsafe { &mut *(&raw mut SCANNED) };
+        let list = &mut self.list;
         *list = List::new();
         let mut skipped = 0;
         let titles = read_index(files);
@@ -328,11 +267,23 @@ impl Music {
             }
         });
         let _ = writeln!(log.stamp(), "music: {} files in the music folder ({:?}), {} that came with the watch ({:?}); {} others passed over", own, in_folder, list.len - own, built_in, skipped);
-        LIST.lock(|shared| *shared.borrow_mut() = *list);
-        if current() >= list.len as usize {
-            CURRENT.store(0, Ordering::Relaxed);
+        // For the page: what each track is called.
+        let mut titles = [MusicTitle::NONE; MUSIC_TRACKS];
+        for (title, track) in titles.iter_mut().zip(list.tracks()) {
+            let name = track.shown().as_bytes();
+            title.name[..name.len()].copy_from_slice(name);
+            title.name_len = name.len() as u8;
+            title.built_in = track.built_in;
         }
-        CHANGES.fetch_add(1, Ordering::Relaxed);
+        MUSIC_TITLES.set(titles);
+        let count = list.len;
+        say(|now| {
+            if now.current >= count {
+                now.current = 0;
+            }
+            now.count = count;
+            now.list_changes = now.list_changes.wrapping_add(1);
+        });
         crate::hal::wake::nudge();
     }
 
@@ -356,12 +307,14 @@ impl Music {
     async fn begin(&mut self, n: usize, link: &mut Link, image: Partition, files: Partition, log: &mut Log) {
         self.close();
         self.pending = None;
-        let Some(track) = track(n) else {
+        let Some(track) = self.track(n) else {
             set_state(State::Stopped);
             return;
         };
-        CURRENT.store(n as u8, Ordering::Relaxed);
-        PERCENT.store(0, Ordering::Relaxed);
+        say(|now| {
+            now.current = n as u8;
+            now.percent = 0;
+        });
         let mut path = [0u8; 16 + playlist::NAME_MAX];
         let folder = if track.built_in { BUILT_IN } else { FOLDER };
         let len = folder.len() + 1 + track.name_len as usize;
@@ -379,7 +332,7 @@ impl Music {
         // What the chip still holds of another file is not wanted.
         let sent = link.send(cypress::CMD_AUDIO_DROP, &[]).await && self.send_start(link, codec).await;
         // The name stays out of the log: it is the wearer's music.
-        let _ = writeln!(log.stamp(), "music: track {} of {}, codec {}, {} bytes, {} pieces: start {}", n + 1, count(), codec, size, track.pieces(), if sent { "sent" } else { "NOT sent" });
+        let _ = writeln!(log.stamp(), "music: track {} of {}, codec {}, {} bytes, {} pieces: start {}", n + 1, self.count(), codec, size, track.pieces(), if sent { "sent" } else { "NOT sent" });
         if !sent {
             file.close();
             set_state(State::Failed);
@@ -400,13 +353,13 @@ impl Music {
         self.close();
         let next = match self.pending.take() {
             Some((n, _)) => Some(n),
-            None => Some(current() + 1).filter(|&n| n < count()),
+            None => Some(current() + 1).filter(|&n| n < self.count()),
         };
         match next {
             Some(n) => self.begin(n, link, image, files, log).await,
             None => {
                 let _ = self.send_stop(link).await;
-                PERCENT.store(0, Ordering::Relaxed);
+                say(|now| now.percent = 0);
                 set_state(State::Stopped);
             }
         }
@@ -461,7 +414,8 @@ impl Music {
                     sent = read == len && link.send(cypress::CMD_AUDIO_DATA, &buffer[..2 + len]).await;
                     last = at + len as u32 >= playing.size;
                     let percent = (playing.position as u64 * 100 / playing.size.max(1) as u64) as u8;
-                    if PERCENT.swap(percent, Ordering::Relaxed) != percent {
+                    if MUSIC.get().percent != percent {
+                        say(|now| now.percent = percent);
                         crate::hal::wake::nudge();
                     }
                 }
@@ -509,7 +463,7 @@ impl Music {
                 } else if !paused {
                     // Not asked for from here: the chip gave up.
                     self.close();
-                    PERCENT.store(0, Ordering::Relaxed);
+                    say(|now| now.percent = 0);
                     set_state(State::Stopped);
                 }
                 true
@@ -518,7 +472,7 @@ impl Music {
                 self.refused += 1;
                 let _ = writeln!(log.stamp(), "music: the chip cannot play track {} ({} in a row)", current() + 1, self.refused);
                 let _ = link.send(cypress::CMD_AUDIO_DROP, &[]).await;
-                if self.refused as usize >= count() {
+                if self.refused as usize >= self.count() {
                     self.close();
                     self.pending = None;
                     set_state(State::Failed);
@@ -535,10 +489,11 @@ impl Music {
             // The headphones' buttons.
             cypress::EVT_BUTTON_PLAY | cypress::EVT_BUTTON_PAUSE | cypress::EVT_BUTTON_NEXT | cypress::EVT_BUTTON_PREVIOUS => {
                 let _ = writeln!(log.stamp(), "music: a button on the headphones ({:#06x}, {} bytes)", opcode, start.len());
-                command(match opcode {
-                    cypress::EVT_BUTTON_NEXT => Command::Next,
-                    cypress::EVT_BUTTON_PREVIOUS => Command::Previous,
-                    _ => Command::Toggle,
+                // Asked as the page asks, so the last request counts.
+                crate::bus::bluetooth::ask_music(match opcode {
+                    cypress::EVT_BUTTON_NEXT => MusicRequest::Next,
+                    cypress::EVT_BUTTON_PREVIOUS => MusicRequest::Previous,
+                    _ => MusicRequest::Toggle,
                 });
                 true
             }
@@ -552,8 +507,21 @@ impl Music {
     /// for, in hundredths, and the handle to ask over.
     #[allow(clippy::too_many_arguments)]
     pub async fn poll(&mut self, link: &mut Link, image: Partition, files: Partition, connected: bool, handle: [u8; 2], headphones: (u8, [u8; 2]), log: &mut Log) {
-        if RESCAN.swap(0, Ordering::Relaxed) != 0 && self.playing.is_none() {
-            Self::scan(image, files, log);
+        // What was asked for since the last pass (`bus::bluetooth`): of
+        // commands and of deletions the last one counts.
+        while let Some(request) = take_music_request() {
+            match request {
+                MusicRequest::Play(n) => self.command = Some(Command::Play(n as usize & 0x7F)),
+                MusicRequest::Toggle => self.command = Some(Command::Toggle),
+                MusicRequest::Next => self.command = Some(Command::Next),
+                MusicRequest::Previous => self.command = Some(Command::Previous),
+                MusicRequest::Stop => self.command = Some(Command::Stop),
+                MusicRequest::Delete(n) => self.delete = n as usize + 1,
+                MusicRequest::Rescan => self.rescan = true,
+            }
+        }
+        if core::mem::take(&mut self.rescan) && self.playing.is_none() {
+            self.scan(image, files, log);
         }
         self.handle = handle;
         if !link.is_open() {
@@ -594,19 +562,14 @@ impl Music {
                 self.begin(n, link, image, files, log).await;
             }
         }
-        let delete = DELETE.swap(0, Ordering::Relaxed) as usize;
+        let delete = core::mem::take(&mut self.delete);
         if delete != 0 {
             let _ = self.remove(delete - 1, link, image, files, log).await;
         }
-        let command = match COMMAND.swap(0, Ordering::Relaxed) {
-            0 => return,
-            1 => Command::Toggle,
-            2 => Command::Next,
-            3 => Command::Previous,
-            4 => Command::Stop,
-            n => Command::Play((n & 0x7F) as usize),
+        let Some(command) = self.command.take() else {
+            return;
         };
-        let tracks = count();
+        let tracks = self.count();
         if tracks == 0 {
             return;
         }
@@ -655,7 +618,7 @@ impl Music {
                     let sent = self.send_stop(link).await;
                     let _ = writeln!(log.stamp(), "music: stopped: {}", if sent { "sent" } else { "NOT sent" });
                 }
-                PERCENT.store(0, Ordering::Relaxed);
+                say(|now| now.percent = 0);
                 set_state(State::Stopped);
                 None
             }
@@ -672,8 +635,10 @@ impl Music {
                 playing.paused = true;
                 let sent = if playing.codec == 0 { link.send(cypress::CMD_AUDIO_NO_MORE, &[1, 0]).await } else { self.send_stop(link).await };
                 let _ = writeln!(log.stamp(), "music: track {} is to follow; the one playing is ended: {}", n + 1, if sent { "sent" } else { "NOT sent" });
-                CURRENT.store(n as u8, Ordering::Relaxed);
-                PERCENT.store(0, Ordering::Relaxed);
+                say(|now| {
+                    now.current = n as u8;
+                    now.percent = 0;
+                });
                 self.pending = Some((n, Instant::now() + SWITCH_WITHIN));
                 set_state(State::Starting);
             }

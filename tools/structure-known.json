@@ -8,7 +8,7 @@
   "src/hal/wake.rs": 5,
   "src/system/battery_life.rs": 1,
   "src/system/bluetooth/calls.rs": 1,
-  "src/system/bluetooth/music.rs": 12,
+  "src/system/bluetooth/music.rs": 3,
   "src/system/bluetooth/pairing.rs": 4,
   "src/system/bluetooth/search.rs": 1,
   "src/system/bluetooth/tone.rs": 1,
@@ -44,8 +44,7 @@
   "src/ui/display/picture.rs -> system": 1,
   "src/ui/display/task.rs -> boot": 1,
   "src/ui/display/task.rs -> hal": 1,
-  "src/ui/display/task.rs -> system": 2,
-  "src/ui/display/wishes.rs -> system": 2,
+  "src/ui/display/task.rs -> system": 1,
   "src/ui/gestures.rs -> drivers": 1,
   "src/ui/screens/gps.rs -> drivers": 1
  },
@@ -56,7 +55,7 @@
   "src/drivers/cypress.rs": 530,
   "src/drivers/touch.rs": 524,
   "src/hal/sdmmc.rs": 512,
-  "src/system/bluetooth/music.rs": 684,
+  "src/system/bluetooth/music.rs": 649,
   "src/system/bluetooth/pairing.rs": 578,
   "src/system/bluetooth/pc/server.rs": 1003,
   "src/system/storage/mod.rs": 868

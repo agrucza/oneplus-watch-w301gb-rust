@@ -347,3 +347,92 @@ pub fn ask_remove_paired(slot: u8) {
 pub fn take_remove_paired() -> Option<u8> {
     PAIRED_REMOVALS.take()
 }
+
+/// How far the music player is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MusicStage {
+    Stopped,
+    /// The chip was told to start and has not asked for data yet.
+    Starting,
+    Playing,
+    Paused,
+    /// The file could not be read, the chip could not be told, it
+    /// stopped asking, or it said it cannot play the file.
+    Failed,
+    /// Asked to play with no headphones connected.
+    NoHeadphones,
+}
+
+/// The music player as it is now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MusicState {
+    pub stage: MusicStage,
+    /// The track chosen: the one that plays, or would.
+    pub current: u8,
+    /// How far through its file the playing track is, in hundredths.
+    pub percent: u8,
+    /// How many tracks the list has.
+    pub count: u8,
+    /// Counts up whenever the list changes (`MUSIC_TITLES`).
+    pub list_changes: u8,
+}
+
+/// Written by `system::bluetooth::music`.
+pub static MUSIC: State<MusicState, 0> = State::new(MusicState { stage: MusicStage::Stopped, current: 0, percent: 0, count: 0, list_changes: 0 });
+
+/// The most tracks the player's list holds, and the most bytes of a
+/// track's name.
+pub const MUSIC_TRACKS: usize = 24;
+pub const MUSIC_NAME_MAX: usize = 64;
+
+/// A track of the player's list, as the music page needs it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MusicTitle {
+    /// What the page calls the file: its title, or its name.
+    pub name: [u8; MUSIC_NAME_MAX],
+    pub name_len: u8,
+    /// It came with the watch and is not to be deleted.
+    pub built_in: bool,
+}
+
+impl MusicTitle {
+    pub const NONE: MusicTitle = MusicTitle { name: [0; MUSIC_NAME_MAX], name_len: 0, built_in: false };
+
+    pub fn name(&self) -> &str {
+        core::str::from_utf8(&self.name[..self.name_len as usize]).unwrap_or("")
+    }
+}
+
+/// Written by `system::bluetooth::music` whenever it has read the
+/// folders: the first `MUSIC.count` are the tracks, in their order.
+pub static MUSIC_TITLES: State<[MusicTitle; MUSIC_TRACKS], 0> = State::new([MusicTitle::NONE; MUSIC_TRACKS]);
+
+/// What is asked of the music player.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MusicRequest {
+    /// Play this track of the list from its start.
+    Play(u8),
+    /// Pause what plays, go on with what is paused, start what is chosen.
+    Toggle,
+    Next,
+    Previous,
+    Stop,
+    /// Take this track off the watch.
+    Delete(u8),
+    /// Read the folders again: files may have come or gone.
+    Rescan,
+}
+
+static MUSIC_REQUESTS: Commands<MusicRequest, 4> = Commands::new();
+
+/// Hand a request to the music player (the display task; the main
+/// task for a call that comes in and a file that has arrived).
+pub fn ask_music(request: MusicRequest) {
+    let _ = MUSIC_REQUESTS.send(request);
+    wake_main();
+}
+
+/// The next request for the music player, if one waits (the main task).
+pub fn take_music_request() -> Option<MusicRequest> {
+    MUSIC_REQUESTS.take()
+}
