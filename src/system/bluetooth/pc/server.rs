@@ -67,6 +67,7 @@
 
 mod music_in;
 mod offers;
+mod receiving;
 mod staying;
 
 use core::fmt::Write;
@@ -83,17 +84,16 @@ use crate::logic::stay::Mark;
 use crate::system::stay::{mark_write, settle};
 use crate::boot::ticket;
 use crate::system::bluetooth::pc::files::{export_file, put_small_file};
-use crate::system::bluetooth::pc::package::{Package, PACKAGE_HEADER};
+use crate::system::bluetooth::pc::package::Package;
 use crate::system::bluetooth::pc::serial::{spp_send, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
-use crate::{logic::{checksum::crc32_update, text::Cursor}, system::bluetooth::playlist};
-use crate::system::storage::{FileWriter, Partition};
+use crate::{logic::text::Cursor, system::bluetooth::playlist};
+use crate::system::storage::Partition;
 
 /// How long a freshly booted image waits for a PC before giving up.
 const FIRST_CONTACT_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// The data of one piece of a package, and the room a file to the PC
 /// is read into.
 pub(super) const CHUNK_DATA: usize = 47996;
-const PACKAGE_PATH: &str = "1:B280STM32_ota.bin";
 #[derive(Clone, Copy)]
 enum State {
     Commands,
@@ -109,9 +109,6 @@ enum State {
 }
 
 
-/// How long after the last data of a refused package the sender counts
-/// as gone.
-const REFUSE_FOR: Duration = Duration::from_secs(15);
 
 
 /// What one `Server::step` did.
@@ -260,26 +257,9 @@ impl Server {
     /// Wait up to 20 ms for a packet from the Bluetooth chip and deal with
     /// it. An install or a return request ends in a reset from in here.
     pub async fn step(&mut self, link: &mut Link, wait: Duration, log: &mut Log) -> Activity {
-        // The package was ended on the watch (`bus::bluetooth::TransferRequest::End`).
-        if let State::Receiving { total, received } = self.state {
-            if progress::cancelled() {
-                let _ = writeln!(log.stamp(), "ota: transfer ended on the watch at {} of {} bytes", received, total);
-                if let Some(p) = self.package.take() {
-                    let _ = p.finish(total);
-                }
-                let _ = self.end_music(false, log);
-                self.state = State::Refusing { since: Instant::now(), answer_at: Instant::now() };
-                self.chunk_len = 0;
-                progress::end();
-                let _ = log.flush();
-            }
-        }
+        self.end_if_asked(log);
         self.answer_offer(link, log).await;
-        if let State::Refusing { since, .. } = self.state {
-            if since.elapsed() > REFUSE_FOR {
-                self.state = State::Commands;
-            }
-        }
+        self.refusing_over();
         let Some(packet) = link.receive_idle(wait).await else {
             if link.rx_errors != self.rx_errors_logged {
                 self.rx_errors_logged = link.rx_errors;
@@ -421,73 +401,7 @@ impl Server {
                 } else if text == "300\r" {
                     answer = b"300";
                 } else if let Some(args) = text.strip_prefix("33").and_then(|t| t.strip_suffix('\r')) {
-                    // "<ext>,<path>,<size>"
-                    let mut parts = args.split(',');
-                    let (_ext, path, size) = (parts.next(), parts.next(), parts.next());
-                    let size = size.and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-                    answer = b"ERROR\r\n";
-                    // A music file, if the wearer said yes to one.
-                    let title = path.and_then(|p| p.strip_prefix("3:music/"));
-                    if let Some(title) = title {
-                        let accepted = self.take_accepted(Transfer::OfferedMusic);
-                        if !accepted {
-                            let _ = writeln!(log.stamp(), "music: a file that was not offered and accepted on the watch is refused");
-                        } else if self.begin_music(title, size, log) {
-                            self.state = State::Receiving { total: size, received: 0 };
-                            self.chunk_len = 0;
-                            self.receiving_since = Instant::now();
-                            progress::begin_sized(Transfer::ReceivingMusic, size);
-                            answer = b"330";
-                        } else {
-                            // Accepted and shown, but it did not begin.
-                            progress::end();
-                        }
-                    }
-                    // Only a package the wearer said yes to, shortly before.
-                    let accepted = title.is_none() && self.take_accepted(Transfer::Offered);
-                    if !accepted && title.is_none() {
-                        let _ = writeln!(log.stamp(), "ota: a package that was not offered and accepted on the watch is refused");
-                    }
-                    let acceptable = accepted && path == Some(PACKAGE_PATH) && size > PACKAGE_HEADER + 4;
-                    let mut rebooked = true;
-                    if acceptable {
-                        self.ready_image = None;
-                        // The image file is about to be overwritten: until the
-                        // new one is verified, a reset must go to the stock app.
-                        self.image_file_is_ours = false;
-                        // No token either: the file it stands for goes.
-                        kept::clear_token();
-                        if self.staying {
-                            self.staying = false;
-                            rebooked = ticket::request_install(ticket::Source::PacketA, 0x8C).is_ok();
-                            if !rebooked {
-                                // Leave the file alone while the bootloader would still install it.
-                                let _ = writeln!(log.stamp(), "ota: could not rebook the stock firmware");
-                            }
-                        }
-                    }
-                    if acceptable && rebooked {
-                        match FileWriter::rewrite(self.image_partition, &["OTA", "STM32"], "stm32_app.bin") {
-                            Ok(writer) => {
-                                self.package = Some(Package::new(writer));
-                                self.state = State::Receiving { total: size, received: 0 };
-                                self.chunk_len = 0;
-                                self.receiving_since = Instant::now();
-                                progress::begin_sized(Transfer::Receiving, size);
-                                answer = b"330";
-                                let _ = writeln!(log.stamp(), "ota: receiving package, {} bytes", size);
-                            }
-                            Err(step) => {
-                                let _ = writeln!(log.stamp(), "ota: cannot open the image file (step {})", step);
-                            }
-                        }
-                    } else if accepted && !acceptable {
-                        let _ = writeln!(log.stamp(), "ota: only {} can be pushed", PACKAGE_PATH);
-                    }
-                    // Accepted and shown, but it did not begin.
-                    if accepted && !matches!(self.state, State::Receiving { .. }) {
-                        progress::end();
-                    }
+                    answer = self.open_channel(args, log);
                 } else if let Some(what) = text.strip_prefix("061").and_then(|t| t.strip_suffix('\r')) {
                     if self.take_accepted_file(what) {
                         let mut name = [0u8; 128];
@@ -561,62 +475,10 @@ impl Server {
             // Nothing is taken while the wearer decides.
             State::Offered { .. } => {}
             State::Refusing { answer_at, .. } => {
-                let now = Instant::now();
-                if now >= answer_at {
-                    answer = b"311";
-                    self.state = State::Refusing { since: now, answer_at: now + Duration::from_millis(500) };
-                } else {
-                    self.state = State::Refusing { since: now, answer_at };
-                }
+                answer = self.refuse_more(answer_at);
             }
             State::Receiving { total, received } => {
-                // Chunks are sent one at a time; the sender waits for 310/311.
-                let expect = (total - received).min(CHUNK_DATA) + 4;
-                let n = data.len().min(expect - self.chunk_len);
-                self.chunk[self.chunk_len..self.chunk_len + n].copy_from_slice(&data[..n]);
-                self.chunk_len += n;
-                if self.chunk_len == expect {
-                    let (body, crc) = self.chunk[..expect].split_at(expect - 4);
-                    self.chunk_len = 0;
-                    if !crc32_update(0xFFFF_FFFF, body) != u32::from_le_bytes([crc[0], crc[1], crc[2], crc[3]]) {
-                        answer = b"311";
-                    } else {
-                        if let Some(p) = self.package.as_mut() {
-                            p.feed(body, total);
-                        }
-                        if let Some(music) = self.music_in.as_mut() {
-                            music.failed |= music.writer.write(body).is_err();
-                        }
-                        let received = received + body.len();
-                        answer = b"310";
-                        progress::at(received, total);
-                        if received == total {
-                            self.state = State::Commands;
-                            progress::end();
-                            if self.music_in.is_some() {
-                                let _ = writeln!(log.stamp(), "music: {} bytes arrived in {} s", total, self.receiving_since.elapsed().as_secs());
-                                // Not stored: the sender is told "again",
-                                // at which it gives up with an error.
-                                if !self.end_music(true, log) {
-                                    answer = b"311";
-                                    self.state = State::Refusing { since: Instant::now(), answer_at: Instant::now() + Duration::from_millis(500) };
-                                }
-                            }
-                            match self.package.take().map(|p| p.finish(total)) {
-                                Some(Ok(len)) => {
-                                    self.ready_image = Some(len);
-                                    let _ = writeln!(log.stamp(), "ota: package complete after {} s, image of {} bytes verified", self.receiving_since.elapsed().as_secs(), len);
-                                }
-                                Some(Err(reason)) => {
-                                    let _ = writeln!(log.stamp(), "ota: package rejected: {}", reason);
-                                }
-                                None => {}
-                            }
-                        } else {
-                            self.state = State::Receiving { total, received };
-                        }
-                    }
-                }
+                answer = self.piece_in(data, total, received, log);
             }
         }
     
