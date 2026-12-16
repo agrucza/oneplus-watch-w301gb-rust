@@ -2054,6 +2054,17 @@ measured. That the cut frame was the reason for the refusal is
 inferred. Run on the watch: nine pauses in an MP3 file, no refusal,
 and by the wearer's word it goes on accurately. Not run: an AAC file.
 
+Measured 2026-12-16, a start too soon after a pause: 0.2 and 0.3 s
+after it, four times, the chip took the file's pieces and asked for more to
+the end of the file, but never sent "started" (0x0507) nor, for the
+pause, 0x050B, and nothing was heard. After 0x050B and 0x050D (0.28 to
+0.86 s later) the chip said "started" every time, the soonest start 1.25 s
+after the pause. So a start now waits for both, 3 s at most for the first and
+1 s for the second, which without an answer before it did not always
+come (`music::settling`). Run on the watch: five starts asked for 0.15
+to 0.27 s after a pause went out 0.9 to 1.2 s after it, and the chip
+said "started" each time.
+
 **Closed serial connections (2026-12-16).** 0x0404 names the
 connection that is gone (two bytes); the stock firmware compares the
 number with its own (0x0806806C). Ours took every such packet for the

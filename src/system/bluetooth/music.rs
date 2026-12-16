@@ -22,7 +22,8 @@
 //!   go on from there, as with the stock firmware. So to go on after a
 //!   pause it is told to drop what it holds (0x051A) and started anew,
 //!   as for a file that begins at the frame that was heard last
-//!   (`going_on`).
+//!   (`going_on`). Nothing is started before the chip is at rest after
+//!   a pause or a stop (`settling`).
 //! - The chip says when it has played everything it was given (event
 //!   0x0512 with 1), that the stream has stopped (0x050B, after a
 //!   pause too), that it cannot play the file (0x050C),
@@ -33,8 +34,10 @@ mod chip_events;
 mod frames;
 mod going_on;
 mod library;
+mod settling;
 
 pub use library::read_index;
+use settling::Settling;
 
 use core::fmt::Write;
 
@@ -139,11 +142,13 @@ pub struct Music {
     delete: usize,
     /// A command not yet taken.
     command: Option<Command>,
+    /// The chip was told to stop and is not at rest yet.
+    settling: Option<Settling>,
 }
 
 impl Music {
     pub const fn new() -> Self {
-        Self { playing: None, pending: None, handle: [1, 0], headphones: 0, remote: [0, 0], refused: 0, list: List::new(), rescan: true, delete: 0, command: None }
+        Self { playing: None, pending: None, handle: [1, 0], headphones: 0, remote: [0, 0], refused: 0, list: List::new(), rescan: true, delete: 0, command: None, settling: None }
     }
 
     /// How many tracks the list has.
@@ -162,9 +167,10 @@ impl Music {
     }
 
     /// True while the chip asks for music every fraction of a second: a
-    /// title plays or is about to, and is not paused.
+    /// title plays or is about to, and is not paused; or the chip is
+    /// coming to rest.
     pub fn streaming(&self) -> bool {
-        self.pending.is_some() || self.playing.as_ref().is_some_and(|p| !p.paused)
+        self.pending.is_some() || self.settling.is_some() || self.playing.as_ref().is_some_and(|p| !p.paused)
     }
 
     fn close(&mut self) {
@@ -185,8 +191,20 @@ impl Music {
         link.send(cypress::CMD_AUDIO_OUTPUT, &[1]).await && link.send(cypress::CMD_PLAYER_STATUS, &status).await && link.send(cypress::CMD_AUDIO_START, &[codec, self.handle[0], self.handle[1], 2, 1]).await
     }
 
+    /// Only the commands; a pause and a stop go through `halt`.
     async fn send_stop(&mut self, link: &mut Link) -> bool {
         link.send(cypress::CMD_PLAYER_STATUS, &[0; 9]).await && link.send(cypress::CMD_AUDIO_STOP, &self.handle).await
+    }
+
+    /// The track a command names, or the one before or after.
+    fn named(&self, command: Command) -> Option<usize> {
+        let tracks = self.count();
+        match command {
+            Command::Play(n) => Some(n.min(tracks - 1)),
+            Command::Next => Some((current() + 1) % tracks),
+            Command::Previous => Some((current() + tracks - 1) % tracks),
+            Command::Toggle | Command::Stop => None,
+        }
     }
 
     /// Start track `n` from its beginning.
@@ -262,7 +280,7 @@ impl Music {
         while let Some(request) = take_music_request() {
             match request {
                 MusicRequest::Play(n) => self.command = Some(Command::Play(n as usize & 0x7F)),
-                MusicRequest::Toggle => self.command = Some(Command::Toggle),
+                MusicRequest::Toggle => self.toggle_asked(),
                 MusicRequest::Next => self.command = Some(Command::Next),
                 MusicRequest::Previous => self.command = Some(Command::Previous),
                 MusicRequest::Stop => self.command = Some(Command::Stop),
@@ -316,11 +334,16 @@ impl Music {
         if delete != 0 {
             let _ = self.remove(delete - 1, link, image, files, log).await;
         }
+        if !connected || self.at_rest(log) {
+            self.settling = None;
+        } else {
+            self.hold(log);
+            return;
+        }
         let Some(command) = self.command.take() else {
             return;
         };
-        let tracks = self.count();
-        if tracks == 0 {
+        if self.count() == 0 {
             return;
         }
         if !connected {
@@ -332,14 +355,10 @@ impl Music {
         }
         let _ = writeln!(log.stamp(), "music: {:?} asked for, state {:?}", command, state());
         let target = match command {
-            Command::Play(n) => Some(n.min(tracks - 1)),
-            Command::Next => Some((current() + 1) % tracks),
-            Command::Previous => Some((current() + tracks - 1) % tracks),
+            Command::Play(_) | Command::Next | Command::Previous => self.named(command),
             Command::Toggle => match self.playing.as_mut() {
                 Some(playing) if !playing.paused => {
-                    playing.paused = true;
-                    playing.ended = false;
-                    let sent = self.send_stop(link).await;
+                    let sent = self.halt(link).await;
                     let _ = writeln!(log.stamp(), "music: paused: {}", if sent { "sent" } else { "NOT sent" });
                     set_state(State::Paused);
                     None
@@ -358,9 +377,9 @@ impl Music {
             },
             Command::Stop => {
                 if self.active() {
+                    let sent = self.halt(link).await;
                     self.close();
                     self.pending = None;
-                    let sent = self.send_stop(link).await;
                     let _ = writeln!(log.stamp(), "music: stopped: {}", if sent { "sent" } else { "NOT sent" });
                 }
                 say(|now| now.percent = 0);

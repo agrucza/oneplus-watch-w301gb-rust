@@ -43,9 +43,9 @@ impl Music {
             return false;
         }
         if self.active() {
+            let _ = self.halt(link).await;
             self.close();
             self.pending = None;
-            let _ = self.send_stop(link).await;
             say(|now| now.percent = 0);
             set_state(State::Stopped);
         }

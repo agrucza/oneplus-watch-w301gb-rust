@@ -25,6 +25,7 @@ impl Music {
     /// Take a packet from the chip if it belongs to the music; `start`
     /// is the beginning of its payload. Requests are answered here.
     pub async fn event(&mut self, opcode: u16, start: &[u8], link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
+        self.settle(opcode);
         match opcode {
             cypress::EVT_AUDIO_STATUS => self.playing.is_some() && start == [0],
             cypress::EVT_AUDIO_DATA_REQUEST => {
@@ -100,8 +101,10 @@ impl Music {
             }
             cypress::EVT_AUDIO_PLAYED_OUT if self.active() => {
                 let _ = writeln!(log.stamp(), "music: the chip says it has played out what it was given ({:?})", start.first());
-                // A sound's own "played out" (2) is not the music's.
-                if start.first() != Some(&2) {
+                // A sound's own "played out" (2) is not the music's, and
+                // in a pause nothing follows by itself.
+                let in_pause = self.pending.is_none() && self.playing.as_ref().is_some_and(|p| p.paused);
+                if start.first() != Some(&2) && !in_pause {
                     self.refused = 0;
                     self.finished(link, image, files, log).await;
                 }
