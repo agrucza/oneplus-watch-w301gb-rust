@@ -2,61 +2,7 @@
 //! and the screen, on which both depend.
 
 use super::{Encoder, Fields, Minutes};
-
-/// A wear report (kind `WEAR`).
-///
-/// How the Apollo decides (`lcAlgoWearWristCheckExe`, 0x3282C in its image;
-/// its own log texts name the inputs "cap" and "ir"):
-///
-///   - Two sensors feed it: the capacitive sensor (near / far) and the
-///     optical sensor's infrared check (near / far).
-///   - Not worn becomes worn when both have reported "near" and each has
-///     done so for at least a second. Reason: `PutOn`.
-///   - Worn becomes not worn when the infrared check reports "far"
-///     (`InfraredFar`), or when the capacitive sensor reported "far" and a
-///     second check confirmed it (`CapacitiveFar`).
-///   - Inside the Apollo the state is 8 for worn and 3 for not worn; the
-///     message carries 2 and 1.
-///
-/// The Apollo sends a report when the state has changed and stayed changed
-/// for half a second, and once after its start (`Start`). Its capacitive
-/// sensor is only on after the setup status (`setup_finished`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Wear {
-    pub on_wrist: bool,
-    pub reason: WearReason,
-    /// Field 4: three status bytes of the capacitive sensor at the moment
-    /// of a `CapacitiveFar` removal (`lcAlgoSetCapSensorResult`), 0
-    /// otherwise. The stock app only logs it ("offbodyData").
-    pub capacitive_status: u32,
-}
-
-/// Why the wear state is what it is (field 3 of the report).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WearReason {
-    /// The first report after the Apollo's start.
-    Start,
-    /// Taken off: the infrared check no longer sees skin.
-    InfraredFar,
-    /// Taken off: the capacitive sensor no longer senses the arm.
-    CapacitiveFar,
-    /// Put on.
-    PutOn,
-    /// A value the Apollo's code does not set.
-    Other(u32),
-}
-
-impl WearReason {
-    pub fn name(self) -> &'static str {
-        match self {
-            WearReason::Start => "first report",
-            WearReason::InfraredFar => "infrared sees no skin",
-            WearReason::CapacitiveFar => "capacitive sensor senses no arm",
-            WearReason::PutOn => "put on",
-            WearReason::Other(_) => "unknown reason",
-        }
-    }
-}
+use crate::logic::readings::WristGesture;
 
 /// Set after how many minutes off the wrist the Apollo sends its off-wrist
 /// notification; 0 switches the notification off.
@@ -99,21 +45,6 @@ pub fn off_wrist_timeout(minutes: u8) -> Encoder {
 /// axes and the screen state.
 pub fn raise_to_wake(on: bool, window: (Minutes, Minutes)) -> Encoder {
     Encoder::new().number(1, on as u32).number(2, window.0 as u32).number(3, window.1 as u32)
-}
-
-/// What the Apollo's wrist-raise algorithm saw (kind `WRIST_GESTURE`,
-/// field 2). The Apollo runs it on every motion sample together with the
-/// screen state it was told (`screen_status`).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum WristGesture {
-    /// The wrist was raised and turned towards the wearer (value 1). The
-    /// stock app turns the screen on (0x08041210).
-    Raised,
-    /// The wrist was lowered or turned away (value 2). The stock app turns
-    /// the screen off if the screen is on and one of its settings has the
-    /// value 2; which setting is not read yet.
-    Lowered,
-    Other(u32),
 }
 
 /// Decode a `WRIST_GESTURE` sub-message.

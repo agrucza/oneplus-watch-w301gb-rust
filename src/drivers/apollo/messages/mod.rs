@@ -38,7 +38,9 @@
 //! |    80 | one minute's activity          | 1 time s, 2 = 19, 3 bytes: minute of the day, distance, steps, calories, floors, heart rate, stress, SpO2 (not decoded here) |
 //! |    81 | the day's activity so far      | 1 time s, 2 = 42, 3 bytes; see `Day`          |
 //!
-//! Times are the watch's real-time clock as Unix time.
+//! Times are the watch's real-time clock as Unix time. What the reports
+//! are taken apart into (`Wear`, `Compass`, `Day` and the others) is in
+//! `logic::readings`.
 
 mod compass;
 mod daily_windows;
@@ -53,18 +55,17 @@ mod readings;
 mod start_up;
 mod wrist;
 
-pub use compass::{compass, Compass};
+pub use compass::compass;
 pub use daily_windows::{do_not_disturb, sedentary, Minutes};
-pub use day::{body, daily_goals, goal_reached, Day};
-pub use gps::{gps, gps_time, Gps};
+pub use day::{body, daily_goals, goal_reached};
+pub use gps::{gps, gps_time};
 pub use heart::{heart_monitor, heart_rate, heart_warning};
 pub use lower_button::{key_event, KeyEvent};
 pub use motor::{motor_pulses, motor_stop};
 pub use power::{power_off, power_off_empty};
 pub use protobuf::{put_varint, varint, Encoder, Fields, Value};
-pub use readings::Readings;
 pub use start_up::{asks_for_revision, log_setting, revision_answer, setup_finished, time, version};
-pub use wrist::{raise_to_wake, screen_status, wrist_gesture, Wear, WearReason, WristGesture};
+pub use wrist::{raise_to_wake, screen_status, wrist_gesture};
 
 pub const ACK: u32 = 3;
 pub const HEARTBEAT: u32 = 20;

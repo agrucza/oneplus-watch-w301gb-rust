@@ -7,7 +7,7 @@ use core::fmt::Write;
 use embassy_time::Instant;
 
 use crate::bus::shared;
-use crate::drivers::apollo::messages::Day;
+use crate::logic::readings::Day;
 use crate::hal::rtc::DateTime;
 use crate::log::Log;
 use crate::logic::days::{fetch_due, Date, History, Total};

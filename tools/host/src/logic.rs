@@ -20,6 +20,8 @@ pub mod font;
 pub mod font_data;
 #[path = "../../../src/logic/heart.rs"]
 pub mod heart;
+#[path = "../../../src/logic/readings.rs"]
+pub mod readings;
 #[path = "../../../src/logic/stay.rs"]
 pub mod stay;
 #[path = "../../../src/logic/text.rs"]

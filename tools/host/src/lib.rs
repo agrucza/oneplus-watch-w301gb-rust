@@ -1136,7 +1136,8 @@ mod alerts {
 
 #[cfg(test)]
 mod heart {
-    use crate::drivers::apollo_messages::{heart_warning, Readings, HEART};
+    use crate::drivers::apollo_messages::{heart_warning, HEART};
+    use crate::logic::readings::Readings;
     use crate::logic::heart::{stop_due, Stop, FAILED, LONGEST_S, NOT_WORN, VALID};
 
     #[test]
@@ -1519,7 +1520,8 @@ mod picker {
 #[cfg(test)]
 mod apollo_messages {
     use crate::ui::screens::compass::{follow, name, whole_degrees};
-    use crate::drivers::apollo_messages::{compass, heart_monitor, heart_rate, Day, Readings, COMPASS, DAILY, HEART};
+    use crate::drivers::apollo_messages::{compass, heart_monitor, heart_rate, COMPASS, DAILY, HEART};
+    use crate::logic::readings::{Day, Readings};
 
     /// The summary of the day's activity as it arrived on the watch
     /// (2026-11-24, 12 s after a start): time, 42, and 180 bytes that
@@ -2383,7 +2385,8 @@ mod transfer {
 #[cfg(test)]
 mod gps {
     use crate::ui::screens::gps::degrees;
-    use crate::drivers::apollo::messages::{gps, gps_time, Gps};
+    use crate::drivers::apollo::messages::{gps, gps_time};
+    use crate::logic::readings::Gps;
 
     fn varint(field: u8, mut value: u64, into: &mut Vec<u8>) {
         into.push(field << 3);
@@ -2917,7 +2920,7 @@ mod music_page {
 /// `ui::screen`: sounds, pairing, the satellite receiver.
 #[cfg(test)]
 mod told_screens {
-    use crate::drivers::apollo::messages::Gps;
+    use crate::logic::readings::Gps;
     use crate::ui::screens::gps::{Position, View as GpsView};
     use crate::ui::pages::Page;
     use crate::ui::screens::bluetooth::pair::{devices_rect, search_rect, Pair, State as PairState, View as PairView};

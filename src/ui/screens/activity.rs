@@ -3,7 +3,7 @@
 //! The steps against the goal, then distance, energy, floors and the
 //! minutes of exercise, and a strip of today's 24 hours, from midnight
 //! to midnight, in which the hours with activity stand tall. All of it comes ready made in the
-//! Apollo's summary of the day (`messages::Day`), which arrives while
+//! Apollo's summary of the day (`logic::readings::Day`), which arrives while
 //! the display is on and something has changed.
 //!
 //! Under that, headed LAST 7 DAYS, stand the six days before today and

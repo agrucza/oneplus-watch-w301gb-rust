@@ -24,23 +24,3 @@ use super::Encoder;
 pub fn compass(on: bool) -> Encoder {
     Encoder::new().number(2, on as u32).number(3, 20)
 }
-
-/// What the compass says (kind `COMPASS`), about 23 times a second
-/// while it is on (measured): field 2 the heading in degrees as a
-/// float, 3 how sure the chip's driver is of its calibration, 4 to 6
-/// three more floats from the driver (`MMC5603_angle_data`, 0x99B30 in
-/// the Apollo's image).
-///
-/// Measured 2026-11-26 with the watch turned by hand: the heading went
-/// through 137, 291, 306, 335 degrees; field 3 did not come at all at
-/// first (so 0: not calibrated) and came once the watch had been moved
-/// about. The three floats are about (0.4, 1.9, 0.4) while the quality
-/// is 0 and small afterwards, about 0.46 together lying still; what
-/// they are is not known.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Compass {
-    /// Degrees clockwise from north, 0 up to 360.
-    pub heading: f32,
-    pub accuracy: u32,
-    pub other: [f32; 3],
-}

@@ -889,7 +889,7 @@ and around it; the Apollo's own log texts name the inputs):
   algo off"), heart-rate result sending and reminders.
 
 Done and measured: setup status, detection of putting on (about 4 s) and
-taking off, full decoding of the report (`messages::Wear`), screen status.
+taking off, full decoding of the report (`readings::Wear`), screen status.
 
 **The infrared check** (the Apollo's "OPPO_Wrist_algo", 0x3B23C in its
 image): the infrared reflection is averaged over a number of samples and
@@ -1012,7 +1012,7 @@ the watch):
   field 3 begins with the step count (four bytes); it is sent when
   something changed and only while the screen is reported on. All 42
   bytes of it are read (2026-11-26, both sides) and decoded in
-  `messages::Day`: steps, minutes of exercise, energy, a mask of the
+  `readings::Day`: steps, minutes of exercise, energy, a mask of the
   hours with activity, distance in metres, floors, the day's stress,
   time in five heart-rate zones. A summary from the watch (16:18 on a
   working day): 3396 steps, 2518 m, 201 kcal, 2 floors, 12 minutes of

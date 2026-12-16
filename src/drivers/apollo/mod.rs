@@ -39,10 +39,11 @@ use core::fmt::Write;
 use embassy_time::{Duration, Instant};
 
 use blocks::Blocks;
-use messages::{put_varint, Readings, ACK};
+use messages::{put_varint, ACK};
 use settings::ACKED;
 
 use crate::log::Log;
+use crate::logic::readings::{Readings, WristGesture};
 
 /// Sub-message numbers go up to 142 in the stock descriptor.
 const KINDS: usize = 160;
@@ -152,7 +153,7 @@ pub struct Apollo {
     /// 0 = Apollo log not asked for yet, 1 = on, 2 = switched off again.
     apollo_log: u8,
     /// The latest wrist gesture not yet taken by `take_gesture`.
-    gesture_pending: Option<messages::WristGesture>,
+    gesture_pending: Option<WristGesture>,
     /// Frames to acknowledge: (sequence, kind).
     acks: [(u32, u32); 8],
     acks_pending: usize,
@@ -361,7 +362,7 @@ impl Apollo {
     }
 
     /// The latest wrist gesture since the last call.
-    pub fn take_gesture(&mut self) -> Option<messages::WristGesture> {
+    pub fn take_gesture(&mut self) -> Option<WristGesture> {
         self.gesture_pending.take()
     }
 

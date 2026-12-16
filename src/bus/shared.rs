@@ -33,7 +33,7 @@ use crate::bus;
 use crate::logic::alert::Alert;
 use crate::ui::controls::Action;
 use crate::logic::settings::Settings;
-use crate::drivers::apollo::messages::{Readings, WristGesture};
+use crate::logic::readings::{Readings, WristGesture};
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct State {

@@ -1,6 +1,7 @@
 //! The satellite receiver: switched on and off, and what it reports.
 
 use super::{Encoder, Fields, Value};
+use crate::logic::readings::Gps;
 
 /// Switch the satellite receiver (Airoha AG3335, on the Apollo) on or
 /// off: kind 120 with sensor 4 and a gap of 1000, the stock app's own
@@ -24,36 +25,6 @@ pub fn gps(on: bool) -> Encoder {
 /// the chip's stored orbit data, which is never sent from here.
 pub fn gps_time() -> Encoder {
     Encoder::new()
-}
-
-/// What the satellite receiver reports (kind `GPS_REPORT`; encoder in
-/// the Apollo's image 0704 at 0x11D84, the stock app's decoder at
-/// 0x0806CE44): field 1 the time of the position in seconds since 1970,
-/// 2 longitude and 3 latitude in degrees as doubles (east and north
-/// positive), 4 satellites used, 5 satellites in view, 6 their numbers
-/// and 7 their signals (dB-Hz) as 40 bytes each, 10 the time to the
-/// first position in ms, 12 the position's quality (0 none), 14 the
-/// speed in km/h as a double. Reports come without a position too, with
-/// the satellites in view.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Gps {
-    /// A position is there: quality and time to the first one not zero,
-    /// the stock app's rule.
-    pub fix: bool,
-    pub used: u8,
-    pub in_view: u8,
-    /// The twelve strongest satellites in view, strongest first: number
-    /// and signal in dB-Hz; zeros where there are fewer.
-    pub strongest: [[u8; 2]; 12],
-    /// Latitude and longitude in ten-millionths of a degree.
-    pub lat_e7: i32,
-    pub lon_e7: i32,
-    /// Speed in tenths of a km/h.
-    pub speed_dmh: u16,
-    /// Seconds since 1970 of the position.
-    pub utc: u32,
-    /// How long the first position took, in ms; 0 before it.
-    pub ttff_ms: u32,
 }
 
 impl Gps {

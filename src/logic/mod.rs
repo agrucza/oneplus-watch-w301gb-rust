@@ -13,6 +13,7 @@ pub mod days;
 pub mod font;
 pub mod font_data;
 pub mod heart;
+pub mod readings;
 pub mod settings;
 pub mod stay;
 pub mod text;

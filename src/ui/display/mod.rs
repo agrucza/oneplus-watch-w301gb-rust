@@ -20,7 +20,7 @@ use embassy_time::{Duration, Instant, Timer};
 
 use crate::boot::{ticket, watchdog};
 use crate::bus::shared;
-use crate::drivers::apollo::messages::{Readings, WristGesture};
+use crate::logic::readings::{Readings, WristGesture};
 use crate::drivers::{panel, touch};
 use crate::log::Log;
 use auto_brightness::AutoBrightness;

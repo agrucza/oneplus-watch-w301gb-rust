@@ -29,7 +29,6 @@
  },
  "layers": {
   "src/bus/mod.rs -> hal": 1,
-  "src/bus/shared.rs -> drivers": 1,
   "src/bus/shared.rs -> ui": 1,
   "src/system/input.rs -> ui": 1,
   "src/system/main_loop.rs -> ui": 1,
@@ -37,7 +36,7 @@
   "src/system/start.rs -> ui": 1,
   "src/ui/display/input.rs -> hal": 1,
   "src/ui/display/mod.rs -> boot": 1,
-  "src/ui/display/mod.rs -> drivers": 2,
+  "src/ui/display/mod.rs -> drivers": 1,
   "src/ui/display/mod.rs -> system": 1,
   "src/ui/display/picture.rs -> boot": 2,
   "src/ui/display/picture.rs -> drivers": 1,
@@ -45,8 +44,7 @@
   "src/ui/display/task.rs -> boot": 1,
   "src/ui/display/task.rs -> hal": 1,
   "src/ui/display/task.rs -> system": 1,
-  "src/ui/gestures.rs -> drivers": 1,
-  "src/ui/screens/gps.rs -> drivers": 1
+  "src/ui/gestures.rs -> drivers": 1
  },
  "length": {}
 }

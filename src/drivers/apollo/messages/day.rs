@@ -2,36 +2,7 @@
 //! reckoned with, and the goals.
 
 use super::{Encoder, Fields, Value};
-
-/// The day so far, as the Apollo's summary gives it (kind `DAILY`, the
-/// first 42 bytes of field 3; the struct at 0x100337E8 in the Apollo's
-/// image 0704, written out by its builder at 0x2847A and read by the
-/// stock app's decoder B.70 0x08053D56; the names are those of the
-/// Apollo's own log texts). Steps, distance, energy and floors come out
-/// of the motion library, whose reckoning was not read; it works from a
-/// body of 30 years, 70 kg and 175 cm unless told otherwise (message
-/// 128, which this firmware does not send yet).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Day {
-    pub steps: u32,
-    /// Minutes with more than 100 steps.
-    pub exercise_minutes: u16,
-    /// Energy, by its size in kilocalories; whether with or without
-    /// what a body burns at rest is not known.
-    pub calories: u16,
-    /// Bit h is set if hour h of the day had a minute of 31 steps or
-    /// more; the stock app counts these as the hours stood.
-    pub active_hours: u32,
-    pub distance_m: u32,
-    pub floors: u16,
-    /// The day's stress values (1 to 100): average, lowest, highest;
-    /// `None` while there are none.
-    pub stress: Option<(u8, u8, u8)>,
-    /// How long the heart rate was in each of five zones (50 to 60 %
-    /// of the highest rate for the age, and so on in steps of ten), in
-    /// counts that are about seconds.
-    pub heart_zones: [u32; 5],
-}
+use crate::logic::readings::Day;
 
 impl Day {
     /// Take the summary's bytes apart; `None` if there are too few.

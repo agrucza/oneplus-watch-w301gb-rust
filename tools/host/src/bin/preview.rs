@@ -83,7 +83,7 @@ fn main() {
         }
         Some("waiting") => w301_host::ui::overlays::transfer::draw(&mut frame, &whole, w301_host::logic::transfer::Transfer::Waiting, 0, 0, 0, ([0; 36], 0)),
         Some("gps") | Some("gps-fix") => {
-            use w301_host::drivers::apollo::messages::Gps;
+            use w301_host::logic::readings::Gps;
             let fix = args.get(2).map(|s| s.as_str()) == Some("gps-fix");
             let strongest = [[31, 44], [17, 38], [8, 33], [3, 30], [22, 26], [14, 22], [9, 18], [5, 12], [0, 0], [0, 0], [0, 0], [0, 0]];
             // A made-up place: the middle of the North Sea.

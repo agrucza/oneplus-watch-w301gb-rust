@@ -12,6 +12,7 @@ use super::settings::ACKED;
 use super::{Apollo, KINDS};
 use crate::log::Log;
 use crate::logic::checksum::crc8;
+use crate::logic::readings::WristGesture;
 
 /// Frame flag: the sender wants an acknowledgement.
 const FLAG_WANTS_ACK: u8 = 0x02;
@@ -291,9 +292,9 @@ impl Apollo {
             log.stamp(),
             "apollo: wrist {}",
             match gesture {
-                messages::WristGesture::Raised => "raised",
-                messages::WristGesture::Lowered => "lowered",
-                messages::WristGesture::Other(_) => "gesture with an unknown value",
+                WristGesture::Raised => "raised",
+                WristGesture::Lowered => "lowered",
+                WristGesture::Other(_) => "gesture with an unknown value",
             }
         );
     }
