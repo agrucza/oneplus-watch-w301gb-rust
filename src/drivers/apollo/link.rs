@@ -66,37 +66,17 @@ const ACK_WAIT: Duration = Duration::from_secs(3);
 /// which the report's word on itself changes.
 const HEART_REPORTS_LOGGED: u32 = 20;
 const RESENDS: u8 = 3;
-// Parts of the stock start-up exchange that are written but switched off:
-// each is sent by the stock app, but what the Apollo does with it has not
-// been read through yet. One is switched on at a time, once it has been.
-
-/// The time (kind 5) after the Apollo's announcement.
-const SEND_TIME: bool = true;
-/// Our version text (kind 6) after the time.
-const SEND_VERSION: bool = true;
-/// The screen status (kind 130) after the setup status and on every change.
-const SEND_SCREEN_STATUS: bool = true;
-/// Wrist-raise detection (kind 121) switched on after the screen status.
-const SEND_RAISE_TO_WAKE: bool = true;
 /// Diagnosis: have the Apollo send its own log text during this window of
 /// seconds after start, with its start level and module mask.
 const APOLLO_LOG_WINDOW: Option<(u64, u64)> = None;
 const APOLLO_LOG_LEVEL: u8 = 4;
 const APOLLO_LOG_MODULES: u32 = 0x0018_01CF;
-/// Diagnosis: tell the Apollo this goal in steps in place of the
-/// wearer's, to have it say "reached" without the steps being walked.
-const GOAL_FOR_TEST: Option<u32> = None;
-/// Do-not-disturb, sedentary and heart-monitoring settings after the
-/// setup status.
-const SEND_SETTINGS: bool = true;
 /// With heart-rate monitoring on, the Apollo is asked for a result this
 /// often while its light is on: three in a periodic measurement of 30 s.
 const HEART_REPORT_S: u16 = 10;
 /// Diagnosis: while the compass is on, one of its reports is written to
 /// the log this often.
 const COMPASS_LOG_EVERY: Duration = Duration::from_secs(10);
-/// The answer to the Apollo's question for the board revision.
-const ANSWER_REVISION: bool = true;
 /// How this firmware names itself to the Apollo.
 const VERSION_TEXT: &str = "W301_RUST";
 /// The stock app's own heartbeat period.
@@ -366,14 +346,10 @@ impl Apollo {
         if self.revision_asked {
             self.revision_asked = false;
             self.revision_answers += 1;
-            if ANSWER_REVISION {
-                if self.revision_answers <= 5 {
-                    let _ = writeln!(log.stamp(), "apollo: asked for the board revision; answering {}", self.revision);
-                }
-                self.send(messages::PIN, messages::revision_answer(self.revision).as_bytes(), log).await;
-            } else if self.revision_answers == 1 {
-                let _ = writeln!(log.stamp(), "apollo: asked for the board revision (not answered yet)");
+            if self.revision_answers <= 5 {
+                let _ = writeln!(log.stamp(), "apollo: asked for the board revision; answering {}", self.revision);
             }
+            self.send(messages::PIN, messages::revision_answer(self.revision).as_bytes(), log).await;
         }
         // What the stock app sends when the Apollo has announced itself
         // (see `messages::time`): the time and our version once, then the
@@ -389,7 +365,7 @@ impl Apollo {
                 self.apollo_log = 1;
             }
         }
-        if SEND_TIME && announced {
+        if announced {
             match rtc::gmt_and_zone() {
                 Some((gmt, zone)) => {
                     let _ = writeln!(log.stamp(), "apollo: sending the time: {} s GMT, zone {} min", gmt, zone);
@@ -400,7 +376,7 @@ impl Apollo {
                 }
             }
         }
-        if SEND_TIME && self.time_changed && self.setup_tries > 0 {
+        if self.time_changed && self.setup_tries > 0 {
             if let Some((gmt, zone)) = rtc::gmt_and_zone() {
                 let _ = writeln!(log.stamp(), "apollo: the clock was set; sending the time: {} s GMT, zone {} min", gmt, zone);
                 if self.send(messages::TIME, messages::time(gmt, zone).as_bytes(), log).await {
@@ -408,7 +384,7 @@ impl Apollo {
                 }
             }
         }
-        if SEND_VERSION && announced {
+        if announced {
             self.send(messages::VERSION, messages::version(VERSION_TEXT).as_bytes(), log).await;
         }
         if !self.setup_acknowledged && self.setup_due.is_some_and(|due| Instant::now() >= due) {
@@ -452,7 +428,7 @@ impl Apollo {
         }
         // The screen state: once after the setup status (the stock app
         // sends it last of its settings), then whenever it changes.
-        if SEND_SCREEN_STATUS && self.setup_acknowledged && self.screen_told != Some(self.screen_on) {
+        if self.setup_acknowledged && self.screen_told != Some(self.screen_on) {
             let on = self.screen_on;
             if self.send(messages::SCREEN, messages::screen_status(on).as_bytes(), log).await {
                 self.screen_told = Some(on);
@@ -461,7 +437,7 @@ impl Apollo {
         // Wrist-raise detection, all day or not at all, as the stock app
         // sends it: without "on" the Apollo reports "lowered" but never
         // "raised". Once after the screen status, then on every change.
-        if SEND_RAISE_TO_WAKE && self.screen_told.is_some() && self.raise_to_wake_told != Some(self.raise_to_wake) {
+        if self.screen_told.is_some() && self.raise_to_wake_told != Some(self.raise_to_wake) {
             let on = self.raise_to_wake;
             if self.send(messages::RAISE_TO_WAKE, messages::raise_to_wake(on, (0, 1439)).as_bytes(), log).await {
                 self.raise_to_wake_told = Some(on);
@@ -484,7 +460,7 @@ impl Apollo {
         // status, as in the stock app: once at start, also when they are
         // off, then on every change. "Off" is sent with the stock app's
         // values for it.
-        if SEND_SETTINGS && self.setup_acknowledged && self.quiet_told != Some(self.quiet) {
+        if self.setup_acknowledged && self.quiet_told != Some(self.quiet) {
             let quiet = self.quiet;
             if self.send(messages::DO_NOT_DISTURB, messages::do_not_disturb(quiet.is_some(), quiet.unwrap_or((0, 1439)), None).as_bytes(), log).await {
                 self.quiet_told = Some(quiet);
@@ -521,7 +497,7 @@ impl Apollo {
         }
         // Heart-rate monitoring, as the stock app sends it at start (there
         // always "none") and when the setting changes.
-        if SEND_SETTINGS && self.setup_acknowledged && self.heart_monitor_told != Some((self.heart_monitor, self.heart_alert)) {
+        if self.setup_acknowledged && self.heart_monitor_told != Some((self.heart_monitor, self.heart_alert)) {
             let (mode, alert) = (self.heart_monitor, self.heart_alert);
             if self.send(messages::HEART_RATE_SET, messages::heart_monitor(mode, HEART_REPORT_S, alert).as_bytes(), log).await {
                 self.heart_monitor_told = Some((mode, alert));
@@ -530,7 +506,7 @@ impl Apollo {
         }
         // The day's goal in steps, at every start and whenever it
         // changes: the Apollo then says when it is reached.
-        if SEND_SETTINGS && self.setup_acknowledged && self.step_goal != 0 && self.step_goal_told != Some(self.step_goal) {
+        if self.setup_acknowledged && self.step_goal != 0 && self.step_goal_told != Some(self.step_goal) {
             let goal = self.step_goal;
             if self.send(messages::DAILY_GOALS, messages::daily_goals(goal).as_bytes(), log).await {
                 self.step_goal_told = Some(goal);
@@ -539,14 +515,14 @@ impl Apollo {
         // The wearer's body, once anything of it is set and whenever it
         // changes (the stock app: when the phone sets a profile). The
         // values stay out of the log.
-        if let (true, Some((male, age, kg, cm))) = (SEND_SETTINGS && self.setup_acknowledged && self.body != self.body_told, self.body) {
+        if let (true, Some((male, age, kg, cm))) = (self.setup_acknowledged && self.body != self.body_told, self.body) {
             let sent = self.send(messages::BODY, messages::body(male, age, kg, cm).as_bytes(), log).await;
             let _ = writeln!(log.stamp(), "apollo: the wearer's body: {}", if sent { "given" } else { "NOT given" });
             if sent {
                 self.body_told = self.body;
             }
         }
-        if SEND_SETTINGS && self.setup_acknowledged && self.move_reminder_told != Some(self.move_reminder) {
+        if self.setup_acknowledged && self.move_reminder_told != Some(self.move_reminder) {
             let window = self.move_reminder;
             // The Apollo does not acknowledge this one.
             if self.send(messages::SEDENTARY, messages::sedentary(window, false).as_bytes(), log).await {
@@ -682,7 +658,7 @@ impl Apollo {
     /// The steps a day the wearer aims for. The Apollo is told when
     /// this changes.
     pub fn set_step_goal(&mut self, steps: u32) {
-        self.step_goal = GOAL_FOR_TEST.unwrap_or(steps);
+        self.step_goal = steps;
     }
 
     /// Whether the Apollo started again since the last call. It then
