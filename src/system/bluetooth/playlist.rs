@@ -154,9 +154,9 @@ impl Track {
 }
 
 /// Where piece `n` of a file of `size` bytes begins and how long it
-/// is; none if the file ends before it.
-pub fn piece(size: u32, n: u32) -> Option<(u32, usize)> {
-    let at = n.checked_mul(PIECE)?;
+/// is, with piece 0 at byte `origin`; none if it is not in the file.
+pub fn piece(size: u32, origin: i64, n: u32) -> Option<(u32, usize)> {
+    let at = u32::try_from(origin + n as i64 * PIECE as i64).ok()?;
     (at < size).then(|| (at, (size - at).min(PIECE) as usize))
 }
 

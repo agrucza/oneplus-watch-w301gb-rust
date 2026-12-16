@@ -15,7 +15,7 @@ use crate::system::bluetooth::playlist::{self, PIECE};
 use crate::system::storage::Partition;
 
 /// The piece being sent: its number in two bytes, then the file's bytes.
-fn piece() -> &'static mut [u8; 2 + PIECE as usize] {
+pub(super) fn piece() -> &'static mut [u8; 2 + PIECE as usize] {
     static mut BUFFER: [u8; 2 + PIECE as usize] = [0; 2 + PIECE as usize];
     // Safety: only the main task runs this, one use at a time.
     unsafe { &mut *(&raw mut BUFFER) }
@@ -47,20 +47,22 @@ impl Music {
                 if state() == State::Starting {
                     set_state(State::Playing);
                 }
-                // Going on after a pause: whatever piece the chip asks
-                // for first is the one the file goes on with.
-                if let Some(piece) = playing.resume.take() {
-                    playing.base = piece as i64 - want as i64;
-                    let _ = writeln!(log.stamp(), "music: going on at piece {} of the file, which the chip calls {}", piece, want);
+                // Whatever the chip asks for first is the place it was
+                // started at, and its piece 0 always is.
+                if want == 0 {
+                    playing.origin = playing.from as i64;
+                } else if playing.fresh {
+                    playing.origin = playing.from as i64 - want as i64 * PIECE as i64;
+                    let _ = writeln!(log.stamp(), "music: the chip begins with piece {}", want);
                 }
+                playing.fresh = false;
                 let mut sent = true;
                 let mut last = true;
-                let in_file = (want as i64 + playing.base).clamp(0, u32::MAX as i64) as u32;
-                if let Some((at, len)) = playlist::piece(playing.size, in_file) {
+                if let Some((at, len)) = playlist::piece(playing.size, playing.origin, want) {
                     if at != playing.position {
                         playing.jumps += 1;
                         if playing.jumps <= 6 {
-                            let _ = writeln!(log.stamp(), "music: on to piece {} of the file (byte {}), from byte {}; the chip asked for {}", in_file, at, playing.position, want);
+                            let _ = writeln!(log.stamp(), "music: on to byte {} of the file, from byte {}; the chip asked for piece {}", at, playing.position, want);
                         }
                         sent = playing.file.seek(at).is_ok();
                     }
@@ -139,7 +141,7 @@ impl Music {
                 true
             }
             cypress::EVT_AUDIO_DROP_ASKED if self.playing.is_some() => {
-                let _ = writeln!(log.stamp(), "music: event 0x050d, answered as the stock firmware does");
+                let _ = writeln!(log.stamp(), "music: the chip asks whether to drop what it holds: told to");
                 let _ = link.send(cypress::CMD_AUDIO_DROP, &[]).await;
                 true
             }

@@ -16,9 +16,13 @@
 //!   n times that; it is sent with 0x0508, its number first.
 //! - After the last piece of an MP3 file 0x0509 with 01 00; of an AAC
 //!   file "not playing" (0x0706 with zeros) and 0x0504 with 01 00.
-//! - Pause and stop: "not playing" and 0x0504 with the handle. To go on
-//!   after a pause the start is sent again; the chip then asks for
-//!   piece 0 (measured), and is given the piece the file had come to.
+//! - Pause and stop: "not playing" and 0x0504 with the handle. The
+//!   chip goes on through the file for 0.65 s after that (measured by
+//!   the pieces it takes), which the wearer does not hear, and would
+//!   go on from there, as with the stock firmware. So to go on after a
+//!   pause it is told to drop what it holds (0x051A) and started anew,
+//!   as for a file that begins at the frame that was heard last
+//!   (`going_on`).
 //! - The chip says when it has played everything it was given (event
 //!   0x0512 with 1), that the stream has stopped (0x050B, after a
 //!   pause too), that it cannot play the file (0x050C),
@@ -26,6 +30,8 @@
 //!   0x0706 next, 0x0707 previous).
 
 mod chip_events;
+mod frames;
+mod going_on;
 mod library;
 
 pub use library::read_index;
@@ -37,7 +43,7 @@ use embassy_time::{Duration, Instant};
 use crate::bus::bluetooth::{take_music_request, MusicRequest, MusicState, MusicStage as State, MUSIC, MUSIC_NAME_MAX, MUSIC_TRACKS};
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
-use crate::system::bluetooth::playlist::{self, List, PIECE};
+use crate::system::bluetooth::playlist::{self, List};
 use crate::system::storage::{FileReader, Partition};
 
 /// Without a request for this long while playing, the music is given
@@ -48,9 +54,6 @@ const QUIET: Duration = Duration::from_millis(3000);
 const SWITCH_WITHIN: Duration = Duration::from_millis(3000);
 /// The folder of music on the log volume (the stock firmware's), and
 /// the folder on the image volume with the file that came with the watch.
-/// How many pieces the chip holds ahead of what it plays (measured: it
-/// asks for five in quick succession before it says it has started).
-const AHEAD: u32 = 5;
 const FOLDER: &str = "music";
 const BUILT_IN: &str = "packetA/tone";
 
@@ -99,13 +102,14 @@ struct Playing {
     /// The end of the file was told to the chip.
     ended: bool,
     paused: bool,
-    /// What is added to the number of the piece the chip asks for to
-    /// get the piece of the file: 0 from a file's start. Measured: the
-    /// chip counts from 0 again after a pause.
-    base: i64,
-    /// After a pause: the piece of the file to go on with, at the
-    /// chip's next request.
-    resume: Option<u32>,
+    /// The place in the file the chip was last started at: 0, or after
+    /// a pause a frame's beginning.
+    from: u32,
+    /// The place of the chip's piece 0: `from`, unless the chip does not
+    /// begin with 0.
+    origin: i64,
+    /// Started, and nothing asked for yet.
+    fresh: bool,
     last_request: Instant,
     started: Instant,
     requests: u32,
@@ -221,7 +225,7 @@ impl Music {
             return;
         }
         let now = Instant::now();
-        self.playing = Some(Playing { file, codec, size, position: 0, ended: false, paused: false, base: 0, resume: None, last_request: now, started: now, requests: 0, jumps: 0, slowest_ms: 0 });
+        self.playing = Some(Playing { file, codec, size, position: 0, ended: false, paused: false, from: 0, origin: 0, fresh: true, last_request: now, started: now, requests: 0, jumps: 0, slowest_ms: 0 });
         set_state(State::Starting);
         let _ = log.flush();
     }
@@ -334,12 +338,6 @@ impl Music {
             Command::Toggle => match self.playing.as_mut() {
                 Some(playing) if !playing.paused => {
                     playing.paused = true;
-                    // The chip is given pieces ahead of what it plays,
-                    // about five (it takes that many before it starts),
-                    // and drops them at a pause: the file goes on from
-                    // five before the next one, which repeats a moment
-                    // rather than leaving one out.
-                    playing.resume = Some((playing.position / PIECE).saturating_sub(AHEAD));
                     playing.ended = false;
                     let sent = self.send_stop(link).await;
                     let _ = writeln!(log.stamp(), "music: paused: {}", if sent { "sent" } else { "NOT sent" });
@@ -347,10 +345,11 @@ impl Music {
                     None
                 }
                 Some(playing) => {
+                    playing.go_back_to_heard(log);
                     playing.paused = false;
                     playing.last_request = Instant::now();
                     let codec = playing.codec;
-                    let sent = self.send_start(link, codec).await;
+                    let sent = link.send(cypress::CMD_AUDIO_DROP, &[]).await && self.send_start(link, codec).await;
                     let _ = writeln!(log.stamp(), "music: going on: {}", if sent { "sent" } else { "NOT sent" });
                     set_state(State::Starting);
                     None

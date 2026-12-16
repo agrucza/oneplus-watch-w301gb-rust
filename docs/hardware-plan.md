@@ -2037,6 +2037,30 @@ five (what the chip holds ahead and drops), and the chip's numbers
 are counted from there. The file played to its end; 0.55 s after the
 end was told the chip sent 0x0512 with 1.
 
+Going on after a pause, looked into 2026-12-16. The stock firmware
+does not answer 0x050D after a pause: at 0x050B its player leaves the
+mode "music" (0x08064734, 0x08064992; the mode table unpacked to
+0x20031B5C). Tried on the watch, nine pauses: the chip then keeps its
+place and goes on with its next piece, but the wearer misses 0.5 to 1 s
+each time. The pieces it took account for that: it goes on through the
+file until 0x050B, 0.61 to 0.68 s after the pause. So the stock way is
+not used. With 0x051A the chip counts from 0, as for a new file. The
+bytes it got then began in the middle of a frame; two of three were
+taken, the third was refused (0x050C, 80 ms after the piece). Now it
+is given the file from the beginning of a frame (`music::frames`):
+five pieces, and a quarter of a second for the way to the ears, before
+the place the file was read to at the pause. The quarter second is not
+measured. That the cut frame was the reason for the refusal is
+inferred. Run on the watch: nine pauses in an MP3 file, no refusal,
+and by the wearer's word it goes on accurately. Not run: an AAC file.
+
+**Closed serial connections (2026-12-16).** 0x0404 names the
+connection that is gone (two bytes); the stock firmware compares the
+number with its own (0x0806806C). Ours took every such packet for the
+PC's: a log on its way to the PC broke off with "the PC disconnected"
+0.6 s after it began, while the PC's next packets still came over the
+same connection 15 s later. Now the number is compared.
+
 Built: `system::bluetooth::music` and `services::playlist` (the list and the
 pieces, tested on the PC). The list is the music folder's `.mp3` and
 `.aac` files, then the one that came with the watch; up to 24, names

@@ -2686,6 +2686,52 @@ mod inquiry {
     }
 }
 
+/// `system::bluetooth::music::frames`: where a music file can be taken up.
+#[cfg(test)]
+mod music_frames {
+    use crate::system::bluetooth::music::frames::{first, Frame};
+
+    /// `count` frames with this header, each `len` bytes.
+    fn row(header: &[u8], len: usize, count: usize) -> Vec<u8> {
+        let mut frame = vec![0x55; len];
+        frame[..header.len()].copy_from_slice(header);
+        frame.repeat(count)
+    }
+
+    #[test]
+    fn mp3_frames() {
+        // 320 kbit/s, 44.1 kHz; with the padding byte one more.
+        let file = row(&[0xFF, 0xFB, 0xE0, 0x00], 1044, 3);
+        assert_eq!(first(&file, 0), Some(Frame { at: 0, len: 1044, us: 26122 }));
+        assert_eq!(first(&file[1..], 0), Some(Frame { at: 1043, len: 1044, us: 26122 }));
+        let file = row(&[0xFF, 0xFB, 0xE2, 0x00], 1045, 2);
+        assert_eq!(first(&file, 0), Some(Frame { at: 0, len: 1045, us: 26122 }));
+        // MPEG 2: 64 kbit/s, 22.05 kHz.
+        let file = row(&[0xFF, 0xF3, 0x80, 0x00], 208, 2);
+        assert_eq!(first(&file, 0), Some(Frame { at: 0, len: 208, us: 26122 }));
+        // The last frame has none after it.
+        assert_eq!(first(&file[1..], 0), None);
+    }
+
+    #[test]
+    fn what_only_looks_like_a_header_is_passed_over() {
+        let mut file = row(&[0xFF, 0xFB, 0xE0, 0x00], 1044, 4);
+        file[500..504].copy_from_slice(&[0xFF, 0xFB, 0x90, 0x00]);
+        assert_eq!(first(&file[400..], 0).map(|f| f.at), Some(644));
+        assert_eq!(first(&[0xFF; 3000], 0), None);
+        assert_eq!(first(&[], 0), None);
+    }
+
+    #[test]
+    fn aac_frames() {
+        // 44.1 kHz, 371 bytes.
+        let file = row(&[0xFF, 0xF1, 0x50, 0x80, 0x2E, 0x7F, 0xFC], 371, 3);
+        assert_eq!(first(&file, 1), Some(Frame { at: 0, len: 371, us: 23219 }));
+        assert_eq!(first(&file[10..], 1), Some(Frame { at: 361, len: 371, us: 23219 }));
+        assert_eq!(first(&file, 0), None);
+    }
+}
+
 /// `system::bluetooth::playlist`: the music files and the pieces a file is sent in.
 #[cfg(test)]
 mod playlist {
@@ -2706,14 +2752,19 @@ mod playlist {
 
     #[test]
     fn pieces() {
-        assert_eq!(piece(0x1400 * 2 + 5, 0), Some((0, 0x1400)));
-        assert_eq!(piece(0x1400 * 2 + 5, 2), Some((0x2800, 5)));
-        assert_eq!(piece(0x1400 * 2 + 5, 3), None);
-        assert_eq!(piece(0x1400 * 2, 1), Some((0x1400, 0x1400)));
-        assert_eq!(piece(0x1400 * 2, 2), None);
-        assert_eq!(piece(0, 0), None);
-        assert_eq!(piece(u32::MAX, 0xFFFF), Some((0xFFFF * 0x1400, 0x1400)));
+        assert_eq!(piece(0x1400 * 2 + 5, 0, 0), Some((0, 0x1400)));
+        assert_eq!(piece(0x1400 * 2 + 5, 0, 2), Some((0x2800, 5)));
+        assert_eq!(piece(0x1400 * 2 + 5, 0, 3), None);
+        assert_eq!(piece(0x1400 * 2, 0, 1), Some((0x1400, 0x1400)));
+        assert_eq!(piece(0x1400 * 2, 0, 2), None);
+        assert_eq!(piece(0, 0, 0), None);
+        assert_eq!(piece(u32::MAX, 0, 0xFFFF), Some((0xFFFF * 0x1400, 0x1400)));
         assert_eq!(Track::new("a.mp3", 0x1400 * 2 + 5, false).unwrap().pieces(), 3);
+        // Started in the middle of the file.
+        assert_eq!(piece(0x1400 * 2 + 5, 7, 0), Some((7, 0x1400)));
+        assert_eq!(piece(0x1400 * 2 + 5, 7, 1), Some((0x1407, 0x13FE)));
+        assert_eq!(piece(0x1400 * 2 + 5, -0x1400, 2), Some((0x1400, 0x1400)));
+        assert_eq!(piece(0x1400 * 2 + 5, -0x1400, 0), None);
     }
 
     #[test]
