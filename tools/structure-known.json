@@ -33,13 +33,9 @@
   "src/ui/display/input.rs -> hal": 1,
   "src/ui/display/mod.rs -> boot": 1,
   "src/ui/display/mod.rs -> drivers": 1,
-  "src/ui/display/mod.rs -> system": 1,
   "src/ui/display/picture.rs -> boot": 2,
   "src/ui/display/picture.rs -> drivers": 1,
   "src/ui/display/picture.rs -> hal": 3,
-  "src/ui/display/task.rs -> boot": 1,
-  "src/ui/display/task.rs -> hal": 1,
-  "src/ui/display/task.rs -> system": 1,
   "src/ui/gestures.rs -> drivers": 1
  },
  "length": {}

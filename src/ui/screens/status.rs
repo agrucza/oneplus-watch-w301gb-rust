@@ -16,9 +16,10 @@ use core::fmt::{self, Write};
 use embedded_graphics::pixelcolor::Rgb565;
 use embedded_graphics::primitives::Rectangle;
 
-use crate::ui::screens::face::{overlap, Time};
+use crate::ui::screens::face::overlap;
 use crate::ui::screen::{Message, Screen, Told, Wish};
 use crate::ui::theme::{self, BONE, C, CHROME, CYAN, GREEN, SIGNAL, STEEL, YELLOW};
+use crate::logic::date_time::DateTime;
 use crate::logic::font::Paint;
 use crate::logic::font_data::{NW_LABEL, NW_MONO};
 
@@ -26,7 +27,7 @@ pub use crate::ui::theme::whole;
 
 /// What the page shows.
 pub struct Status {
-    pub time: Option<Time>,
+    pub time: Option<DateTime>,
     /// The time was restored after a loss of power and not set since: it
     /// is behind by an unknown time.
     pub time_restored: bool,

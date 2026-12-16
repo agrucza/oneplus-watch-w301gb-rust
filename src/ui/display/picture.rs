@@ -12,7 +12,7 @@ impl Display {
         // Whether the watch is worn is followed while the face is up, so
         // that the status page's hold counts from the report itself.
         self.wear.update(readings.and_then(|r| r.wear).map(|w| w.on_wrist), self.visible_since);
-        let time = clock::now().map(|t| face::Time { year: t.year, month: t.month, day: t.day, weekday: t.weekday, hour: t.hour, minute: t.minute, second: t.second });
+        let time = (self.calls.clock)();
         // While a measurement by hand runs, what it says right now;
         // otherwise, with the Apollo's monitoring on, the latest value
         // it called valid.
@@ -77,7 +77,7 @@ impl Display {
             // The six days before today, and today as far as it is known.
             past: {
                 let before = shared::past_days();
-                let today = clock::now().map(|t| (t.weekday, readings.and_then(|r| r.steps).unwrap_or(0)));
+                let today = (self.calls.clock)().map(|t| (t.weekday, readings.and_then(|r| r.steps).unwrap_or(0)));
                 [before[1], before[2], before[3], before[4], before[5], before[6], today]
             },
         };
@@ -232,15 +232,7 @@ impl Display {
         // The status page: told what there is to show, then repainted
         // where its lines changed.
         let status = status::Status {
-            time: clock::now().map(|t| face::Time {
-                year: t.year,
-                month: t.month,
-                day: t.day,
-                weekday: t.weekday,
-                hour: t.hour,
-                minute: t.minute,
-                second: t.second,
-            }),
+            time: (self.calls.clock)(),
             time_restored: shared::state().clock_restored,
             uptime_s,
             battery: readings.and_then(|r| r.battery),

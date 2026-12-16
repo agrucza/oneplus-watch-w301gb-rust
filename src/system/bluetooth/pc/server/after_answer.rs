@@ -7,7 +7,7 @@ use core::fmt::Write;
 use embassy_time::Timer;
 
 use super::Server;
-use crate::boot::{kept, ticket};
+use crate::boot::ticket;
 use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::logic::text::Cursor;
@@ -15,6 +15,7 @@ use crate::system::bluetooth::pc::files::export_file;
 use crate::system::bluetooth::pc::serial::{spp_send, PC_GONE};
 use crate::system::bluetooth::pc::streams::Streams;
 use crate::system::bluetooth::playlist;
+use crate::system::leave;
 use crate::system::stay::settle;
 
 /// What is to be done after the answer to a command.
@@ -138,13 +139,9 @@ impl Server {
                 Timer::after_millis(300).await; // let the answer reach the PC
                 let _ = writeln!(log.stamp(), "bluetooth: return to the stock firmware requested");
                 let _ = log.flush();
-                if ticket::request_install(ticket::Source::PacketA, 0x8C).is_err() {
-                    let _ = writeln!(log.stamp(), "bluetooth: could not book the stock firmware; staying");
-                    let _ = log.flush();
-                    return;
-                }
-                kept::clear_token();
-                crate::hal::rtc::reset_on_the_second();
+                leave::to_stock(log);
+                let _ = writeln!(log.stamp(), "bluetooth: could not book the stock firmware; staying");
+                let _ = log.flush();
             }
         }
     }

@@ -12,7 +12,7 @@
 
 use embedded_graphics::primitives::Rectangle;
 
-use crate::ui::screens::face::Time;
+use crate::logic::date_time::DateTime;
 use crate::ui::pages::Page;
 use super::overlays::call;
 use super::screens::bluetooth::{devices, headphones, pair};
@@ -78,7 +78,7 @@ pub enum Told<'a> {
     /// The step of the watch's volume setting, from 0.
     Volume(u8),
     /// The clock's time; `None` if the clock is not set.
-    Clock(Option<Time>),
+    Clock(Option<DateTime>),
     Body(Body),
     /// The steps a day the wearer has set as the goal.
     StepGoal(u32),

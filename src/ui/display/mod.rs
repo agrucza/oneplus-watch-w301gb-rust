@@ -18,15 +18,15 @@ use core::fmt::Write;
 
 use embassy_time::{Duration, Instant, Timer};
 
-use crate::boot::{ticket, watchdog};
+use crate::boot::watchdog;
 use crate::bus::shared;
 use crate::logic::readings::{Readings, WristGesture};
 use crate::drivers::{panel, touch};
 use crate::log::Log;
 use auto_brightness::AutoBrightness;
 use changes::ChangeLists;
-use crate::system::clock;
 use crate::logic::action::Action;
+use crate::logic::date_time::DateTime;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
@@ -243,9 +243,22 @@ enum PickFor {
     Height,
 }
 
+/// What the display calls of the system by itself, handed in at the
+/// start.
+pub(crate) struct Calls {
+    /// The local time; `None` if the clock is not set.
+    pub(crate) clock: fn() -> Option<DateTime>,
+    /// The two ways out on the power page. Not asked of the main task:
+    /// they have to be there if that one hangs. `to_stock` comes back
+    /// only if it could not be done.
+    pub(crate) restart: fn(&mut Log) -> !,
+    pub(crate) to_stock: fn(&mut Log),
+}
+
 /// The panel and what is currently shown on it.
 pub(crate) struct Display {
     panel: panel::Panel,
+    calls: Calls,
     visible: bool,
     /// What the user has set (`settings`): the brightness, the time until
     /// the display goes dark, whether raising the wrist lights it.
@@ -345,10 +358,11 @@ pub(crate) struct Display {
 }
 
 impl Display {
-    pub(crate) fn new(panel: panel::Panel) -> Self {
+    pub(crate) fn new(panel: panel::Panel, calls: Calls) -> Self {
         start_cycle_counter();
         Self {
             panel,
+            calls,
             visible: true,
             settings: shared::settings(),
             quick: quick::Quick::new(shared::settings()),

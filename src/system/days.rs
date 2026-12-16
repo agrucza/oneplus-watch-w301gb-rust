@@ -8,7 +8,7 @@ use embassy_time::Instant;
 
 use crate::bus::shared;
 use crate::logic::readings::Day;
-use crate::hal::rtc::DateTime;
+use crate::logic::date_time::DateTime;
 use crate::log::Log;
 use crate::logic::days::{fetch_due, Date, History, Total};
 use crate::system::storage;

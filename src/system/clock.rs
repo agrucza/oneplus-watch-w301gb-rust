@@ -12,14 +12,14 @@
 //! minutes and by however long the watch was off, so it is marked as
 //! restored until the clock is set (`restored`).
 
-use core::fmt::{self, Write};
+use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::hal::rtc;
-pub use crate::hal::rtc::DateTime;
 use crate::log::Log;
-use crate::system::clock_file;
+use crate::logic::date_time::DateTime;
 use crate::logic::text::Cursor;
+use crate::system::clock_file;
 use crate::system::storage::{self, own_files};
 
 /// The file with the saved time, beside the settings.
@@ -27,22 +27,6 @@ const SAVE_FILE: &str = "RUST.CLK";
 
 /// Set when the clock or the time zone was changed; see `take_changed`.
 static CHANGED: AtomicBool = AtomicBool::new(false);
-
-const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-impl DateTime {
-    /// "Mon" ... "Sun".
-    pub fn weekday_name(&self) -> &'static str {
-        WEEKDAYS.get(self.weekday.wrapping_sub(1) as usize).copied().unwrap_or("???")
-    }
-}
-
-/// "2026-11-22 12:45:10"
-impl fmt::Display for DateTime {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04}-{:02}-{:02} {:02}:{:02}:{:02}", self.year, self.month, self.day, self.hour, self.minute, self.second)
-    }
-}
 
 /// Switch the clock's interface on and log what it says.
 pub fn start(log: &mut Log) {

@@ -10,6 +10,7 @@ pub mod apps;
 pub mod audio;
 pub mod bluetooth;
 pub mod checksum;
+pub mod date_time;
 pub mod days;
 pub mod font;
 pub mod font_data;

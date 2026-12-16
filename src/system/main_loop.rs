@@ -112,9 +112,7 @@ pub(crate) async fn main_loop(
                 Action::Restart => {
                     // The way out, done here and not by the display task.
                     let _ = writeln!(log.stamp(), "button: restarting");
-                    crate::system::stay::settle(&mut log);
-                    let _ = log.flush();
-                    crate::hal::rtc::reset_on_the_second();
+                    crate::system::leave::restart(&mut log);
                 }
                 _ if has_screen => shared::send(shared::Event::Act(action)),
                 _ => {}

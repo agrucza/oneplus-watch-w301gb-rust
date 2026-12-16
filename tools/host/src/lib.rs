@@ -696,7 +696,8 @@ mod power {
 
 #[cfg(test)]
 mod face {
-    use crate::ui::screens::face::{draw, overlap, rect, whole, Face, State, Time, ELEMENTS, SIZE};
+    use crate::ui::screens::face::{draw, overlap, rect, whole, Face, State, ELEMENTS, SIZE};
+    use crate::logic::date_time::DateTime;
     use crate::logic::font::Paint;
     use embedded_graphics::pixelcolor::Rgb565;
     use embedded_graphics::prelude::*;
@@ -753,7 +754,7 @@ mod face {
         for (hour, minute, second, weekday, day, month) in [(23, 42, 37, 2, 24, 11), (0, 0, 0, 1, 1, 1), (8, 8, 59, 3, 31, 5), (19, 51, 15, 7, 9, 9)] {
             for (battery, heart) in [(Some((62, false)), Some(62)), (Some((100, true)), Some(188)), (Some((0, false)), None), (None, None)] {
                 all.push(State {
-                    time: Some(Time { year: 2026, month, day, weekday, hour, minute, second }),
+                    time: Some(DateTime { year: 2026, month, day, weekday, hour, minute, second }),
                     battery,
                     heart,
                     steps: battery.map(|(percent, _)| percent as u32 * 123),
@@ -856,7 +857,7 @@ mod face {
         // The next second: one more tick lit, and the dot moved on. Not
         // the digits, the arcs or the texts.
         let time = first.time.unwrap();
-        let next = State { time: Some(Time { second: time.second + 1, ..time }), ..first };
+        let next = State { time: Some(DateTime { second: time.second + 1, ..time }), ..first };
         let parts = told(&mut face, &next);
         assert!((1..=3).contains(&parts.len()), "{} parts", parts.len());
         let digits = Rectangle::new(Point::new(120, 130), Size::new(214, 170));
@@ -4005,10 +4006,10 @@ mod clock_file {
 /// The status page's line with date and time.
 #[cfg(test)]
 mod status_time {
-    use crate::ui::screens::face::Time;
+    use crate::logic::date_time::DateTime;
     use crate::ui::screens::status::{compose, text_of, Status};
 
-    fn line(time: Option<Time>, time_restored: bool) -> String {
+    fn line(time: Option<DateTime>, time_restored: bool) -> String {
         let lines = compose(&Status {
             time,
             time_restored,
@@ -4035,7 +4036,7 @@ mod status_time {
 
     #[test]
     fn a_restored_time_says_so() {
-        let time = Some(Time { year: 2026, month: 12, day: 4, weekday: 5, hour: 8, minute: 56, second: 10 });
+        let time = Some(DateTime { year: 2026, month: 12, day: 4, weekday: 5, hour: 8, minute: 56, second: 10 });
         assert_eq!(line(time, false), "FRI 2026-12-04  08:56:10");
         assert_eq!(line(time, true), "RESTORED 12-04  08:56:10");
         // Without a time there is nothing that could be restored.

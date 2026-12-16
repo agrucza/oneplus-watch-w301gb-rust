@@ -15,13 +15,13 @@ use crate::log::Log;
 use crate::system::bluetooth::pc::server::Server;
 use crate::system::storage::factory_file;
 use crate::system::audio::{chain, player};
-use crate::system::{bluetooth, clock, storage};
+use crate::system::{bluetooth, clock, leave, storage};
 use crate::system::storage::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::storage::settings_file;
 use crate::system::main_loop::main_loop;
 use crate::system::i2c2_parts::I2c2Parts;
 use crate::system::light::Light;
-use crate::ui::display::{display_task, Display};
+use crate::ui::display::{display_task, Calls, Display};
 
 /// Volume the update package and the installed image file live on.
 const IMAGE_VOLUME: usize = 1;
@@ -129,7 +129,8 @@ pub async fn run(spawner: Spawner, board: Board) {
             // touch controller goes with it (see `display_task`).
             let touch = touch::Touch::start(board.touch, &mut log).await;
             has_screen = true;
-            spawner.spawn(display_task(Display::new(panel), Some(touch)).unwrap());
+            let calls = Calls { clock: clock::now, restart: leave::restart, to_stock: leave::to_stock };
+            spawner.spawn(display_task(Display::new(panel, calls), Some(touch)).unwrap());
         } else {
             let _ = writeln!(log.stamp(), "display: not started, no memory for the picture");
         }

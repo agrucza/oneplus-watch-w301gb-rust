@@ -359,13 +359,14 @@ src/system/
   heart.rs  days.rs         "health" above, in two
   alert.rs                  "notifications" above; the list itself is
                             still the alerts screen's
-  clock.rs  clock_file.rs  stay.rs  housekeeping.rs
+  clock.rs  clock_file.rs  stay.rs  leave.rs  housekeeping.rs
 src/boot/
   fault_record.rs           what is kept of a fault, beside faults.rs
                             and hang.rs that write it
 src/logic/                  only what several layers use:
   settings.rs  apps.rs  page.rs  action.rs  readings.rs  days.rs
-  heart.rs  alert.rs  transfer.rs  stay.rs  text.rs  checksum.rs  font.rs  font_data.rs
+  date_time.rs  heart.rs  alert.rs  transfer.rs  stay.rs  text.rs
+  checksum.rs  font.rs  font_data.rs
   audio/  bluetooth/        sounds and wav; call, inquiry, pair_table
 src/ui/
   display/                  with changes.rs (what to repaint) and
@@ -380,9 +381,11 @@ src/ui/
 
 Not there yet, of the tree above: `apollo.rs`, `settings.rs`,
 `update.rs`, `recovery.rs`, `log.rs`, `diagnostics.rs` as units of
-their own. Restart and the way back to stock are carried out by the
-display task, which is among the uses of one layer by the other that
-`tools/structure.py` lists (13 pairs of file and layer).
+their own. Restart and the way back to stock are `system/leave.rs`,
+which the display is handed at the start (`ui::display::Calls`), as it
+is the clock: the power page has to lead out even if the main task
+hangs, so it does not ask over the bus. What one layer still uses of
+another against section 2 is listed by `tools/structure.py`.
 Names that were found wanting and are left for a decision: 
 `logic/transfer.rs` (most of what it names are questions to the
 wearer, not transfers), `system/bluetooth/playlist.rs` (also the arithmetic of

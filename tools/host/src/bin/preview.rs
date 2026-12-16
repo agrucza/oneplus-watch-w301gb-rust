@@ -58,7 +58,7 @@ fn main() {
     let mut frame = Frame(vec![0; N * N]);
     let ms: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(37_400);
     let state = face::State {
-        time: Some(face::Time { year: 2026, month: 11, day: 24, weekday: 2, hour: 23, minute: 42, second: (ms / 1000 % 60) as u8 }),
+        time: Some(w301_host::logic::date_time::DateTime { year: 2026, month: 11, day: 24, weekday: 2, hour: 23, minute: 42, second: (ms / 1000 % 60) as u8 }),
         battery: Some((62, false)),
         heart: Some(62),
         steps: Some(6_412),

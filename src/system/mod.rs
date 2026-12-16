@@ -11,6 +11,7 @@ pub mod days;
 pub mod heart;
 pub mod i2c2_parts;
 pub mod input;
+pub mod leave;
 pub mod light;
 pub mod housekeeping;
 pub mod main_loop;

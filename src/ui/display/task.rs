@@ -1,4 +1,4 @@
-//! The display's own task, and what it does itself for the power page.
+//! The display's own task.
 
 use super::*;
 
@@ -78,7 +78,16 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 screen.panel_visible(false, &mut log).await;
                 shared::request_power_off();
             }
-            Some(choice) => power_do(choice, &mut log),
+            Some(power::Choice::Restart) => {
+                let _ = writeln!(log.stamp(), "power: restart chosen on the watch");
+                (screen.calls.restart)(&mut log);
+            }
+            Some(power::Choice::Stock) => {
+                let _ = writeln!(log.stamp(), "power: return to the stock firmware chosen on the watch");
+                (screen.calls.to_stock)(&mut log);
+                let _ = writeln!(log.stamp(), "power: could not book the stock firmware; staying");
+                let _ = log.flush();
+            }
             None => {}
         }
         // A phone call brings its page up once, with the display lit;
@@ -365,28 +374,4 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
             inbox.wait(DARK_WAIT).await;
         }
     }
-}
-
-/// Do what was chosen on the power page. Comes back only if it could
-/// not be done.
-fn power_do(choice: power::Choice, log: &mut Log) {
-    match choice {
-        power::Choice::Restart => {
-            let _ = writeln!(log.stamp(), "power: restart chosen on the watch");
-            crate::system::stay::settle(log);
-        }
-        power::Choice::Stock => {
-            let _ = writeln!(log.stamp(), "power: return to the stock firmware chosen on the watch");
-            if ticket::request_install(ticket::Source::PacketA, 0x8C).is_err() {
-                let _ = writeln!(log.stamp(), "power: could not book the stock firmware; staying");
-                let _ = log.flush();
-                return;
-            }
-            crate::boot::kept::clear_token();
-        }
-        // Done by the display task's loop: it needs the main task.
-        power::Choice::PowerOff => return,
-    }
-    let _ = log.flush();
-    crate::hal::rtc::reset_on_the_second();
 }

@@ -14,6 +14,8 @@ pub mod audio;
 pub mod bluetooth;
 #[path = "../../../src/logic/checksum.rs"]
 pub mod checksum;
+#[path = "../../../src/logic/date_time.rs"]
+pub mod date_time;
 #[path = "../../../src/logic/days.rs"]
 pub mod days;
 #[path = "../../../src/logic/font.rs"]

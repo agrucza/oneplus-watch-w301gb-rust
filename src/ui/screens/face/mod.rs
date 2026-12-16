@@ -36,6 +36,7 @@ use embedded_graphics::primitives::Rectangle;
 use crate::ui::screen::{Links, Message, Screen, Told, Wish};
 use crate::ui::theme;
 pub use crate::ui::theme::{whole, SIZE};
+use crate::logic::date_time::DateTime;
 use crate::logic::font::Paint;
 pub use elements::{around, draw, key, overlap, rect, ELEMENTS};
 pub(super) use rings::{direction, ring_segment};
@@ -44,7 +45,7 @@ pub(super) use rings::{direction, ring_segment};
 #[derive(Clone, Copy)]
 pub struct State {
     /// Local time; `None` if the clock is not set.
-    pub time: Option<Time>,
+    pub time: Option<DateTime>,
     /// Battery charge in percent and whether power is connected.
     pub battery: Option<(u8, bool)>,
     /// Heart rate in beats a minute, if a measurement has one.
@@ -56,19 +57,6 @@ pub struct State {
     /// Who is connected over Bluetooth.
     pub links: Links,
 }
-
-#[derive(Clone, Copy)]
-pub struct Time {
-    pub year: u16,
-    pub month: u8,
-    pub day: u8,
-    /// 1 = Monday ... 7 = Sunday.
-    pub weekday: u8,
-    pub hour: u8,
-    pub minute: u8,
-    pub second: u8,
-}
-
 
 /// The screen itself.
 pub struct Face {
