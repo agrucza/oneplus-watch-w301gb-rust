@@ -2838,7 +2838,7 @@ for a whole page). Two things follow from that:
 - A block exchange with the Apollo and a stretch of drawing did not begin
   while the other was under way (a lock, `services::turn`). Replaced:
   the lines that end an exchange are dropped in the interrupts that say
-  the block has moved (`drivers::apollo::link`), and the lock is gone.
+  the block has moved (`drivers::apollo::blocks`), and the lock is gone.
   Built, not yet tried on the watch.
 
 **The stack** is the 64 KB at the bottom of the RAM, so running out of it
