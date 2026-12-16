@@ -21,6 +21,10 @@ pub(super) const CMD_SPP_DATA: u16 = 0x0403;
 /// Largest data part of one serial-port packet (stock limit at 0x080A7748).
 pub(super) const SPP_MAX_DATA: usize = 960;
 
+/// Why a sending ended: its connection was closed. Whoever gets this
+/// has to tell the server, which did not see the chip's packet.
+pub(super) const PC_GONE: &str = "the PC disconnected";
+
 /// Send one serial-port packet and wait until the chip has passed it on.
 /// Returns true if the PC's frame confirmation ("062") arrived meanwhile:
 /// the PC can answer before the chip reports the last packet as sent, and
@@ -40,7 +44,7 @@ pub(super) async fn spp_send(link: &mut Link, handle: [u8; 2], data: &[u8], stre
     while others < 6 && begun.elapsed() < Duration::from_secs(3) {
         let (opcode, start) = match link.receive(Duration::from_millis(500)).await {
             Some(p) if p.opcode == EVT_SPP_TX_COMPLETE => return Ok(confirmed),
-            Some(p) if p.opcode == EVT_SPP_DISCONNECTED => return Err("the PC disconnected"),
+            Some(p) if is_close_of(&p, handle) => return Err(PC_GONE),
             Some(p) if is_frame_confirmation(&p) => {
                 confirmed = true;
                 others += 1;
@@ -61,6 +65,14 @@ pub(super) async fn spp_send(link: &mut Link, handle: [u8; 2], data: &[u8], stre
         streams.take(opcode, start, link, log).await;
     }
     Err("no confirmation from the chip")
+}
+
+/// Whether the packet says that the connection `handle` is gone. The
+/// chip says the same of other connections, with their numbers, while
+/// this one goes on; the stock firmware compares them too (B.70:
+/// 0x0806806C).
+pub(super) fn is_close_of(p: &cypress::Packet<'_>, handle: [u8; 2]) -> bool {
+    p.opcode == EVT_SPP_DISCONNECTED && p.payload.get(..2).is_none_or(|closed| closed == handle)
 }
 
 pub(super) fn is_frame_confirmation(p: &cypress::Packet<'_>) -> bool {

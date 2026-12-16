@@ -7,7 +7,7 @@ use core::fmt::Write;
 use embassy_time::{Duration, Instant};
 
 use super::progress;
-use super::serial::{is_frame_confirmation, spp_send, EVT_SPP_DISCONNECTED, SPP_MAX_DATA};
+use super::serial::{is_close_of, is_frame_confirmation, spp_send, PC_GONE, SPP_MAX_DATA};
 use super::server::CHUNK_DATA;
 use super::streams::Streams;
 use crate::drivers::cypress::Link;
@@ -90,6 +90,7 @@ pub(super) async fn export_file(
             // do not count among the 40 waited through, but the wait
             // ends after 20 s.
             let mut others = 0;
+            let mut gone = false;
             let begun = Instant::now();
             while !confirmed && others < 40 && begun.elapsed() < Duration::from_secs(20) {
                 let (opcode, start) = match link.receive(Duration::from_millis(500)).await {
@@ -97,7 +98,10 @@ pub(super) async fn export_file(
                         confirmed = true;
                         continue;
                     }
-                    Some(p) if p.opcode == EVT_SPP_DISCONNECTED => break,
+                    Some(p) if is_close_of(&p, handle) => {
+                        gone = true;
+                        break;
+                    }
                     Some(p) => match streams.theirs(&p) {
                         Some(theirs) => theirs,
                         None => {
@@ -113,7 +117,7 @@ pub(super) async fn export_file(
                 streams.take(opcode, start, link, log).await;
             }
             if !confirmed {
-                result = Err("the PC did not confirm a frame");
+                result = Err(if gone { PC_GONE } else { "the PC did not confirm a frame" });
             }
         }
     }

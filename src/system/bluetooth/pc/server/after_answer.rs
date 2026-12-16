@@ -12,7 +12,7 @@ use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::logic::text::Cursor;
 use crate::system::bluetooth::pc::files::export_file;
-use crate::system::bluetooth::pc::serial::spp_send;
+use crate::system::bluetooth::pc::serial::{spp_send, PC_GONE};
 use crate::system::bluetooth::pc::streams::Streams;
 use crate::system::bluetooth::playlist;
 use crate::system::stay::settle;
@@ -65,6 +65,9 @@ impl Server {
                     sent = spp_send(link, handle, b"OK\r\n", &mut streams, log).await;
                 }
                 let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", self.music.count(), sent.map(|_| ()));
+                if sent == Err(PC_GONE) {
+                    self.peer_gone(log);
+                }
             }
             After::RemoveMusic(name, n) => {
                 let name = core::str::from_utf8(&name[..n]).unwrap_or("");
@@ -74,8 +77,12 @@ impl Server {
                 };
                 let answer: &[u8] = if removed { b"OK\r\n" } else { b"ERROR\r\n" };
                 let mut streams = Streams { music: &mut self.music, tone: &mut self.tone, image: self.image_partition };
-                if spp_send(link, handle, answer, &mut streams, log).await.is_err() {
+                let sent = spp_send(link, handle, answer, &mut streams, log).await;
+                if sent.is_err() {
                     let _ = writeln!(log.stamp(), "bluetooth: answer could not be sent");
+                }
+                if sent == Err(PC_GONE) {
+                    self.peer_gone(log);
                 }
             }
             After::Export(name, n) => {
@@ -90,6 +97,9 @@ impl Server {
                     }
                     Err(reason) => {
                         let _ = writeln!(log.stamp(), "export of {} failed: {}", what, reason);
+                        if reason == PC_GONE {
+                            self.peer_gone(log);
+                        }
                     }
                 }
             }

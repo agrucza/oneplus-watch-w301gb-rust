@@ -87,7 +87,7 @@ use crate::logic::stay::Mark;
 use crate::system::stay::mark_write;
 use crate::system::bluetooth::pc::files::put_small_file;
 use crate::system::bluetooth::pc::package::Package;
-use crate::system::bluetooth::pc::serial::{CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
+use crate::system::bluetooth::pc::serial::{is_close_of, CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
 use crate::system::bluetooth::pc::streams::Streams;
 use crate::system::bluetooth::playlist;
 use crate::system::storage::Partition;
@@ -165,6 +165,8 @@ pub struct Server {
     image_partition: Partition,
     /// A peer is connected to the serial port.
     pub connected: bool,
+    /// The number the chip gave that connection.
+    peer: [u8; 2],
     /// Pairing a new device: it gets the chip's packets that are its own.
     pub pairing: crate::system::bluetooth::pairing::Pairing,
     pub search: crate::system::bluetooth::search::Search,
@@ -199,6 +201,7 @@ impl Server {
             first_contact_deadline: Instant::now() + FIRST_CONTACT_LIMIT,
             image_partition,
             connected: false,
+            peer: [0; 2],
             pairing: crate::system::bluetooth::pairing::Pairing::new(),
             search: crate::system::bluetooth::search::Search::new(),
             calls: crate::system::bluetooth::calls::Calls::new(),
@@ -302,12 +305,18 @@ impl Server {
             match opcode {
                 EVT_SPP_CONNECTED => {
                     self.connected = true;
+                    if let Some(&[low, high]) = packet.payload.get(6..8) {
+                        self.peer = [low, high];
+                    }
                     // Who it is, for the page of paired devices: the
                     // peer's address comes first, last byte first.
                     if packet.payload.len() >= 6 {
                         crate::system::bluetooth::pairing::serial_peer(&packet.payload[..6]);
                     }
                     let _ = writeln!(log.stamp(), "bluetooth: peer connected");
+                }
+                EVT_SPP_DISCONNECTED if !self.connected || !is_close_of(&packet, self.peer) => {
+                    let _ = writeln!(log.stamp(), "bluetooth: a close for connection {:02x?}, which is not the PC's; nothing changes", &packet.payload[..packet.payload.len().min(2)]);
                 }
                 EVT_SPP_DISCONNECTED => {
                     let _ = writeln!(log.stamp(), "bluetooth: peer disconnected");
