@@ -365,8 +365,8 @@ src/boot/
                             and hang.rs that write it
 src/logic/                  only what several layers use:
   settings.rs  apps.rs  page.rs  action.rs  readings.rs  days.rs
-  date_time.rs  heart.rs  alert.rs  transfer.rs  stay.rs  text.rs
-  checksum.rs  font.rs  font_data.rs
+  date_time.rs  heart.rs  alert.rs  touch.rs  transfer.rs
+  stay.rs  text.rs  checksum.rs  font.rs  font_data.rs
   audio/  bluetooth/        sounds and wav; call, inquiry, pair_table
 src/ui/
   display/                  with changes.rs (what to repaint) and

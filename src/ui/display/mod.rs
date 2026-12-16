@@ -18,7 +18,6 @@ use core::fmt::Write;
 
 use embassy_time::{Duration, Instant, Timer};
 
-use crate::boot::watchdog;
 use crate::bus::shared;
 use crate::logic::readings::{Readings, WristGesture};
 use crate::drivers::{panel, touch};
@@ -27,6 +26,7 @@ use auto_brightness::AutoBrightness;
 use changes::ChangeLists;
 use crate::logic::action::Action;
 use crate::logic::date_time::DateTime;
+use crate::logic::touch::TouchEvent;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;
@@ -175,7 +175,7 @@ struct Pull {
     pictures: u32,
     /// No blitter error and no missed pulse so far.
     good: bool,
-    /// `dsi::starved_ever` when the change began.
+    /// `Panel::starved_ever` when the change began.
     starved: u32,
 }
 

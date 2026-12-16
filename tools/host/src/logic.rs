@@ -32,5 +32,7 @@ pub mod readings;
 pub mod stay;
 #[path = "../../../src/logic/text.rs"]
 pub mod text;
+#[path = "../../../src/logic/touch.rs"]
+pub mod touch;
 #[path = "../../../src/logic/transfer.rs"]
 pub mod transfer;

@@ -27,7 +27,7 @@
 
 use embassy_time::{Duration, Instant};
 
-use crate::drivers::touch::TouchEvent;
+use crate::logic::touch::TouchEvent;
 
 /// A touch this many pixels from where it began, in x or in y, is a drag.
 const START: i32 = 15;

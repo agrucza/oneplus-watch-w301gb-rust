@@ -122,7 +122,7 @@ impl Display {
                     prepared: Duration::from_ticks(0),
                     pictures: 0,
                     good: true,
-                    starved: crate::hal::dsi::starved_ever(),
+                    starved: self.panel.starved_ever(),
                 });
             }
             Gesture::Drag { dx, dy } => {

@@ -20,4 +20,5 @@ pub mod readings;
 pub mod settings;
 pub mod stay;
 pub mod text;
+pub mod touch;
 pub mod transfer;

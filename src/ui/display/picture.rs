@@ -324,7 +324,6 @@ impl Display {
             let eased = 1024 - (1024 - t) * (1024 - t) / 1024;
             let offset = if step == steps { end } else if finish { shown + distance * eased / 1024 } else { shown - distance * eased / 1024 };
             pull.good &= self.move_to(&pull, offset).await;
-            watchdog::feed();
         }
         // The screen shows one of the two pages whole, from its own
         // frame; the other page keeps its picture for the next time.
@@ -343,7 +342,7 @@ impl Display {
             (run_began - pull.began).as_millis().saturating_sub(pull.prepared.as_millis()),
             steps,
             run_began.elapsed().as_millis(),
-            crate::hal::dsi::starved_ever().wrapping_sub(pull.starved)
+            self.panel.starved_ever().wrapping_sub(pull.starved)
         );
     }
 
@@ -405,13 +404,7 @@ impl Display {
                 self.pixels / self.pictures.max(1) as u64,
                 self.areas / self.pictures.max(1)
             );
-            let _ = writeln!(log.stamp(), "stack: {} of {} bytes used at most", crate::boot::stack::most_used(), crate::boot::stack::SIZE);
-            let _ = writeln!(log.stamp(), "display: {} frames in which the display controller ran short of pixels", crate::hal::dsi::take_starved());
-            let (shortest, longest) = crate::hal::dsi::take_travel_us();
-            let _ = writeln!(log.stamp(), "display: a frame took {} to {} us from its start to the end of refresh", shortest, longest);
-            if !crate::drivers::canvas::blitter_usable() {
-                let _ = writeln!(log.stamp(), "display: the blitter did NOT finish an operation once; the processor draws everything now");
-            }
+            self.panel.log_frames(log);
             // Processor cycles at 120 a microsecond.
             let us = |cycles: u64| cycles / 120 / self.pictures.max(1) as u64;
             let _ = writeln!(log.stamp(), "display: the watch face, us a picture: finding what changed {}, drawing it {}", us(self.stages[0]), us(self.stages[1]));

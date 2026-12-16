@@ -1,12 +1,14 @@
 //! What is kept in order while the watch runs: the log written out to
 //! its file, the mark that this start has settled, and the lines the
 //! log gets about the storage chip's trouble, events the display did not
-//! take, and how often the main loop went round.
+//! take, how often the main loop went round, and how much of the stack
+//! was used.
 
 use core::fmt::Write;
 
 use embassy_time::{Duration, Instant};
 
+use crate::boot::stack;
 use crate::bus::shared;
 use crate::log::Log;
 use crate::system::{clock, storage};
@@ -76,6 +78,7 @@ impl Housekeeping {
         if self.passes_since.elapsed() >= Duration::from_secs(30) {
             let (button, apollo_edges, bluetooth) = crate::hal::wake::take_counts();
             let _ = writeln!(log.stamp(), "main loop: {} passes in 30 s; line changes: button {}, Apollo {}, Bluetooth {}", self.passes, button, apollo_edges, bluetooth);
+            let _ = writeln!(log.stamp(), "stack: {} of {} bytes used at most", stack::most_used(), stack::SIZE);
             self.passes = 0;
             self.passes_since = Instant::now();
         }

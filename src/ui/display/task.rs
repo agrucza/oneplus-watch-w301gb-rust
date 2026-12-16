@@ -340,8 +340,8 @@ pub(crate) async fn display_task(mut screen: Display, mut touch: Option<touch::T
                 screen.active_at = Instant::now();
             }
             match touched {
-                Some(touch::TouchEvent::Down { x, y }) => screen.touch_raw(Some((x as i32, y as i32))),
-                Some(touch::TouchEvent::Up) => screen.touch_raw(None),
+                Some(TouchEvent::Down { x, y }) => screen.touch_raw(Some((x as i32, y as i32))),
+                Some(TouchEvent::Up) => screen.touch_raw(None),
                 None => {}
             }
             if let Some(gesture) = gesture {

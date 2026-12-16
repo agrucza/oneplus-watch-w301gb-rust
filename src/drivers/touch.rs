@@ -47,6 +47,7 @@ use embassy_time::{Duration, Instant, Timer};
 
 use super::touch_report;
 use crate::log::Log;
+use crate::logic::touch::TouchEvent;
 
 const ADDRESS: u8 = 0x24;
 /// The longest report the stock app accepts.
@@ -92,15 +93,6 @@ pub struct Resources {
     pub reset: Peri<'static, peripherals::PF13>,
     pub enable: Peri<'static, peripherals::PF4>,
     pub irq: Peri<'static, peripherals::PA0>,
-}
-
-/// What the finger did, in the chip's coordinates.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum TouchEvent {
-    /// A finger is on the glass at this place (sent again as it moves).
-    Down { x: u16, y: u16 },
-    /// The finger was lifted.
-    Up,
 }
 
 pub struct Touch {

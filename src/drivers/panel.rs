@@ -26,7 +26,7 @@ use embassy_stm32::{bind_interrupts, peripherals, Peri};
 use embassy_time::Timer;
 
 use crate::hal::dsi;
-use crate::drivers::canvas::Canvas;
+use crate::drivers::canvas::{self, Canvas};
 use crate::log::Log;
 
 bind_interrupts!(struct Irqs {
@@ -327,6 +327,21 @@ impl Panel {
         let status = dsi::refresh_from(self.frames[frame].as_ptr() as u32).await;
         self.light().await;
         status
+    }
+
+    /// How many frames since the start ran short of pixels on their way.
+    pub fn starved_ever(&self) -> u32 {
+        dsi::starved_ever()
+    }
+
+    /// Diagnosis: how the frames went out since this was last called.
+    pub fn log_frames(&self, log: &mut Log) {
+        let _ = writeln!(log.stamp(), "display: {} frames in which the display controller ran short of pixels", dsi::take_starved());
+        let (shortest, longest) = dsi::take_travel_us();
+        let _ = writeln!(log.stamp(), "display: a frame took {} to {} us from its start to the end of refresh", shortest, longest);
+        if !canvas::blitter_usable() {
+            let _ = writeln!(log.stamp(), "display: the blitter did NOT finish an operation once; the processor draws everything now");
+        }
     }
 
     /// Set the brightness, 0 (darkest) to 255. False if the command was

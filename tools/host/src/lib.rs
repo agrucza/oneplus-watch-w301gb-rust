@@ -13,7 +13,7 @@ pub mod system;
 /// `ui::gestures`: what the finger's reports are turned into.
 #[cfg(test)]
 mod gestures {
-    use crate::drivers::touch::TouchEvent::{Down, Up};
+    use crate::logic::touch::TouchEvent::{Down, Up};
     use crate::ui::gestures::{Direction, Gesture, Gestures};
     use embassy_time::{Duration, Instant};
 
