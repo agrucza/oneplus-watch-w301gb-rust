@@ -13,55 +13,22 @@
 //! is through (`finished`), and can be cut short (`cut`).
 //!
 //! The chain, each link read in the stock app and since seen to answer
-//! on the watch (2026-11-26):
+//! on the watch (2026-11-26): the codec (`drivers::codec`), the
+//! amplifier (`drivers::amplifier`), and SAI1 block A (PA8 clock, PA9
+//! frame, PA10 data): slave transmitter, the codec gives the clocks;
+//! 16-bit samples in two slots of 16, frame sync low for the first, one
+//! bit early; a one-channel sound goes out on both (0x080901D4).
 //!
-//! - Codec: control over SPI2 (PB10 clock, PC1 out, PC2 in, PB12 select;
-//!   mode 0). A transfer is four address bytes (top bit set for a read),
-//!   two of padding, then the value, two bytes below address 0x3000 and
-//!   four from there on (0x080BD81E, 0x080BD774). PB1 high wakes it (this
-//!   board revision), PB6 is its reset, PA3 carries its 3 MHz clock from
-//!   timer 2 (0x08031016). Register 0 reads 0x6370. For playback it gets
-//!   one file of settings from the storage chip
-//!   (`packetA/codec/adsp_for_playback_48.bin`: a length, then pairs of
-//!   address and value; 0x080BDA28): a reset, its clocks from the 3 MHz,
-//!   three audio ports, and what the STM32 sends on the second port mixed
-//!   to the first, which feeds the amplifier. The file is written without
-//!   a pause in the stock app; here the codec's "boot done" bit (0x1880,
-//!   bit 7) is waited for after the reset, as its datasheet asks. Volume
-//!   is the codec's: 0x703 and 0x70B for the STM32's port, 0x80 = 0 dB,
-//!   two units a dB.
-//! - Amplifier at 0x36 on the sensor bus: PG6 high, PG10 its reset
-//!   (active high). One-byte registers, two-byte values, high byte
-//!   first. It takes its clock from the codec's bit clock. Its start
-//!   (0x080D91E0 and what that calls, and the maker's own Linux driver,
-//!   which does the same): audio format, a table of 18 registers, PLL
-//!   locked, the ROM version read from its memory, then a patch for its
-//!   processor and a block of settings written into its memory, its
-//!   watchdog seen to run, power up, PLL locked again, unmute.
-//! - SAI1 block A (PA8 clock, PA9 frame, PA10 data): slave transmitter,
-//!   the codec gives the clocks; 16-bit samples in two slots of 16, frame
-//!   sync low for the first, one bit early; a one-channel sound goes out
-//!   on both (0x080901D4).
-//!
-//! The patch and the settings are not in this firmware. They are files
-//! on the log volume, as the maker's Linux driver loads its
+//! The amplifier's patch and settings are not in this firmware. They are
+//! files on the log volume, as the maker's Linux driver loads its
 //! `aw8896_fw_d.bin`, `aw8896_fw_e.bin` and `aw8896_cfg.bin`: here
 //! `LOG/AW8896FD.BIN` or `LOG/AW8896FE.BIN` (by the ROM version) and
 //! `LOG/AW8896CF.BIN`, put there once with `tools/ota.sh put`. Without
 //! them nothing is played.
-//!
-//! Where this departs from the stock app, each time to the careful side:
-//! the amplifier stays muted from its table on until everything is
-//! loaded (the stock app's table unmutes and three transfers later it
-//! mutes again); the amplifier's processor stays in the path (the
-//! factory test bypasses it and plays 21 dB louder); the patch is
-//! written in pieces of 64 bytes, not 128, because this bus gives a
-//! transfer 10 ms.
 
 use core::fmt::Write;
 
 use embassy_stm32::gpio::{Level, Output, OutputType, Speed};
-use embassy_stm32::mode::Blocking;
 use embassy_stm32::sai::{self, Sai};
 use embassy_stm32::spi::{self, Spi};
 use embassy_stm32::time::Hertz;
@@ -74,6 +41,8 @@ use embassy_sync::signal::Signal;
 use embassy_time::{with_timeout, Duration, Timer};
 
 use crate::boot::watchdog;
+use crate::drivers::amplifier;
+use crate::drivers::codec::{self, Codec};
 use crate::drivers::light::I2c2Bus;
 use crate::drivers::psram;
 use crate::log::Log;
@@ -134,8 +103,7 @@ struct Lines {
 
 /// What is switched on while a sound plays; given up, it all goes off.
 struct Live {
-    codec: CodecBus<'static>,
-    select: Output<'static>,
+    codec: Codec,
     _clock: SimplePwm<'static, peripherals::TIM2>,
     /// The amplifier was started (not so for a recording).
     amplifier: bool,
@@ -176,15 +144,6 @@ const _: () = assert!(RECORD_SAMPLES * 2 <= psram::RECORDING_SIZE);
 static RECORDED: AtomicU32 = AtomicU32::new(0);
 /// Its largest sample, by which it is made louder when played.
 static RECORDED_PEAK: AtomicU32 = AtomicU32::new(0);
-/// The microphone input's register (IN1L control) and its value for
-/// recording: analog, +31 dB. The codec's file for playing has +15 dB
-/// (0x809E), at which speech from an arm's length reached 1,100 of
-/// 32,768 at most (measured 2026-11-26); +31 dB is what the stock app's
-/// second set of voice files has (0x80BE). The file's value is replaced
-/// as the file is written, since the gain is not to change while the
-/// input is on (datasheet).
-const INPUT_REGISTER: u32 = 0x0310;
-const INPUT_RECORDING: u32 = 0x80BE;
 /// Played back, a recording is made louder until its largest sample is
 /// at this (9 dB below full), by this factor at most. At 3 dB below
 /// full, speech sounded overdriven from the speaker at the loudest
@@ -237,7 +196,6 @@ pub fn cut() {
     CUT.store(true, Ordering::Relaxed);
 }
 
-const AMPLIFIER: u8 = 0x36;
 /// The codec's settings for playing at 48 kHz and at 44.1 kHz, on the
 /// image volume. They differ in the clock's numbers and nothing else.
 const CODEC_FILES: [(u32, &str); 2] = [(48_000, "packetA/codec/adsp_for_playback_48.bin"), (44_100, "packetA/codec/adsp_for_playback_441.bin")];
@@ -253,115 +211,6 @@ const VOICE_SETTINGS_FILE: &str = "LOG/AW8896CV.BIN";
 const VOICE_FILES: [&str; 2] = ["packetA/codec/adsp_for_voice_config.bin", "packetA/codec/adsp_for_voice_config_16k.bin"];
 const VOICE_PROGRAM: &str = "packetA/codec/adsp_for_voice_algo.bin";
 const VOICE_PARAMETERS: &str = "packetA/codec/adsp_for_voice_parm.bin";
-/// The steps of a call's volume, as the phone counts them.
-pub const VOICE_LEVELS: u8 = 16;
-
-/// The codec's mixer value for a call's volume step: the stock app's
-/// table (0x081EAEBC, its sixteen values read there). 2 dB a step from
-/// 32 dB below full, and the last step 4 dB, to full.
-fn voice_volume(level: u8) -> u32 {
-    match level.min(VOICE_LEVELS - 1) {
-        15 => 0x80,
-        level => 0x40 + 4 * level as u32,
-    }
-}
-/// The quietest volume worth having: the codec's mixer value the stock
-/// app's own speaker test uses, 22 dB below full (0x080BCB78). Two units
-/// are a dB, 0x80 is full.
-pub const VOLUME_QUIET: u32 = 0x0054;
-
-/// The amplifier's table of start values (the stock app's, 0x081E3058),
-/// register and value, with the last one changed to stay muted.
-const AMPLIFIER_TABLE: [(u8, u16); 18] = [
-    (0x06, 0x0039),
-    (0x07, 0x00A0),
-    (0x09, 0x0401),
-    (0x0A, 0x6464),
-    (0x20, 0x0007),
-    (0x21, 0x2101),
-    (0x22, 0x0000),
-    (0x23, 0x1F1F),
-    (0x60, 0x1AA3),
-    (0x61, 0xD6FE),
-    (0x62, 0x307F),
-    (0x63, 0x0002),
-    (0x64, 0x0000),
-    (0x65, 0x0482),
-    (0x66, 0x0144),
-    (0x67, 0x0500),
-    (0x04, 0x0240),
-    (0x08, 0xA00F),
-];
-
-type CodecBus<'a> = Spi<'a, Blocking, spi::mode::Master>;
-
-/// Write a codec register.
-fn codec_write(spi: &mut CodecBus<'_>, select: &mut Output<'_>, address: u32, value: u32) -> bool {
-    let a = (address & 0x7FFF_FFFF).to_be_bytes();
-    let v = value.to_be_bytes();
-    let mut frame = [a[0], a[1], a[2], a[3], 0, 0, 0, 0, 0, 0];
-    let length = if address < 0x3000 {
-        frame[6..8].copy_from_slice(&v[2..]);
-        8
-    } else {
-        frame[6..10].copy_from_slice(&v);
-        10
-    };
-    select.set_low();
-    let done = spi.blocking_write(&frame[..length]).is_ok();
-    select.set_high();
-    done
-}
-
-/// Read a two-byte codec register.
-fn codec_read(spi: &mut CodecBus<'_>, select: &mut Output<'_>, address: u32) -> u16 {
-    let a = (address | 0x8000_0000).to_be_bytes();
-    let mut frame = [a[0], a[1], a[2], a[3], 0, 0, 0, 0];
-    select.set_low();
-    let _ = spi.blocking_transfer_in_place(&mut frame);
-    select.set_high();
-    u16::from_be_bytes([frame[6], frame[7]])
-}
-
-fn amplifier_read(bus: &mut I2c2Bus, register: u8) -> Option<u16> {
-    let mut value = [0u8; 2];
-    bus.blocking_write_read(AMPLIFIER, &[register], &mut value).ok().map(|()| u16::from_be_bytes(value))
-}
-
-fn amplifier_write(bus: &mut I2c2Bus, register: u8, value: u16) -> bool {
-    let v = value.to_be_bytes();
-    bus.blocking_write(AMPLIFIER, &[register, v[0], v[1]]).is_ok()
-}
-
-/// Set and clear bits of an amplifier register.
-fn amplifier_change(bus: &mut I2c2Bus, register: u8, clear: u16, set: u16) -> bool {
-    match amplifier_read(bus, register) {
-        Some(value) => amplifier_write(bus, register, value & !clear | set),
-        None => false,
-    }
-}
-
-/// Write a file's words into the amplifier's memory from `at` on: the
-/// address once, then the words in pieces, each word high byte first
-/// (the files hold them low byte first).
-fn amplifier_load(bus: &mut I2c2Bus, at: u16, words: &[u8]) -> bool {
-    if !amplifier_write(bus, 0x40, at) {
-        return false;
-    }
-    for piece in words.chunks(64) {
-        let mut frame = [0u8; 65];
-        frame[0] = 0x41;
-        for (pair, out) in piece.chunks_exact(2).zip(frame[1..].chunks_exact_mut(2)) {
-            out[0] = pair[1];
-            out[1] = pair[0];
-        }
-        if bus.blocking_write(AMPLIFIER, &frame[..1 + piece.len()]).is_err() {
-            return false;
-        }
-    }
-    true
-}
-
 /// Read a whole small file. `None` if it is not there, empty, or longer
 /// than `into`.
 fn read_file<'a>(volume: Partition, path: &str, into: &'a mut [u8]) -> Option<&'a [u8]> {
@@ -447,7 +296,7 @@ impl Audio {
             return false;
         };
         let mut live = self.up(codec_awake, true).await;
-        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, codec_file, wav.rate, volume, true, None, false, log).await;
+        let ready = chain(&mut live.codec, bus, image, files, codec_file, wav.rate, volume, true, None, false, log).await;
         self.live = Some(live);
         if !ready {
             self.stop(codec_awake, bus, log);
@@ -475,7 +324,7 @@ impl Audio {
         }
         let _ = writeln!(log.stamp(), "sound: recording from the microphone");
         let mut live = self.up(codec_awake, false).await;
-        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, CODEC_FILES[0].1, RECORD_RATE, VOLUME_QUIET, false, Some(INPUT_RECORDING), false, log).await;
+        let ready = chain(&mut live.codec, bus, image, files, CODEC_FILES[0].1, RECORD_RATE, codec::VOLUME_QUIET, false, Some(codec::INPUT_RECORDING), false, log).await;
         self.live = Some(live);
         if !ready {
             self.stop(codec_awake, bus, log);
@@ -509,7 +358,7 @@ impl Audio {
         let mut live = self.up(codec_awake, true).await;
         live.voice = true;
         // The amplifier's port runs at 48 kHz in a call too.
-        let ready = chain(&mut live.codec, &mut live.select, bus, image, files, VOICE_FILES[wide as usize], 48_000, voice_volume(level), true, None, true, log).await;
+        let ready = chain(&mut live.codec, bus, image, files, VOICE_FILES[wide as usize], 48_000, codec::voice_volume(level), true, None, true, log).await;
         self.live = Some(live);
         if !ready {
             self.stop(codec_awake, bus, log);
@@ -520,7 +369,7 @@ impl Audio {
     /// Set a call's volume step while the call's sound is here.
     pub fn voice_level(&mut self, level: u8, log: &mut Log) {
         if let Some(live) = self.live.as_mut().filter(|live| live.voice) {
-            let taken = codec_write(&mut live.codec, &mut live.select, 0x0701, voice_volume(level));
+            let taken = live.codec.set_voice_volume(codec::voice_volume(level));
             let _ = writeln!(log.stamp(), "sound: the call's volume step {}: {}", level, if taken { "set" } else { "NOT set" });
         }
     }
@@ -558,7 +407,7 @@ impl Audio {
         self.lines.amplifier_reset.set_low();
         Timer::after_millis(15).await;
         watchdog::feed();
-        Live { codec, select, _clock: clock, amplifier, voice: false }
+        Live { codec: Codec::new(codec, select), _clock: clock, amplifier, voice: false }
     }
 
     /// Take codec and amplifier down again (0x080A9A78): the amplifier
@@ -569,8 +418,8 @@ impl Audio {
             return;
         };
         let amplifier = live.amplifier;
-        let muted = amplifier && amplifier_change(bus, 0x08, 0, 1);
-        let down = amplifier && amplifier_change(bus, 0x04, 0, 1);
+        let muted = amplifier && amplifier::mute(bus);
+        let down = amplifier && amplifier::power_down(bus);
         codec_awake.set_low();
         self.lines.amplifier_supply.set_low();
         drop(live);
@@ -594,7 +443,7 @@ impl Audio {
 /// value (0x080BDA28). `input` is the microphone's gain where another
 /// than the file's is wanted. None if the file could not be read (said
 /// in the log), else whether the codec took every write.
-async fn codec_settings(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Partition, path: &str, input: Option<u32>, log: &mut Log) -> Option<bool> {
+async fn codec_settings(codec: &mut Codec, image: Partition, path: &str, input: Option<u32>, log: &mut Log) -> Option<bool> {
     let Ok(mut reader) = storage::FileReader::open(image, path) else {
         let _ = writeln!(log.stamp(), "sound: {} could not be read", path);
         return None;
@@ -618,20 +467,7 @@ async fn codec_settings(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image
             let _ = writeln!(log.stamp(), "sound: {} could not be read to its end", path);
             return None;
         }
-        for record in buffer[..piece].chunks_exact(8) {
-            let address = u32::from_be_bytes([record[0], record[1], record[2], record[3]]);
-            let value = u32::from_be_bytes([record[4], record[5], record[6], record[7]]);
-            let value = input.filter(|_| address == INPUT_REGISTER).unwrap_or(value);
-            taken &= codec_write(codec, select, address, value);
-            if address == 0 {
-                // A write to register 0 resets the codec.
-                let mut waited = 0;
-                while codec_read(codec, select, 0x1880) & 0x0080 == 0 && waited < 50 {
-                    Timer::after_millis(1).await;
-                    waited += 1;
-                }
-            }
-        }
+        taken &= codec.settings(&buffer[..piece], input).await;
         left -= piece;
         watchdog::feed();
     }
@@ -643,7 +479,7 @@ async fn codec_settings(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image
 /// blocks of an address, a byte count and that many bytes, each block
 /// written in one go from its address on (0x080BDAC8, 0x080BD96E).
 /// False if the file could not be read or the codec did not take it.
-fn codec_program(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Partition, path: &str, log: &mut Log) -> bool {
+fn codec_program(codec: &mut Codec, image: Partition, path: &str, log: &mut Log) -> bool {
     let Ok(mut reader) = storage::FileReader::open(image, path) else {
         let _ = writeln!(log.stamp(), "sound: {} could not be read", path);
         return false;
@@ -665,19 +501,17 @@ fn codec_program(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Parti
             break;
         }
         left -= count;
-        let a = (address & 0x7FFF_FFFF).to_be_bytes();
-        select.set_low();
-        taken &= codec.blocking_write(&[a[0], a[1], a[2], a[3], 0, 0]).is_ok();
+        taken &= codec.open_block(address);
         while count > 0 {
             let piece = count.min(buffer.len());
             if reader.read(&mut buffer[..piece]) != Ok(piece) {
                 whole = false;
                 break;
             }
-            taken &= codec.blocking_write(&buffer[..piece]).is_ok();
+            taken &= codec.block_bytes(&buffer[..piece]);
             count -= piece;
         }
-        select.set_high();
+        codec.close_block();
         blocks += 1;
         watchdog::feed();
     }
@@ -692,61 +526,39 @@ fn codec_program(codec: &mut CodecBus<'_>, select: &mut Output<'_>, image: Parti
 /// `volume` is the call's. Leaves the
 /// amplifier as it is if a step fails; the caller takes everything down.
 #[allow(clippy::too_many_arguments)]
-async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut I2c2Bus, image: Partition, files: Partition, codec_file: &str, rate: u32, volume: u32, amplifier: bool, input: Option<u32>, voice: bool, log: &mut Log) -> bool {
-    let id = codec_read(codec, select, 0);
+async fn chain(codec: &mut Codec, bus: &mut I2c2Bus, image: Partition, files: Partition, codec_file: &str, rate: u32, volume: u32, amplifier: bool, input: Option<u32>, voice: bool, log: &mut Log) -> bool {
+    let id = codec.id();
     if id != 0x6370 {
         let _ = writeln!(log.stamp(), "sound: the codec's register 0 reads {:#06x}, not 0x6370", id);
         return false;
     }
     // The codec's settings.
-    let Some(mut taken) = codec_settings(codec, select, image, codec_file, input, log).await else {
+    let Some(mut taken) = codec_settings(codec, image, codec_file, input, log).await else {
         return false;
     };
     if voice {
-        if !codec_program(codec, select, image, VOICE_PROGRAM, log) {
+        if !codec_program(codec, image, VOICE_PROGRAM, log) {
             return false;
         }
-        let Some(parameters) = codec_settings(codec, select, image, VOICE_PARAMETERS, None, log).await else {
+        let Some(parameters) = codec_settings(codec, image, VOICE_PARAMETERS, None, log).await else {
             return false;
         };
         // The call's sound on its way to the amplifier.
-        taken &= parameters && codec_write(codec, select, 0x0701, volume);
+        taken &= parameters && codec.set_voice_volume(volume);
     } else {
-        for register in [0x0701, 0x0703, 0x0709, 0x070B] {
-            taken &= codec_write(codec, select, register, volume);
-        }
+        taken &= codec.set_volume(volume);
     }
     // The amplifier wants the bit clock for 5 ms before it is spoken to.
     Timer::after_millis(20).await;
     watchdog::feed();
-    let status = codec_read(codec, select, 0x1881);
-    let _ = writeln!(log.stamp(), "sound: codec settings {} for {} Hz, clock status {:#06x}, volume {:#06x}", if taken { "taken" } else { "NOT all taken" }, rate, status, codec_read(codec, select, if voice { 0x0701 } else { 0x0703 }));
+    let status = codec.clock_status();
+    let _ = writeln!(log.stamp(), "sound: codec settings {} for {} Hz, clock status {:#06x}, volume {:#06x}", if taken { "taken" } else { "NOT all taken" }, rate, status, codec.volume(voice));
     if !taken || !amplifier {
         return taken;
     }
 
-    // The amplifier, muted until the end.
-    if amplifier_read(bus, 0x00) != Some(0x0310) {
-        let _ = writeln!(log.stamp(), "sound: the amplifier does not answer with its ID");
+    let Some(version) = amplifier::begin(bus, rate, log).await else {
         return false;
-    }
-    // Mono of both channels, the rate (8 = 48 kHz, 7 = 44.1 kHz), 16 bit,
-    // 32 clocks a frame.
-    let rate_code = if rate == 48_000 { 8 } else { 7 };
-    let mut taken = amplifier_change(bus, 0x05, 0x000F | 3 << 4 | 3 << 6 | 3 << 10, rate_code | 3 << 10);
-    for (register, value) in AMPLIFIER_TABLE {
-        taken &= amplifier_write(bus, register, value);
-    }
-    if !taken || !pll_locked(bus).await {
-        let _ = writeln!(log.stamp(), "sound: amplifier table {}, its PLL NOT locked (status {:#06x})", if taken { "taken" } else { "NOT taken" }, amplifier_read(bus, 0x01).unwrap_or(0));
-        return false;
-    }
-    let version = {
-        let mut word = |at: u16| if amplifier_write(bus, 0x40, at) { amplifier_read(bus, 0x41) } else { None };
-        match (word(0x0F80), word(0x0F81)) {
-            (Some(low), Some(high)) => (high as u32) << 16 | low as u32,
-            _ => 1,
-        }
     };
     let patch_file = match version {
         0 => PATCH_FILES[0],
@@ -763,46 +575,7 @@ async fn chain(codec: &mut CodecBus<'_>, select: &mut Output<'_>, bus: &mut I2c2
         let _ = writeln!(log.stamp(), "sound: {} or {} is not on the log volume (put them there with tools/ota.sh put)", patch_file, settings_file);
         return false;
     };
-    if patch.len() % 2 != 0 || settings.len() != 124 {
-        let _ = writeln!(log.stamp(), "sound: the amplifier's files have {} and {} bytes; an even number and 124 are expected", patch.len(), settings.len());
-        return false;
-    }
-    // Muted, its processor out of the path, then the patch and the
-    // settings into its memory (0x080D8E64 on).
-    let mut loaded = amplifier_change(bus, 0x08, 0, 1) && amplifier_change(bus, 0x04, 0, 4);
-    loaded = loaded && amplifier_load(bus, 0x8C00, patch) && amplifier_load(bus, 0x8380, settings);
-    watchdog::feed();
-    // The processor back in; a millisecond later its watchdog register
-    // must count.
-    loaded = loaded && amplifier_change(bus, 0x04, 4, 0);
-    Timer::after_millis(1).await;
-    let watchdog_counts = amplifier_read(bus, 0x42).unwrap_or(0);
-    if !loaded || watchdog_counts == 0 {
-        let _ = writeln!(log.stamp(), "sound: amplifier ROM {:#010x}, {} ({} bytes) and settings {}, watchdog register {:#06x}", version, patch_file, patch.len(), if loaded { "loaded" } else { "NOT loaded" }, watchdog_counts);
-        // As the stock app leaves it then: processor out, muted.
-        amplifier_change(bus, 0x04, 0, 4);
-        return false;
-    }
-    // Its data output on (and for the older ROM a bit of its own), power
-    // up, PLL locked, unmute (0x080D8BF0, 0x080D8B94).
-    let mut ready = amplifier_change(bus, 0x06, 0, 1);
-    if version == 0 {
-        ready &= amplifier_change(bus, 0x20, 0, 0x8000);
-    }
-    ready &= amplifier_change(bus, 0x04, 1, 0);
-    Timer::after_millis(2).await;
-    if !ready || !pll_locked(bus).await {
-        let _ = writeln!(log.stamp(), "sound: the amplifier did not come up (status {:#06x})", amplifier_read(bus, 0x01).unwrap_or(0));
-        return false;
-    }
-    // Read its three status registers, which clears what was pending, and
-    // let it report clock and supply trouble (0x080D8A0E, 0x080D89A4).
-    let status = amplifier_read(bus, 0x01).unwrap_or(0);
-    let _ = (amplifier_read(bus, 0x02), amplifier_read(bus, 0x03));
-    amplifier_change(bus, 0x03, 0x4073, 0);
-    let unmuted = amplifier_change(bus, 0x08, 1, 0);
-    let _ = writeln!(log.stamp(), "sound: amplifier patched ({}), up with status {:#06x}, {}", patch_file, status, if unmuted { "unmuted" } else { "NOT unmuted" });
-    unmuted
+    amplifier::bring_up(bus, version, patch_file, patch, settings, log).await
 }
 
 /// The task that sends a sound's samples out of SAI1: it waits for a
@@ -1014,16 +787,4 @@ async fn send(port: &Port, ring: &mut [u16], file: Option<(Partition, &'static s
     }
     drop(out);
     outcome
-}
-
-/// Wait for the amplifier's PLL to lock to the codec's bit clock: five
-/// looks, 2 ms apart.
-async fn pll_locked(bus: &mut I2c2Bus) -> bool {
-    for _ in 0..5 {
-        if amplifier_read(bus, 0x01).is_some_and(|status| status & 1 != 0) {
-            return true;
-        }
-        Timer::after_millis(2).await;
-    }
-    false
 }

@@ -10,7 +10,7 @@ use embassy_time::{Duration, Instant};
 use crate::bus::bluetooth::ToneRequest;
 use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
-use crate::drivers::audio;
+use crate::drivers::{audio, codec};
 use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::system::clock;
@@ -165,7 +165,7 @@ impl Sound {
                     (Some((audio, awake)), Some(files)) => {
                         // The codec's mixer value: from the stock speaker
                         // test's own, in steps of 6 dB up to 4 dB below full.
-                        let volume = audio::VOLUME_QUIET + 12 * settings.volume.min(3) as u32;
+                        let volume = codec::VOLUME_QUIET + 12 * settings.volume.min(3) as u32;
                         let started = if n == sounds::RECORD {
                             audio.record(awake, &mut parts.bus, parts.image, files, log).await
                         } else {
