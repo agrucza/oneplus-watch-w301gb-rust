@@ -2,9 +2,11 @@
 //! which the PC talks to the watch: the packets' numbers, and sending
 //! one packet.
 
-use embassy_time::Duration;
+use embassy_time::{Duration, Instant};
 
+use super::streams::Streams;
 use crate::drivers::cypress::{self, Link};
+use crate::log::Log;
 
 /// Event: a peer connected. Payload: address (6, reversed), handle (u16), 1 byte.
 pub(super) const EVT_SPP_CONNECTED: u16 = 0x0401;
@@ -22,8 +24,10 @@ pub(super) const SPP_MAX_DATA: usize = 960;
 /// Send one serial-port packet and wait until the chip has passed it on.
 /// Returns true if the PC's frame confirmation ("062") arrived meanwhile:
 /// the PC can answer before the chip reports the last packet as sent, and
-/// that answer must not get lost.
-pub(super) async fn spp_send(link: &mut Link, handle: [u8; 2], data: &[u8]) -> Result<bool, &'static str> {
+/// that answer must not get lost. Packets for the music or a sound that
+/// come meanwhile are answered (`streams`); they do not count among the
+/// six other packets waited through, but the wait ends after 3 s.
+pub(super) async fn spp_send(link: &mut Link, handle: [u8; 2], data: &[u8], streams: &mut Streams<'_>, log: &mut Log) -> Result<bool, &'static str> {
     let mut out = [0u8; 2 + SPP_MAX_DATA];
     out[..2].copy_from_slice(&handle);
     out[2..2 + data.len()].copy_from_slice(data);
@@ -31,13 +35,30 @@ pub(super) async fn spp_send(link: &mut Link, handle: [u8; 2], data: &[u8]) -> R
         return Err("the chip does not take data");
     }
     let mut confirmed = false;
-    for _ in 0..6 {
-        match link.receive(Duration::from_millis(500)).await {
+    let mut others = 0;
+    let begun = Instant::now();
+    while others < 6 && begun.elapsed() < Duration::from_secs(3) {
+        let (opcode, start) = match link.receive(Duration::from_millis(500)).await {
             Some(p) if p.opcode == EVT_SPP_TX_COMPLETE => return Ok(confirmed),
             Some(p) if p.opcode == EVT_SPP_DISCONNECTED => return Err("the PC disconnected"),
-            Some(p) if is_frame_confirmation(&p) => confirmed = true,
-            _ => {}
-        }
+            Some(p) if is_frame_confirmation(&p) => {
+                confirmed = true;
+                others += 1;
+                continue;
+            }
+            Some(p) => match streams.theirs(&p) {
+                Some(theirs) => theirs,
+                None => {
+                    others += 1;
+                    continue;
+                }
+            },
+            None => {
+                others += 1;
+                continue;
+            }
+        };
+        streams.take(opcode, start, link, log).await;
     }
     Err("no confirmation from the chip")
 }

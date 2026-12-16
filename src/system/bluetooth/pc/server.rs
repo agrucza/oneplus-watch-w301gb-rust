@@ -88,6 +88,7 @@ use crate::system::stay::mark_write;
 use crate::system::bluetooth::pc::files::put_small_file;
 use crate::system::bluetooth::pc::package::Package;
 use crate::system::bluetooth::pc::serial::{CMD_SPP_DATA, EVT_SPP_CONNECTED, EVT_SPP_DISCONNECTED, EVT_SPP_RX_DATA, EVT_SPP_TX_COMPLETE};
+use crate::system::bluetooth::pc::streams::Streams;
 use crate::system::bluetooth::playlist;
 use crate::system::storage::Partition;
 
@@ -271,26 +272,10 @@ impl Server {
             return Activity::Idle;
         };
         // Music or a sound on its way to headphones: the chip's request
-        // is answered at once, with the link (`system::bluetooth::music`,
-        // `system::bluetooth::tone`). The music comes first; what neither takes
-        // is only logged.
-        let streaming = self.tone.playing() || self.music.active();
-        if matches!(
-            packet.opcode,
-            cypress::EVT_AUDIO_DATA_REQUEST | cypress::EVT_AUDIO_PLAYED_OUT | cypress::EVT_AUDIO_STARTED | cypress::EVT_AUDIO_ENDED | cypress::EVT_AUDIO_FILE_ERROR | cypress::EVT_AUDIO_DROP_ASKED | cypress::EVT_BUTTON_PLAY | cypress::EVT_BUTTON_PAUSE | cypress::EVT_BUTTON_NEXT | cypress::EVT_BUTTON_PREVIOUS
-        ) || (packet.opcode == cypress::EVT_AUDIO_STATUS && packet.payload == [0] && streaming)
-        {
-            let opcode = packet.opcode;
-            let mut start = [0u8; 8];
-            let n = packet.payload.len().min(start.len());
-            start[..n].copy_from_slice(&packet.payload[..n]);
-            let taken = match crate::system::storage::files() {
-                Some(files) => self.music.event(opcode, &start[..n], link, self.image_partition, files, log).await,
-                None => false,
-            };
-            if !taken && !self.tone.event(opcode, &start[..n], link, log).await {
-                let _ = writeln!(log.stamp(), "cypress event {:#06x}, {} bytes, first {:02x?}: neither music nor a sound takes it", opcode, n, &start[..n.min(2)]);
-            }
+        // is answered at once, with the link (`streams`).
+        let mut streams = Streams { music: &mut self.music, tone: &mut self.tone, image: self.image_partition };
+        if let Some((opcode, start)) = streams.theirs(&packet) {
+            streams.take(opcode, start, link, log).await;
             return Activity::Handled;
         }
         let opcode = packet.opcode;

@@ -4,11 +4,12 @@
 
 use core::fmt::Write;
 
-use embassy_time::Duration;
+use embassy_time::{Duration, Instant};
 
 use super::progress;
 use super::serial::{is_frame_confirmation, spp_send, EVT_SPP_DISCONNECTED, SPP_MAX_DATA};
 use super::server::CHUNK_DATA;
+use super::streams::Streams;
 use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::logic::transfer::Transfer;
@@ -20,12 +21,15 @@ const EXPORT_FRAME: usize = 0xA000;
 
 /// Send the file named by `what` ("<volume>:<path>") to the PC in the stock
 /// export format. `buf` is scratch space. Returns the number of bytes sent.
+/// Music and sounds go on meanwhile (`streams`).
 /// A missing file is answered like an empty one, with just the closing word.
 pub(super) async fn export_file(
     link: &mut Link,
     handle: [u8; 2],
     what: &str,
     buf: &mut [u8; CHUNK_DATA + 4],
+    streams: &mut Streams<'_>,
+    log: &mut Log,
 ) -> Result<usize, &'static str> {
     let mut reader = None;
     let mut problem = None;
@@ -67,7 +71,7 @@ pub(super) async fn export_file(
             }
             let mut confirmed = false;
             for piece in buf[..5 + n].chunks(SPP_MAX_DATA) {
-                match spp_send(link, handle, piece).await {
+                match spp_send(link, handle, piece, streams, log).await {
                     Ok(early) => confirmed |= early,
                     Err(e) => {
                         result = Err(e);
@@ -81,16 +85,32 @@ pub(super) async fn export_file(
             total += n;
             left -= n;
             progress::at(total, whole);
-            // The PC confirms every frame with "062\r".
-            for _ in 0..40 {
-                if confirmed {
-                    break;
-                }
-                match link.receive(Duration::from_millis(500)).await {
-                    Some(p) if is_frame_confirmation(&p) => confirmed = true,
+            // The PC confirms every frame with "062\r". Packets for the
+            // music or a sound that come meanwhile are answered; they
+            // do not count among the 40 waited through, but the wait
+            // ends after 20 s.
+            let mut others = 0;
+            let begun = Instant::now();
+            while !confirmed && others < 40 && begun.elapsed() < Duration::from_secs(20) {
+                let (opcode, start) = match link.receive(Duration::from_millis(500)).await {
+                    Some(p) if is_frame_confirmation(&p) => {
+                        confirmed = true;
+                        continue;
+                    }
                     Some(p) if p.opcode == EVT_SPP_DISCONNECTED => break,
-                    _ => {}
-                }
+                    Some(p) => match streams.theirs(&p) {
+                        Some(theirs) => theirs,
+                        None => {
+                            others += 1;
+                            continue;
+                        }
+                    },
+                    None => {
+                        others += 1;
+                        continue;
+                    }
+                };
+                streams.take(opcode, start, link, log).await;
             }
             if !confirmed {
                 result = Err("the PC did not confirm a frame");
@@ -102,7 +122,7 @@ pub(super) async fn export_file(
         reader.close();
     }
     result?;
-    let _ = spp_send(link, handle, b"AT^FILE_EXPORT_OVER").await?;
+    let _ = spp_send(link, handle, b"AT^FILE_EXPORT_OVER", streams, log).await?;
     match problem {
         Some(reason) => Err(reason),
         None => Ok(total),

@@ -13,6 +13,7 @@ use crate::log::Log;
 use crate::logic::text::Cursor;
 use crate::system::bluetooth::pc::files::export_file;
 use crate::system::bluetooth::pc::serial::spp_send;
+use crate::system::bluetooth::pc::streams::Streams;
 use crate::system::bluetooth::playlist;
 use crate::system::stay::settle;
 
@@ -53,13 +54,15 @@ impl Server {
                     let mut rest = Cursor::new(&mut line[name.len()..]);
                     let _ = write!(rest, "\t{}\r\n", track.size);
                     let len = name.len() + rest.len();
-                    sent = spp_send(link, handle, &line[..len]).await;
+                    let mut streams = Streams { music: &mut self.music, tone: &mut self.tone, image: self.image_partition };
+                    sent = spp_send(link, handle, &line[..len], &mut streams, log).await;
                     if sent.is_err() {
                         break;
                     }
                 }
                 if sent.is_ok() {
-                    sent = spp_send(link, handle, b"OK\r\n").await;
+                    let mut streams = Streams { music: &mut self.music, tone: &mut self.tone, image: self.image_partition };
+                    sent = spp_send(link, handle, b"OK\r\n", &mut streams, log).await;
                 }
                 let _ = writeln!(log.stamp(), "music: the list of {} files was sent to the PC: {:?}", self.music.count(), sent.map(|_| ()));
             }
@@ -70,7 +73,8 @@ impl Server {
                     None => false,
                 };
                 let answer: &[u8] = if removed { b"OK\r\n" } else { b"ERROR\r\n" };
-                if spp_send(link, handle, answer).await.is_err() {
+                let mut streams = Streams { music: &mut self.music, tone: &mut self.tone, image: self.image_partition };
+                if spp_send(link, handle, answer, &mut streams, log).await.is_err() {
                     let _ = writeln!(log.stamp(), "bluetooth: answer could not be sent");
                 }
             }
@@ -78,7 +82,8 @@ impl Server {
                 let what = core::str::from_utf8(&name[..n]).unwrap_or("");
                 // Write out what is still in RAM first, so a pulled log is complete.
                 let _ = log.flush();
-                let sent = export_file(link, handle, what, self.chunk).await;
+                let mut streams = Streams { music: &mut self.music, tone: &mut self.tone, image: self.image_partition };
+                let sent = export_file(link, handle, what, self.chunk, &mut streams, log).await;
                 match sent {
                     Ok(bytes) => {
                         let _ = writeln!(log.stamp(), "export: sent {} ({} bytes)", what, bytes);
