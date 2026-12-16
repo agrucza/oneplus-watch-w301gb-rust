@@ -53,7 +53,6 @@
   "src/drivers/apollo/link.rs": 1467,
   "src/drivers/apollo/messages.rs": 1214,
   "src/drivers/audio.rs": 1029,
-  "src/drivers/touch.rs": 524,
   "src/hal/sdmmc.rs": 512
  }
 }
