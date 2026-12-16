@@ -1180,7 +1180,7 @@ Steps:
    sedentary, heart-rate monitoring, stress, kind 142, SpO2.
 2. Sensor switches (kind 120).
 3. Name the rest of the schema (about 80 kinds; see
-   `src/drivers/apollo/messages.rs` for those known).
+   `src/drivers/apollo/messages/mod.rs` for those known).
 4. Motion data (LSM6DSO), compass (MMC5603): switches, rates, reports.
 5. Heart rate, SpO2, stress: all modes, automatic monitoring, limits.
 6. Vibration: all types and the effect table.

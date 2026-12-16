@@ -22,7 +22,7 @@
  },
  "hidden": {
   "src/boot/ticket.rs": 1,
-  "src/drivers/apollo/messages.rs": 1,
+  "src/drivers/apollo/messages/wrist.rs": 1,
   "src/drivers/panel.rs": 1,
   "src/ui/controls.rs": 1,
   "src/ui/dialogs/picker.rs": 1
@@ -49,7 +49,6 @@
   "src/ui/screens/gps.rs -> drivers": 1
  },
  "length": {
-  "src/drivers/apollo/link.rs": 1467,
-  "src/drivers/apollo/messages.rs": 1214
+  "src/drivers/apollo/link.rs": 1467
  }
 }

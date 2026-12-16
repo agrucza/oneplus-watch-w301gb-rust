@@ -14,7 +14,7 @@ pub mod touch {
 pub mod touch_report;
 
 /// The Apollo's messages: what is sent and what its reports hold.
-#[path = "../../../src/drivers/apollo/messages.rs"]
+#[path = "../../../src/drivers/apollo/messages/mod.rs"]
 pub mod apollo_messages;
 
 /// Under the name the firmware has it by.
