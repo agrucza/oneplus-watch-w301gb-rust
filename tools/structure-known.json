@@ -1,11 +1,11 @@
 {
  "globals": {
-  "src/drivers/audio.rs": 7,
   "src/drivers/canvas.rs": 1,
   "src/hal/dsi.rs": 11,
   "src/hal/sdmmc.rs": 5,
   "src/hal/stop.rs": 1,
   "src/hal/wake.rs": 5,
+  "src/system/audio/player.rs": 7,
   "src/system/bluetooth/calls.rs": 1,
   "src/system/bluetooth/music/chip_events.rs": 1,
   "src/system/bluetooth/music/library.rs": 2,
@@ -31,7 +31,6 @@
   "src/bus/mod.rs -> hal": 1,
   "src/bus/shared.rs -> drivers": 1,
   "src/bus/shared.rs -> ui": 1,
-  "src/drivers/audio.rs -> system": 1,
   "src/system/input.rs -> ui": 1,
   "src/system/main_loop.rs -> ui": 1,
   "src/system/power.rs -> ui": 1,
@@ -51,7 +50,6 @@
  },
  "length": {
   "src/drivers/apollo/link.rs": 1467,
-  "src/drivers/apollo/messages.rs": 1214,
-  "src/drivers/audio.rs": 790
+  "src/drivers/apollo/messages.rs": 1214
  }
 }

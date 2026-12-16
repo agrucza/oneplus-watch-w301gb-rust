@@ -3,6 +3,10 @@
 //! the speaker, or to headphones if they are connected), the recording,
 //! and a phone call's own sound.
 
+pub(crate) mod chain;
+mod files;
+pub(crate) mod player;
+
 use core::fmt::Write;
 
 use embassy_time::{Duration, Instant};
@@ -10,7 +14,7 @@ use embassy_time::{Duration, Instant};
 use crate::bus::bluetooth::ToneRequest;
 use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
-use crate::drivers::{audio, codec};
+use crate::drivers::codec;
 use crate::drivers::cypress::Link;
 use crate::log::Log;
 use crate::system::clock;
@@ -102,7 +106,7 @@ impl Sound {
                 if self.to_headphones {
                     server.tone.cut();
                 } else if parts.audio.as_ref().is_some_and(|(audio, _)| audio.playing() && !audio.in_voice()) {
-                    audio::cut();
+                    player::cut();
                 }
                 if let Some(apollo) = apollo.as_mut() {
                     apollo.stop_vibration(log).await;
@@ -135,7 +139,7 @@ impl Sound {
                     if self.to_headphones {
                         server.tone.cut();
                     } else {
-                        audio::cut();
+                        player::cut();
                     }
                     None
                 }
@@ -169,7 +173,7 @@ impl Sound {
                         let started = if n == sounds::RECORD {
                             audio.record(awake, &mut parts.bus, parts.image, files, log).await
                         } else {
-                            let sound = if n == sounds::REPLAY { audio::Sound::Recording } else { audio::Sound::File(sounds::SOUNDS[n % sounds::SOUNDS.len()].1) };
+                            let sound = if n == sounds::REPLAY { chain::Sound::Recording } else { chain::Sound::File(sounds::SOUNDS[n % sounds::SOUNDS.len()].1) };
                             audio.start(awake, &mut parts.bus, parts.image, files, sound, volume, log).await
                         };
                         if started {
@@ -200,7 +204,7 @@ impl Sound {
                 match wanted {
                     Some((wide, level)) if !audio.in_voice() && !self.voice_tried => {
                         if audio.playing() {
-                            audio::cut();
+                            player::cut();
                         } else {
                             self.voice_tried = true;
                             let up = audio.voice(awake, &mut parts.bus, parts.image, files, wide, level, log).await;
@@ -224,7 +228,7 @@ impl Sound {
                 set_sound(Sound::Off);
             }
         }
-        if let Some(outcome) = audio::finished() {
+        if let Some(outcome) = player::finished() {
             if let Some((audio, awake)) = parts.audio.as_mut() {
                 if outcome.recorded {
                     let _ = writeln!(

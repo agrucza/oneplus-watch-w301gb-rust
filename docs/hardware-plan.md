@@ -1344,7 +1344,7 @@ the public patch (for the other ROM) is of no use here and the one to
 load is the stock app's 412 bytes. The watchdog register read 0, as it
 should with nothing loaded.
 
-**First sound (`drivers::audio`, 2026-11-26).** First try on the watch:
+**First sound (`system::audio`, 2026-11-26).** First try on the watch:
 both files put on the watch with the new command; codec settings
 taken, clock locked; amplifier ROM 0xDEAC97D6, patch (412 bytes) and
 settings loaded, its watchdog register counting (0x19, 0x1F), up and
@@ -2274,7 +2274,7 @@ a step for the phone's 16 steps, but 0x80 for the last (table
 the step with 0x0324. At the hand-over the stock firmware sends the
 phone 0x032B with 1 and the volume step with 0x0320, and nothing else.
 
-Built the same way: `drivers::audio` has `voice` beside `start` (the
+Built the same way: `audio::chain` has `voice` beside `start` (the
 settings and program files are now read in pieces of 512 bytes, so
 none of them needs a buffer of its size), the main loop brings it up
 when the phone hands the sound over and takes it down when the phone

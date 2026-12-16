@@ -9,11 +9,12 @@ use embassy_executor::Spawner;
 use crate::board::Board;
 use crate::boot::{faults, ticket, watchdog};
 use crate::bus::shared;
-use crate::drivers::{apollo, audio, buttons, light, panel, psram, touch};
+use crate::drivers::{apollo, buttons, light, panel, psram, touch};
 use crate::hal::{clock_tree, sdmmc};
 use crate::log::Log;
 use crate::system::bluetooth::pc::server::Server;
 use crate::system::storage::factory_file;
+use crate::system::audio::{chain, player};
 use crate::system::{bluetooth, clock, storage};
 use crate::system::storage::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
 use crate::system::storage::settings_file;
@@ -140,9 +141,9 @@ pub async fn run(spawner: Spawner, board: Board) {
         // low between sounds. Only on the board revisions whose steps
         // are known.
         let audio = codec_awake.map(|awake| {
-            let (audio, port) = audio::Audio::new(board.audio);
+            let (audio, port) = chain::Audio::new(board.audio);
             // The samples are sent by a task of their own.
-            spawner.spawn(audio::player(port).unwrap());
+            spawner.spawn(player::player(port).unwrap());
             (audio, awake)
         });
         let factor = factory_file::light_calibration(&mut log).unwrap_or_else(|| {

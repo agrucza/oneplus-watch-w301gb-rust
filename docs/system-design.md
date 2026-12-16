@@ -349,7 +349,10 @@ src/system/
     mod.rs                  the filesystem
     own_files.rs            the firmware's small files, read and written
     settings_file.rs  days_file.rs  factory_file.rs  emmc_speed.rs
-  audio.rs  light.rs  i2c2_parts.rs
+  audio.rs                  what may be heard, and when
+  audio/                    chain.rs (codec, amplifier and port as one),
+                            player.rs (the task at the port), files.rs
+  light.rs  i2c2_parts.rs
   input.rs  power.rs  battery.rs  battery_life.rs
   heart.rs  days.rs         "health" above, in two
   alert.rs                  "notifications" above; the list itself is

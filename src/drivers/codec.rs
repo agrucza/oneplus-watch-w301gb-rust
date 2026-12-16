@@ -8,7 +8,7 @@
 //! from timer 2 (0x08031016). Register 0 reads 0x6370.
 //!
 //! What it does is set by files of the stock firmware, which
-//! `drivers::audio` reads and hands over here in pieces: settings
+//! `system::audio` reads and hands over here in pieces: settings
 //! (`settings`) and a program for its signal processor (`open_block`,
 //! `block_bytes`, `close_block`). The settings for playback are a reset,
 //! its clocks from the 3 MHz, three audio ports, and what the STM32

@@ -136,7 +136,7 @@ pub(super) async fn export_file(
 /// "AT^W301PUT=<NAME>,<hex>": write a small file into the log folder of
 /// the log volume, in place of one of that name. For the few files this
 /// firmware reads but does not carry (the amplifier's patch and
-/// settings, see `drivers::audio`). The name is a short one of capitals
+/// settings, see `audio::files`). The name is a short one of capitals
 /// and digits with an extension; the content comes as hex in the same
 /// packet, so 440 bytes are the most.
 pub(super) fn put_small_file(put: &str, log: &mut Log) -> bool {

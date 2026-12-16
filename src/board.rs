@@ -29,7 +29,8 @@ use embassy_stm32::i2c::{self, I2c};
 use embassy_stm32::time::Hertz;
 use embassy_time::{Duration, Timer};
 
-use crate::drivers::{apollo, audio, cypress, light, panel, touch};
+use crate::drivers::{apollo, cypress, light, panel, touch};
+use crate::system::audio::{chain, player};
 
 pub struct Board {
     pub power: PowerPins,
@@ -41,8 +42,8 @@ pub struct Board {
     pub touch: touch::Resources,
     pub revision: RevisionPin,
     pub codec_supply: CodecSupply,
-    /// Codec, amplifier and audio port (`drivers::audio`).
-    pub audio: audio::Resources,
+    /// Codec, amplifier and audio port (`system::audio::chain`).
+    pub audio: chain::Resources,
 }
 
 /// The enables the bootloader's `bsp_gpio_power_init` sets. Which of them
@@ -96,7 +97,7 @@ impl Board {
             sensor_bus: SensorBus { i2c: p.I2C2, scl: p.PF1, sda: p.PF0 },
             revision: RevisionPin { adc: p.ADC1, pin: p.PB0 },
             codec_supply: CodecSupply { pb1: p.PB1 },
-            audio: audio::Resources {
+            audio: chain::Resources {
                 amplifier_supply: p.PG6,
                 amplifier_reset: p.PG10,
                 codec_reset: p.PB6,
@@ -107,7 +108,7 @@ impl Board {
                 codec_in: p.PC2,
                 master_clock_timer: p.TIM2,
                 master_clock: p.PA3,
-                port: audio::Port { port: p.SAI1, clock: p.PA8, frame: p.PA9, data: p.PA10, dma: p.DMA2_CH1, input: p.PB5, input_dma: p.DMA2_CH2 },
+                port: player::Port { port: p.SAI1, clock: p.PA8, frame: p.PA9, data: p.PA10, dma: p.DMA2_CH1, input: p.PB5, input_dma: p.DMA2_CH2 },
             },
             touch: touch::Resources { i2c: p.I2C3, scl: p.PC0, sda: p.PB4, reset: p.PF13, enable: p.PF4, irq: p.PA0 },
         }
