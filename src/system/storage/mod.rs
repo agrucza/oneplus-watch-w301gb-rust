@@ -13,6 +13,7 @@ mod card;
 pub mod days_file;
 pub mod emmc_speed;
 pub mod factory_file;
+pub mod log_file;
 pub mod own_files;
 pub mod settings_file;
 mod volume;

@@ -11,7 +11,7 @@
 //!      the next reset makes the bootloader re-install the stock app from
 //!      eMMC;
 //!   2. start the watchdog, so a hang also ends in that reset;
-//!   3. bring the hardware up and run (`system::start`).
+//!   3. bring the hardware up and run (`start`).
 //!
 //! Layers, each using only the ones before it: `boot` (start, faults, the
 //! way back), `hal` (the STM32 where the HAL has gaps), `drivers` (one
@@ -19,7 +19,8 @@
 //! and on top `system` (everything that is not on the display) and `ui`
 //! (everything that is), which use each other only through the bus.
 //! Beside them, used by all: `logic` (rules and formats without hardware)
-//! and `log` (the log's buffer). `board` is the one place that assigns
+//! and `log` (the log's buffer). Above them all `start`, which hands
+//! every chip to its owner, and `board`, the one place that assigns
 //! pins. `tools/structure.py` checks this; `docs/system-design.md` says
 //! where the tree is going.
 
@@ -33,6 +34,7 @@ mod drivers;
 mod hal;
 mod log;
 mod logic;
+mod start;
 mod system;
 mod ui;
 
@@ -115,7 +117,7 @@ async fn main(spawner: Spawner) {
 
     // 3. The application.
     spawner.spawn(watchdog_feeder().unwrap());
-    system::start::run(spawner, board::Board::new(p)).await;
+    start::run(spawner, board::Board::new(p)).await;
     Timer::after_millis(100).await;
 
     SCB::sys_reset();

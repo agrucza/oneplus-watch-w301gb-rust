@@ -334,9 +334,8 @@ file by file:
 
 ```
 src/system/
-  main_loop.rs  start.rs    still the one loop and its start; the
-                            Apollo's part and the log file's turning
-                            over have no file of their own yet
+  main_loop.rs              still the one loop; the Apollo's part has
+                            no file of its own yet
   bluetooth/
     mod.rs                  the chip's set-up
     link_care.rs            the chip's line, its sleep, its recovery
@@ -348,7 +347,8 @@ src/system/
   storage/
     mod.rs                  the filesystem
     own_files.rs            the firmware's small files, read and written
-    settings_file.rs  days_file.rs  factory_file.rs  emmc_speed.rs
+    settings_file.rs  days_file.rs  factory_file.rs  log_file.rs
+    emmc_speed.rs
   audio.rs                  what may be heard, and when
   audio/                    chain.rs (codec, amplifier and port as one),
                             player.rs (the task at the port), files.rs
@@ -384,8 +384,12 @@ Not there yet, of the tree above: `apollo.rs`, `settings.rs`,
 their own. Restart and the way back to stock are `system/leave.rs`,
 which the display is handed at the start (`ui::display::Calls`), as it
 is the clock: the power page has to lead out even if the main task
-hangs, so it does not ask over the bus. What one layer still uses of
-another against section 2 is listed by `tools/structure.py`.
+hangs, so it does not ask over the bus. `src/start.rs` stands above all
+layers and hands every chip to its owner. No layer uses one it may
+not any more; two single files may use more than their layer, with the
+reason beside them in `tools/structure.py`: `bus/mod.rs` the signal
+that wakes the main task (`hal::wake`), and `ui/display/mod.rs` the
+panel and the touch controller, which the display task owns.
 Names that were found wanting and are left for a decision: 
 `logic/transfer.rs` (most of what it names are questions to the
 wearer, not transfers), `system/bluetooth/playlist.rs` (also the arithmetic of

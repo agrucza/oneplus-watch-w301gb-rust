@@ -16,6 +16,5 @@ pub mod light;
 pub mod housekeeping;
 pub mod main_loop;
 pub mod power;
-pub mod start;
 pub mod stay;
 pub mod storage;

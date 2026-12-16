@@ -1,6 +1,6 @@
 //! Start-up: bring the hardware up in a safe order, hand each chip to
-//! the part that runs it, and start the tasks. Also here, until it gets
-//! a home of its own: the turning over of the log file.
+//! the part that runs it, and start the tasks. It stands above `system`
+//! and `ui`, which do not know each other.
 
 use core::fmt::Write;
 
@@ -13,7 +13,7 @@ use crate::drivers::{apollo, buttons, light, panel, psram, touch};
 use crate::hal::{clock_tree, sdmmc};
 use crate::log::Log;
 use crate::system::bluetooth::pc::server::Server;
-use crate::system::storage::factory_file;
+use crate::system::storage::{factory_file, log_file};
 use crate::system::audio::{chain, player};
 use crate::system::{bluetooth, clock, leave, storage};
 use crate::system::storage::emmc_speed::{speed_up_card, EMMC_FOUR_LINES, EMMC_HIGH_SPEED};
@@ -45,7 +45,7 @@ pub async fn run(spawner: Spawner, board: Board) {
         let _ = ticket::report(ticket::STAGE_LOG, 1);
         return;
     };
-    let rotated = rotate_log(log_partition);
+    let rotated = log_file::rotate(log_partition);
     storage::set_files(log_partition);
     let mut log = Log::start(storage::keep_log);
     let _ = writeln!(log.stamp(), "--- w301 rust app: ota server ---");
@@ -171,41 +171,4 @@ pub async fn run(spawner: Spawner, board: Board) {
             let _ = ticket::report(ticket::STAGE_LOG, step);
         }
     }
-}
-
-/// The log file is started afresh at a start that finds it larger than
-/// this; what was in it is kept as `log/rust.old` (one generation).
-const LOG_LIMIT: u32 = 256 * 1024;
-
-/// Start the log file afresh if it has grown past `LOG_LIMIT`. Returns
-/// the size of the file that was moved aside, for the first log line.
-fn rotate_log(partition: storage::Partition) -> Option<Result<u32, u8>> {
-    static mut PIECE: [u8; 16384] = [0; 16384];
-    let mut probe = [0u8; 1];
-    let (len, _) = storage::read_tail(partition, "LOG", "RUST.LOG", &mut probe).ok()?;
-    if len <= LOG_LIMIT {
-        return None;
-    }
-    // Safety: used only here, once, before anything else runs.
-    let piece = unsafe { &mut *core::ptr::addr_of_mut!(PIECE) };
-    let copied = (|| {
-        storage::append(partition, "LOG", "RUST.OLD", &[]).map_err(|_| 1u8)?; // make sure it exists
-        let mut reader = storage::FileReader::open(partition, "log/RUST.LOG").map_err(|_| 2u8)?;
-        let mut writer = storage::FileWriter::rewrite(partition, &["LOG"], "RUST.OLD").map_err(|_| 3u8)?;
-        loop {
-            let n = reader.read(piece).map_err(|()| 4u8)?;
-            if n == 0 {
-                break;
-            }
-            writer.write(&piece[..n]).map_err(|()| 5u8)?;
-            watchdog::feed();
-        }
-        reader.close();
-        writer.finish().map_err(|()| 6u8)
-    })();
-    // Only once the copy is safely there is the log emptied.
-    Some(copied.and_then(|()| {
-        storage::FileWriter::rewrite(partition, &["LOG"], "RUST.LOG").map_err(|_| 7u8)?.finish().map_err(|()| 8u8)?;
-        Ok(len)
-    }))
 }

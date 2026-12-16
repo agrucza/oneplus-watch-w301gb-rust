@@ -46,11 +46,19 @@ MAY_USE = {
     "drivers": {"hal", "boot"},
     "bus": set(),
     "system": {"bus", "drivers", "hal", "boot"},
-    # Of the drivers, the display task alone holds the panel and the touch
-    # controller; a screen draws through `logic::font::Paint`.
+    # A screen draws through `logic::font::Paint`.
     "ui": {"bus"},
     # Start-up and the board's pin list hand every chip to its owner.
     "top": None,
+}
+# What single files may use beyond that, and why.
+MAY_USE_TOO = {
+    # Waking the main task is the signal its interrupts give as well; the
+    # Bluetooth chip's driver waits for it, so it lives in `hal::wake`.
+    "src/bus/mod.rs": {"hal"},
+    # The display task owns the panel and the touch controller, and gets
+    # them handed here.
+    "src/ui/display/mod.rs": {"drivers"},
 }
 # Layers that may keep global variables: the bus is made of them, boot
 # works before anything else exists, the log's buffer is one.
@@ -60,7 +68,7 @@ COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 USE = re.compile(r"\bcrate::([a-z_]+)")
 HIDDEN = re.compile(r"#!?\[allow\((?:dead_code|unused)")
 STATIC = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?static\s+(?:mut\s+)?[A-Z][A-Z0-9_]*\s*:", re.M)
-TOP_FILES = {"main.rs", "board.rs"}
+TOP_FILES = {"main.rs", "board.rs", "start.rs"}
 
 
 def layer_of(path):
@@ -83,6 +91,7 @@ def breaches():
         code = COMMENT.sub("", text)
         allowed = MAY_USE.get(layer, set())
         if allowed is not None:
+            allowed = allowed | MAY_USE_TOO.get(name, set())
             for target in sorted(set(USE.findall(code))):
                 if target not in layers or target == layer or target in EVERYONE or target in allowed:
                     continue
