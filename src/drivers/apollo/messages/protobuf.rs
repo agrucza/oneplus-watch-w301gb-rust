@@ -111,7 +111,8 @@ impl Value<'_> {
 /// Stops at the first malformed field.
 pub struct Fields<'a>(pub &'a [u8]);
 
-fn varint(data: &[u8]) -> Option<(u64, usize)> {
+/// Read one number; returns it and the bytes used.
+pub fn varint(data: &[u8]) -> Option<(u64, usize)> {
     let mut value = 0u64;
     for (i, &b) in data.iter().enumerate().take(10) {
         value |= ((b & 0x7F) as u64) << (7 * i);
@@ -143,5 +144,20 @@ impl<'a> Iterator for Fields<'a> {
         };
         self.0 = &rest[used..];
         Some(((key >> 3) as u32, value))
+    }
+}
+
+/// Write one number; returns the bytes used.
+pub fn put_varint(out: &mut [u8], mut value: u32) -> usize {
+    let mut n = 0;
+    loop {
+        let byte = (value & 0x7F) as u8;
+        value >>= 7;
+        if value == 0 {
+            out[n] = byte;
+            return n + 1;
+        }
+        out[n] = byte | 0x80;
+        n += 1;
     }
 }

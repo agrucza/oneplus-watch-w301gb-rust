@@ -48,7 +48,5 @@
   "src/ui/gestures.rs -> drivers": 1,
   "src/ui/screens/gps.rs -> drivers": 1
  },
- "length": {
-  "src/drivers/apollo/link.rs": 1201
- }
+ "length": {}
 }
