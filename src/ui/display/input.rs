@@ -4,7 +4,7 @@
 use super::*;
 
 impl Display {
-    /// Do what a press of a button stands for (`controls::Bindings`).
+    /// Do what a press of a button stands for (`logic::action`).
     pub(super) async fn act(&mut self, action: Action, log: &mut Log) {
         self.active_at = Instant::now();
 

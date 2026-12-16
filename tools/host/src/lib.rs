@@ -527,10 +527,12 @@ mod touch_report {
     }
 }
 
-/// `ui::controls`: what the buttons do.
+/// `system::input`: what the buttons do.
 #[cfg(test)]
-mod controls {
-    use crate::ui::controls::{Action, Bindings, Button, Hold, Press, Taps, DOUBLE_MS, LONG_MS, VERY_LONG_MS};
+mod input {
+    use crate::logic::action::Action;
+    use crate::system::input::bindings::Bindings;
+    use crate::system::input::presses::{Button, Hold, Press, Taps, DOUBLE_MS, LONG_MS, VERY_LONG_MS};
     use crate::ui::pages::Page;
 
     #[test]

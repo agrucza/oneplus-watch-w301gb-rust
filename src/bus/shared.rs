@@ -30,8 +30,8 @@ use embassy_sync::blocking_mutex::Mutex;
 
 use crate::bus;
 
+use crate::logic::action::Action;
 use crate::logic::alert::Alert;
-use crate::ui::controls::Action;
 use crate::logic::settings::Settings;
 use crate::logic::readings::{Readings, WristGesture};
 
@@ -62,7 +62,7 @@ pub struct State {
 #[derive(Clone, Copy)]
 pub enum Event {
     /// A button was pressed, and this is what that press does
-    /// (`controls::Bindings`).
+    /// (`system::input`).
     Act(Action),
     Wrist(WristGesture),
     /// A new light reading, in lux.

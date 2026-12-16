@@ -277,7 +277,7 @@ ended by a release or a double click after 10 to 800 ms by the Apollo's
 clock. Measured: 28 presses as fast as possible gave 28 steps, where the
 Apollo sent a single "clicked".
 
-**What the buttons do** (`app::controls`; seen working on the watch
+**What the buttons do** (`system::input`; seen working on the watch
 2026-11-23, by the user's account - the log of that run was not pulled):
 a table gives an action for every kind of press of each button. It can
 be changed while the firmware runs (`Bindings::set`); nothing changes it

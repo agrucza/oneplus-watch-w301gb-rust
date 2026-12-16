@@ -4,6 +4,7 @@
 //! user is not here but beside that user. The PC builds and tests
 //! these files as they are (`tools/host`).
 
+pub mod action;
 pub mod alert;
 pub mod apps;
 pub mod audio;
@@ -13,6 +14,7 @@ pub mod days;
 pub mod font;
 pub mod font_data;
 pub mod heart;
+pub mod page;
 pub mod readings;
 pub mod settings;
 pub mod stay;

@@ -353,7 +353,9 @@ src/system/
   audio/                    chain.rs (codec, amplifier and port as one),
                             player.rs (the task at the port), files.rs
   light.rs  i2c2_parts.rs
-  input.rs  power.rs  battery.rs  battery_life.rs
+  input.rs                  the buttons, with input/presses.rs (click, long)
+                            and input/bindings.rs (which does what)
+  power.rs  battery.rs  battery_life.rs
   heart.rs  days.rs         "health" above, in two
   alert.rs                  "notifications" above; the list itself is
                             still the alerts screen's
@@ -362,14 +364,14 @@ src/boot/
   fault_record.rs           what is kept of a fault, beside faults.rs
                             and hang.rs that write it
 src/logic/                  only what several layers use:
-  settings.rs  apps.rs  days.rs  heart.rs  alert.rs  transfer.rs
-  stay.rs  text.rs  checksum.rs  font.rs  font_data.rs
+  settings.rs  apps.rs  page.rs  action.rs  readings.rs  days.rs
+  heart.rs  alert.rs  transfer.rs  stay.rs  text.rs  checksum.rs  font.rs  font_data.rs
   audio/  bluetooth/        sounds and wav; call, inquiry, pair_table
 src/ui/
   display/                  with changes.rs (what to repaint) and
                             auto_brightness.rs
   screen.rs  widgets/  dialogs/  overlays/
-  controls.rs  gestures.rs  motion.rs  pages.rs  theme.rs
+  gestures.rs  motion.rs  pages.rs  theme.rs
   screens/
     face/  bluetooth/  status.rs  settings.rs  launcher.rs  quick.rs
     alerts.rs  activity.rs  compass.rs  gps.rs  music.rs  sounds.rs
@@ -378,10 +380,9 @@ src/ui/
 
 Not there yet, of the tree above: `apollo.rs`, `settings.rs`,
 `update.rs`, `recovery.rs`, `log.rs`, `diagnostics.rs` as units of
-their own. What a button means is `ui/controls.rs`, not
-`system/input.rs`, and restart and the way back to stock are carried
-out by the display task: both are among the uses of one layer by the
-other that `tools/structure.py` lists (23 pairs of file and layer).
+their own. Restart and the way back to stock are carried out by the
+display task, which is among the uses of one layer by the other that
+`tools/structure.py` lists (13 pairs of file and layer).
 Names that were found wanting and are left for a decision: 
 `logic/transfer.rs` (most of what it names are questions to the
 wearer, not transfers), `system/bluetooth/playlist.rs` (also the arithmetic of

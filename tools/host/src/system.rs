@@ -4,6 +4,10 @@
 pub mod battery_life;
 #[path = "../../../src/system/clock_file.rs"]
 pub mod clock_file;
+#[path = "../../../src/system/input/bindings.rs"]
+pub mod input_bindings;
+#[path = "../../../src/system/input/presses.rs"]
+pub mod input_presses;
 
 #[path = "../../../src/system/bluetooth/playlist.rs"]
 pub mod bluetooth_playlist;
@@ -15,6 +19,10 @@ pub mod bluetooth_reconnect_rule;
 pub mod bluetooth_reconnect_phone_file;
 
 /// Under the names the firmware has them by.
+pub mod input {
+    pub use super::input_bindings as bindings;
+    pub use super::input_presses as presses;
+}
 pub mod bluetooth {
     pub use super::bluetooth_playlist as playlist;
     pub mod music {

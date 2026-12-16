@@ -26,7 +26,7 @@ use crate::log::Log;
 use auto_brightness::AutoBrightness;
 use changes::ChangeLists;
 use crate::system::clock;
-use crate::ui::controls::Action;
+use crate::logic::action::Action;
 use crate::ui::gestures::{Gesture, Gestures};
 use crate::ui::motion::Motion;
 use crate::ui::pages::Page;

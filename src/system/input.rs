@@ -1,6 +1,9 @@
 //! The two buttons, as presses: the upper one is read here, the lower one
-//! comes through the Apollo. What a press does is `ui::controls`'
-//! business (`action`).
+//! comes through the Apollo. Which kind of press it was is told apart in
+//! `presses`, what it does is the table in `bindings`.
+
+pub(crate) mod bindings;
+pub(crate) mod presses;
 
 use embassy_time::Instant;
 
@@ -8,7 +11,9 @@ use crate::drivers::apollo::messages::KeyEvent;
 use crate::drivers::apollo::Apollo;
 use crate::drivers::buttons::Buttons;
 use crate::log::Log;
-use crate::ui::controls::{Action, Bindings, Button, Hold, Press, Taps};
+use crate::logic::action::Action;
+use bindings::Bindings;
+use presses::{Button, Hold, Press, Taps};
 
 pub(crate) struct Input {
     bindings: Bindings,

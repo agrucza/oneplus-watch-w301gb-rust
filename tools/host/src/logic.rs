@@ -1,5 +1,7 @@
 //! The firmware's `logic` folder, used as it is.
 
+#[path = "../../../src/logic/action.rs"]
+pub mod action;
 #[path = "../../../src/logic/alert.rs"]
 pub mod alert;
 #[path = "../../../src/logic/apps.rs"]
@@ -20,6 +22,8 @@ pub mod font;
 pub mod font_data;
 #[path = "../../../src/logic/heart.rs"]
 pub mod heart;
+#[path = "../../../src/logic/page.rs"]
+pub mod page;
 #[path = "../../../src/logic/readings.rs"]
 pub mod readings;
 #[path = "../../../src/logic/stay.rs"]

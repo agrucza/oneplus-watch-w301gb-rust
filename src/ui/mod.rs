@@ -1,7 +1,6 @@
 //! Everything on the display: the display task, the interface every
 //! screen has (`screen`), the screens, and what they share.
 
-pub mod controls;
 pub mod dialogs;
 pub mod display;
 pub mod gestures;

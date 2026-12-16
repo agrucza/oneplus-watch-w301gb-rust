@@ -9,8 +9,8 @@ use embassy_time::Instant;
 use crate::bus::shared;
 use crate::drivers::apollo::Apollo;
 use crate::log::Log;
+use crate::logic::action::Action;
 use crate::system::i2c2_parts::I2c2Parts;
-use crate::ui::controls::Action;
 
 /// How long after the message to the Apollo the STM32 switches itself
 /// off: time for the Apollo's acknowledgement (31 ms when measured) and
