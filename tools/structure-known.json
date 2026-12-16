@@ -7,7 +7,8 @@
   "src/hal/stop.rs": 1,
   "src/hal/wake.rs": 5,
   "src/system/bluetooth/calls.rs": 1,
-  "src/system/bluetooth/music.rs": 3,
+  "src/system/bluetooth/music/chip_events.rs": 1,
+  "src/system/bluetooth/music/library.rs": 2,
   "src/system/bluetooth/pairing.rs": 4,
   "src/system/bluetooth/search.rs": 1,
   "src/system/bluetooth/tone.rs": 1,
@@ -54,7 +55,6 @@
   "src/drivers/cypress.rs": 530,
   "src/drivers/touch.rs": 524,
   "src/hal/sdmmc.rs": 512,
-  "src/system/bluetooth/music.rs": 649,
   "src/system/bluetooth/pairing.rs": 578
  }
 }

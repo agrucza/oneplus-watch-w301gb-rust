@@ -25,15 +25,20 @@
 //!   and passes on the headphones' buttons (0x0703 play, 0x0705 pause,
 //!   0x0706 next, 0x0707 previous).
 
+mod chip_events;
+mod library;
+
+pub use library::read_index;
+
 use core::fmt::Write;
 
 use embassy_time::{Duration, Instant};
 
-use crate::bus::bluetooth::{take_music_request, MusicRequest, MusicState, MusicStage as State, MusicTitle, MUSIC, MUSIC_NAME_MAX, MUSIC_TITLES, MUSIC_TRACKS};
+use crate::bus::bluetooth::{take_music_request, MusicRequest, MusicState, MusicStage as State, MUSIC, MUSIC_NAME_MAX, MUSIC_TRACKS};
 use crate::drivers::cypress::{self, Link};
 use crate::log::Log;
 use crate::system::bluetooth::playlist::{self, List, PIECE};
-use crate::system::storage::{self, FileReader, Partition};
+use crate::system::storage::{FileReader, Partition};
 
 /// Without a request for this long while playing, the music is given
 /// up; the stock firmware's watchdog allows about as much.
@@ -84,25 +89,6 @@ fn current() -> usize {
     MUSIC.get().current as usize
 }
 
-/// The list of titles as read from the music folder at the last scan;
-/// main task only.
-fn index() -> &'static mut ([u8; playlist::INDEX_MAX], usize) {
-    static mut INDEX: ([u8; playlist::INDEX_MAX], usize) = ([0; playlist::INDEX_MAX], 0);
-    // Safety: only the main task runs this, one use at a time.
-    unsafe { &mut *(&raw mut INDEX) }
-}
-
-/// Read the list of titles from the music folder; empty if there is none.
-pub fn read_index(files: Partition) -> &'static [u8] {
-    let index = index();
-    index.1 = 0;
-    if let Ok(mut file) = FileReader::open(files, "music/NAMES.TXT") {
-        index.1 = file.read(&mut index.0).unwrap_or(0);
-        file.close();
-    }
-    &index.0[..index.1]
-}
-
 /// A file on its way.
 struct Playing {
     file: FileReader,
@@ -126,13 +112,6 @@ struct Playing {
     /// Pieces the chip asked for that did not follow the one before.
     jumps: u16,
     slowest_ms: u32,
-}
-
-/// The piece being sent: its number in two bytes, then the file's bytes.
-fn piece() -> &'static mut [u8; 2 + PIECE as usize] {
-    static mut BUFFER: [u8; 2 + PIECE as usize] = [0; 2 + PIECE as usize];
-    // Safety: only the main task runs this, one use at a time.
-    unsafe { &mut *(&raw mut BUFFER) }
 }
 
 pub struct Music {
@@ -188,103 +167,6 @@ impl Music {
         if let Some(playing) = self.playing.take() {
             playing.file.close();
         }
-    }
-
-    /// Take track `n` off the watch: music that plays is stopped, the
-    /// file deleted, its line taken out of the list of titles and the
-    /// folders read again. The file that came with the watch stays: it
-    /// is on a volume that is not written. True if the file is gone.
-    pub async fn remove(&mut self, n: usize, link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
-        let Some(track) = self.track(n) else {
-            return false;
-        };
-        if track.built_in {
-            let _ = writeln!(log.stamp(), "music: track {} came with the watch and is not deleted", n + 1);
-            return false;
-        }
-        if self.active() {
-            self.close();
-            self.pending = None;
-            let _ = self.send_stop(link).await;
-            say(|now| now.percent = 0);
-            set_state(State::Stopped);
-        }
-        // The name stays out of the log: it is the wearer's music.
-        let deleted = storage::delete(files, "MUSIC", track.name());
-        let mut listed = true;
-        if deleted.is_ok() && playlist::index_title(read_index(files), track.name()).is_some() {
-            static mut REST: [u8; playlist::INDEX_MAX] = [0; playlist::INDEX_MAX];
-            // Safety: only the main task runs this, one use at a time.
-            let rest = unsafe { &mut *(&raw mut REST) };
-            let (index, len) = index();
-            let kept = playlist::index_without(&index[..*len], track.name(), rest);
-            listed = storage::FileWriter::create(files, "MUSIC", playlist::INDEX).is_ok_and(|mut writer| {
-                let written = kept == 0 || writer.write(&rest[..kept]).is_ok();
-                writer.finish().is_ok() && written
-            });
-        }
-        let _ = writeln!(log.stamp(), "music: track {} of {} deleted: {:?}{}", n + 1, self.count(), deleted, if listed { "" } else { "; the list of titles could NOT be written" });
-        // The chosen track keeps its place where it can.
-        if n < current() {
-            say(|now| now.current -= 1);
-        }
-        self.scan(image, files, log);
-        let _ = log.flush();
-        deleted.is_ok()
-    }
-
-    /// As `remove`, for the track the page calls `title`.
-    pub async fn remove_title(&mut self, title: &str, link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
-        let found = (0..self.count()).find(|&n| self.track(n).is_some_and(|t| t.shown().eq_ignore_ascii_case(title) || t.name().eq_ignore_ascii_case(title)));
-        match found {
-            Some(n) => self.remove(n, link, image, files, log).await,
-            None => {
-                let _ = writeln!(log.stamp(), "music: no track of the name asked for");
-                false
-            }
-        }
-    }
-
-    /// Read the list of files from the two folders.
-    fn scan(&mut self, image: Partition, files: Partition, log: &mut Log) {
-        // Built in place: the list is too large to be passed around.
-        let list = &mut self.list;
-        *list = List::new();
-        let mut skipped = 0;
-        let titles = read_index(files);
-        let in_folder = storage::list_files(files, FOLDER, |name, size| {
-            if !list.add_titled(name, size, false, playlist::index_title(titles, name)) && !name.eq_ignore_ascii_case(playlist::INDEX) {
-                skipped += 1;
-            }
-        });
-        let own = list.len;
-        // The file that came with the watch, unless the music folder
-        // holds one of the same name (the stock firmware put a copy
-        // there).
-        let built_in = storage::list_files(image, BUILT_IN, |name, size| {
-            if playlist::codec(name).is_some() && !list.holds(name) && !list.add(name, size, true) {
-                skipped += 1;
-            }
-        });
-        let _ = writeln!(log.stamp(), "music: {} files in the music folder ({:?}), {} that came with the watch ({:?}); {} others passed over", own, in_folder, list.len - own, built_in, skipped);
-        // For the page: what each track is called.
-        let mut titles = [MusicTitle::NONE; MUSIC_TRACKS];
-        for (title, track) in titles.iter_mut().zip(list.tracks()) {
-            let name = track.shown().as_bytes();
-            title.name[..name.len()].copy_from_slice(name);
-            title.name_len = name.len() as u8;
-            title.built_in = track.built_in;
-        }
-        MUSIC_TITLES.set(titles);
-        let count = list.len;
-        say(|now| {
-            if now.current >= count {
-                now.current = 0;
-            }
-            now.count = count;
-            now.list_changes = now.list_changes.wrapping_add(1);
-        });
-        crate::hal::wake::nudge();
     }
 
     /// Ask the headphones to set their own volume.
@@ -362,142 +244,6 @@ impl Music {
                 say(|now| now.percent = 0);
                 set_state(State::Stopped);
             }
-        }
-    }
-
-    /// Take a packet from the chip if it belongs to the music; `start`
-    /// is the beginning of its payload. Requests are answered here.
-    pub async fn event(&mut self, opcode: u16, start: &[u8], link: &mut Link, image: Partition, files: Partition, log: &mut Log) -> bool {
-        match opcode {
-            cypress::EVT_AUDIO_STATUS => self.playing.is_some() && start == [0],
-            cypress::EVT_AUDIO_DATA_REQUEST => {
-                let Some(playing) = self.playing.as_mut() else {
-                    return self.pending.is_some();
-                };
-                if start.len() < 6 || playing.paused {
-                    return true;
-                }
-                let want = u16::from_le_bytes([start[2], start[3]]) as u32;
-                let waited = playing.last_request.elapsed().as_millis() as u32;
-                playing.last_request = Instant::now();
-                playing.requests += 1;
-                if playing.requests > 1 {
-                    playing.slowest_ms = playing.slowest_ms.max(waited);
-                }
-                if playing.requests <= 6 {
-                    let _ = writeln!(log.stamp(), "music: request {}: wants piece {}, has {}, {} ms after the one before", playing.requests, want, u16::from_le_bytes([start[4], start[5]]), waited);
-                }
-                if state() == State::Starting {
-                    set_state(State::Playing);
-                }
-                // Going on after a pause: whatever piece the chip asks
-                // for first is the one the file goes on with.
-                if let Some(piece) = playing.resume.take() {
-                    playing.base = piece as i64 - want as i64;
-                    let _ = writeln!(log.stamp(), "music: going on at piece {} of the file, which the chip calls {}", piece, want);
-                }
-                let mut sent = true;
-                let mut last = true;
-                let in_file = (want as i64 + playing.base).clamp(0, u32::MAX as i64) as u32;
-                if let Some((at, len)) = playlist::piece(playing.size, in_file) {
-                    if at != playing.position {
-                        playing.jumps += 1;
-                        if playing.jumps <= 6 {
-                            let _ = writeln!(log.stamp(), "music: on to piece {} of the file (byte {}), from byte {}; the chip asked for {}", in_file, at, playing.position, want);
-                        }
-                        sent = playing.file.seek(at).is_ok();
-                    }
-                    let buffer = piece();
-                    buffer[..2].copy_from_slice(&(want as u16).to_le_bytes());
-                    let read = if sent { playing.file.read(&mut buffer[2..2 + len]).unwrap_or(0) } else { 0 };
-                    playing.position = at + read as u32;
-                    sent = read == len && link.send(cypress::CMD_AUDIO_DATA, &buffer[..2 + len]).await;
-                    last = at + len as u32 >= playing.size;
-                    let percent = (playing.position as u64 * 100 / playing.size.max(1) as u64) as u8;
-                    if MUSIC.get().percent != percent {
-                        say(|now| now.percent = percent);
-                        crate::hal::wake::nudge();
-                    }
-                }
-                if sent && last && !playing.ended {
-                    playing.ended = true;
-                    sent = if playing.codec == 0 { link.send(cypress::CMD_AUDIO_NO_MORE, &[1, 0]).await } else { link.send(cypress::CMD_PLAYER_STATUS, &[0; 9]).await && link.send(cypress::CMD_AUDIO_STOP, &[1, 0]).await };
-                    let _ = writeln!(log.stamp(), "music: the last piece is out, the chip is told; {} requests", playing.requests);
-                }
-                if !sent {
-                    let _ = writeln!(log.stamp(), "music: a piece could NOT be read or sent");
-                    self.close();
-                    self.pending = None;
-                    let _ = self.send_stop(link).await;
-                    set_state(State::Failed);
-                }
-                true
-            }
-            cypress::EVT_AUDIO_STARTED if self.playing.is_some() => {
-                let sent = link.send(cypress::CMD_AUDIO_VOLUME, &[crate::system::bluetooth::tone::FULL]).await;
-                let _ = writeln!(log.stamp(), "music: the chip says it has started; its full level {}", if sent { "sent" } else { "NOT sent" });
-                self.ask_headphones(link, log).await;
-                true
-            }
-            cypress::EVT_AUDIO_PLAYED_OUT if self.active() => {
-                let _ = writeln!(log.stamp(), "music: the chip says it has played out what it was given ({:?})", start.first());
-                // A sound's own "played out" (2) is not the music's.
-                if start.first() != Some(&2) {
-                    self.refused = 0;
-                    self.finished(link, image, files, log).await;
-                }
-                true
-            }
-            // The stream has stopped. Measured: this follows a pause
-            // half a second later, so by itself it does not say that
-            // the file is through.
-            cypress::EVT_AUDIO_ENDED if self.active() => {
-                let (paused, ended) = self.playing.as_ref().map_or((false, false), |p| (p.paused, p.ended));
-                let _ = writeln!(log.stamp(), "music: the chip says the stream has stopped; paused {}, end told {}, a track waiting {}", paused, ended, self.pending.is_some());
-                if self.pending.is_some() || ended {
-                    // Stopped for the next file, or after the last piece.
-                    self.refused = 0;
-                    self.finished(link, image, files, log).await;
-                } else if self.playing.as_ref().is_some_and(|p| p.started.elapsed() < Duration::from_millis(1500)) {
-                    // About the file stopped just before this one.
-                } else if !paused {
-                    // Not asked for from here: the chip gave up.
-                    self.close();
-                    say(|now| now.percent = 0);
-                    set_state(State::Stopped);
-                }
-                true
-            }
-            cypress::EVT_AUDIO_FILE_ERROR if self.playing.is_some() => {
-                self.refused += 1;
-                let _ = writeln!(log.stamp(), "music: the chip cannot play track {} ({} in a row)", current() + 1, self.refused);
-                let _ = link.send(cypress::CMD_AUDIO_DROP, &[]).await;
-                if self.refused as usize >= self.count() {
-                    self.close();
-                    self.pending = None;
-                    set_state(State::Failed);
-                } else {
-                    self.finished(link, image, files, log).await;
-                }
-                true
-            }
-            cypress::EVT_AUDIO_DROP_ASKED if self.playing.is_some() => {
-                let _ = writeln!(log.stamp(), "music: event 0x050d, answered as the stock firmware does");
-                let _ = link.send(cypress::CMD_AUDIO_DROP, &[]).await;
-                true
-            }
-            // The headphones' buttons.
-            cypress::EVT_BUTTON_PLAY | cypress::EVT_BUTTON_PAUSE | cypress::EVT_BUTTON_NEXT | cypress::EVT_BUTTON_PREVIOUS => {
-                let _ = writeln!(log.stamp(), "music: a button on the headphones ({:#06x}, {} bytes)", opcode, start.len());
-                // Asked as the page asks, so the last request counts.
-                crate::bus::bluetooth::ask_music(match opcode {
-                    cypress::EVT_BUTTON_NEXT => MusicRequest::Next,
-                    cypress::EVT_BUTTON_PREVIOUS => MusicRequest::Previous,
-                    _ => MusicRequest::Toggle,
-                });
-                true
-            }
-            _ => false,
         }
     }
 
