@@ -11,10 +11,18 @@ use crate::logic::readings::WristGesture;
 /// timeout (field 2, minutes; the Apollo's dispatcher at 0x10CF4 logs it
 /// as "argOffWrist"). From the Apollo with field 1 = 1 it reports in field
 /// 2 whether the watch has been off the wrist for that long (0x372B8,
-/// 0x37310); see `Readings::off_wrist_long`. The Apollo only counts while
-/// it has been told that the screen is off (kind 130, not sent yet), so
-/// this is not switched on yet.
-#[allow(dead_code)] // waits for the screen status message
+/// 0x37310); see `Readings::off_wrist_long`.
+///
+/// Read in the Apollo's image 0704: it counts while the watch is not worn
+/// and it has been told that the screen is off (kind 130); either ending
+/// sets the count back (0x372B8). Once the time is up it switches its
+/// wrist-raise detection off (algorithm 13, 0x12F5C), another one whose
+/// meaning was not read (14, 0x12FD4) and, of its motion library,
+/// whichever of four algorithms are on, among them the one for sitting
+/// long (`CWM_AP_Switch`, 0x20558). The same routine (0x1302C),
+/// which its sensor task goes through all the time, switches them on
+/// again when the watch is worn or the screen is lit. Whether it is worn
+/// is found out as before.
 pub fn off_wrist_timeout(minutes: u8) -> Encoder {
     Encoder::new().number(2, minutes as u32)
 }

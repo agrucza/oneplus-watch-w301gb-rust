@@ -14,12 +14,14 @@ use crate::log::Log;
 /// (140), wrist-raise detection (121), do-not-disturb (122) and the
 /// heart-rate monitoring (123), each within 40 ms, and none of the
 /// screen state (130), the day's goal (137), the body (128) and the
-/// sedentary reminder (125). Only for these three is there anything to
-/// go by when a message is lost on the way.
-pub(super) const ACKED: [u32; 3] = [messages::RAISE_TO_WAKE, messages::DO_NOT_DISTURB, messages::HEART_RATE_SET];
+/// sedentary reminder (125). Only for those is there anything to
+/// go by when a message is lost on the way. The off-wrist timeout (11) is
+/// acknowledged too by what was read in the Apollo's image (0x1554E).
+pub(super) const ACKED: [u32; 4] = [messages::RAISE_TO_WAKE, messages::DO_NOT_DISTURB, messages::HEART_RATE_SET, messages::OFF_WRIST];
 const RAISE: usize = 0;
 const QUIET: usize = 1;
 const MONITOR: usize = 2;
+const OFF_WRIST: usize = 3;
 /// One of them that is not acknowledged within this time is sent
 /// again, this often at most.
 const ACK_WAIT: Duration = Duration::from_secs(3);
@@ -27,6 +29,10 @@ const RESENDS: u8 = 3;
 /// With heart-rate monitoring on, the Apollo is asked for a result this
 /// often while its light is on: three in a periodic measurement of 30 s.
 const HEART_REPORT_S: u16 = 10;
+/// Off the wrist for this long with the display dark, the Apollo stops
+/// reporting a raised wrist, so that a watch carried in a bag does not
+/// light its display (`messages::off_wrist_timeout`). The user's choice.
+const OFF_WRIST_MINUTES: u8 = 10;
 
 impl Apollo {
     /// Tell the driver whether the screen is on; the Apollo is told on the
@@ -142,7 +148,8 @@ impl Apollo {
             match which {
                 RAISE => self.raise_to_wake_told = None,
                 QUIET => self.quiet_told = None,
-                _ => self.heart_monitor_told = None,
+                MONITOR => self.heart_monitor_told = None,
+                _ => self.off_wrist_told = false,
             }
         }
     }
@@ -165,6 +172,14 @@ impl Apollo {
             if self.send(messages::RAISE_TO_WAKE, messages::raise_to_wake(on, (0, 1439)).as_bytes(), log).await {
                 self.raise_to_wake_told = Some(on);
                 self.awaited[RAISE] = Some((self.sequence, Instant::now()));
+            }
+        }
+        // When to stop doing so with the watch off the wrist: once after
+        // the Apollo's start.
+        if self.setup_acknowledged && !self.off_wrist_told {
+            if self.send(messages::OFF_WRIST, messages::off_wrist_timeout(OFF_WRIST_MINUTES).as_bytes(), log).await {
+                self.off_wrist_told = true;
+                self.awaited[OFF_WRIST] = Some((self.sequence, Instant::now()));
             }
         }
         self.log_window(log).await;

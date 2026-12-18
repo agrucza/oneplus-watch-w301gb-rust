@@ -282,6 +282,8 @@ Apollo sent a single "clicked".
 a table gives an action for every kind of press of each button. It can
 be changed while the firmware runs (`Bindings::set`); nothing changes it
 yet, and nothing stores it. This is our own design, not the stock app's.
+To come (the user's wish): a setting for it. Before that the settings
+are to be rebuilt, which are not flexible enough for it today.
 
 | Button | Press | Action at start |
 |---|---|---|
@@ -934,8 +936,8 @@ constant 11 and stores it as a 16-bit value (eight hits, none of them a
 message to the Apollo), and the kinds set at all 52 direct calls of the
 two send routines. Not ruled out: a sender that gets its kind from a table
 or a parameter. The stock app does receive the Apollo's off-wrist
-notification (text `offWrist=%d`). The encoder here exists and stays
-unused.
+notification (text `offWrist=%d`). This firmware sends it, with 10
+minutes (the user's choice): see below.
 
 In the Apollo (read in its image): an arriving kind 11 with field 1 = 0 is
 logged as `argOffWrist set <minutes>` (0x10CF4), then stored by its main
@@ -947,7 +949,17 @@ time since the watch left the wrist reaches minutes x 60 s, and the
 notification (kind 11, field 1 = 1) is only sent while the minutes are not
 0 (0x37310). So with the start value the Apollo never sends the
 notification. Not ruled out: the value being restored from the Apollo's
-own flash by a block copy.
+own flash by a block copy. What the check does beyond the notification
+(0x1302C, gone through by the sensor task once the setup status is 3):
+while it holds, the wrist-raise detection (algorithm 13) is off and so
+are algorithm 14, whose meaning was not read, and the motion library's
+algorithms for sitting long and three others, if they were on;
+the time starts anew and all come back when the watch is worn or the
+screen is lit. Sent here after every start of the Apollo, so that a
+watch in a bag does not light its display. Seen on the watch: taken
+off, the display dark, the Apollo reported the time as passed 599 s
+later; moved about by its strap after that it did not light up; put on,
+it reported the time as over and a raised wrist lit the display.
 
 The stock app's table of handlers for incoming messages is at 0x081B67D8
 (B.66), one pointer per kind. Its entry for kind 11 is 0x0806D466, and

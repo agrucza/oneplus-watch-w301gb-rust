@@ -1523,8 +1523,14 @@ mod picker {
 #[cfg(test)]
 mod apollo_messages {
     use crate::ui::screens::compass::{follow, name, whole_degrees};
-    use crate::drivers::apollo_messages::{compass, heart_monitor, heart_rate, COMPASS, DAILY, HEART};
+    use crate::drivers::apollo_messages::{compass, heart_monitor, heart_rate, off_wrist_timeout, COMPASS, DAILY, HEART};
     use crate::logic::readings::{Day, Readings};
+
+    #[test]
+    fn the_off_wrist_timeout_in_minutes() {
+        // Field 1 = 0 is left out: the setting, not the notification.
+        assert_eq!(off_wrist_timeout(10).as_bytes(), &[0x10, 10]);
+    }
 
     /// The summary of the day's activity as it arrived on the watch
     /// (2026-11-24, 12 s after a start): time, 42, and 180 bytes that

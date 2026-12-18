@@ -65,7 +65,7 @@ pub use motor::{motor_pulses, motor_stop};
 pub use power::{power_off, power_off_empty};
 pub use protobuf::{put_varint, varint, Encoder, Fields, Value};
 pub use start_up::{asks_for_revision, log_setting, revision_answer, setup_finished, time, version};
-pub use wrist::{raise_to_wake, screen_status, wrist_gesture};
+pub use wrist::{off_wrist_timeout, raise_to_wake, screen_status, wrist_gesture};
 
 pub const ACK: u32 = 3;
 pub const HEARTBEAT: u32 = 20;

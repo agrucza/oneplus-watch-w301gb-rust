@@ -125,6 +125,7 @@ impl Apollo {
         self.time_changed = false;
         self.screen_told = None;
         self.raise_to_wake_told = None;
+        self.off_wrist_told = false;
         self.quiet_told = None;
         self.move_reminder_told = None;
         self.heart_monitor_told = None;

@@ -21,7 +21,6 @@
   "src/ui/display/mod.rs": 2
  },
  "hidden": {
-  "src/drivers/apollo/messages/wrist.rs": 1,
   "src/system/input/bindings.rs": 1
  },
  "layers": {},

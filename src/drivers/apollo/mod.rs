@@ -141,6 +141,8 @@ pub struct Apollo {
     /// was last told about it.
     raise_to_wake: bool,
     raise_to_wake_told: Option<bool>,
+    /// The Apollo was told after how long off the wrist it stops that.
+    off_wrist_told: bool,
     /// The clock was set while running; the Apollo has to be told.
     time_changed: bool,
     /// Wear statistics, kept as the stock app keeps them (0x08033566,
@@ -229,6 +231,7 @@ impl Apollo {
             screen_told: None,
             raise_to_wake: true,
             raise_to_wake_told: None,
+            off_wrist_told: false,
             time_changed: false,
             put_on_count: 0,
             taken_off_count: 0,
