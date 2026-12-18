@@ -5,8 +5,9 @@
 //! are files on the log volume, as the maker's Linux driver loads its
 //! `aw8896_fw_d.bin`, `aw8896_fw_e.bin` and `aw8896_cfg.bin`: here
 //! `LOG/AW8896FD.BIN` or `LOG/AW8896FE.BIN` (by the ROM version) and
-//! `LOG/AW8896CF.BIN`, put there once with `tools/ota.sh put`. Without
-//! them nothing is played.
+//! `LOG/AW8896CF.BIN`, and `LOG/AW8896CV.BIN` for calls. They are cut
+//! from the watch's own stock app and put there once with
+//! `tools/ota.sh amplifier`. Without them nothing is played.
 
 use core::fmt::Write;
 

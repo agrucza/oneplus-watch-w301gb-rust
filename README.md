@@ -50,11 +50,11 @@ working on the watch yet.
 | Compass | works |
 | Barometer, temperatures | work, shown as values |
 | GPS | works, but the first position takes minutes under open sky: no orbit data is loaded |
-| Speaker | works: the stock sounds |
+| Speaker | works: the stock sounds, once the amplifier's files are on the watch (step 6 below) |
 | Microphone | a short trial recording works; whether the other side hears it in a call is not confirmed |
 | Vibration | pulses work; the motor's effects are not done |
 | Bluetooth: pairing | works, on the watch |
-| Bluetooth: phone calls | work: ringing, answering, hanging up, the caller's voice from the watch. Rejecting a call is built |
+| Bluetooth: phone calls | work: ringing, answering, hanging up, the caller's voice from the watch (needs the amplifier's files too). Rejecting a call is built |
 | Bluetooth: headphones | work: music stored on the watch (MP3 tested, AAC not) |
 | Bluetooth Low Energy | not done, and with it no notifications from the phone |
 | Battery and charger | percent, charging and time left work. The warning at 5 %, the one for a charging fault and switching off when empty are built |
@@ -137,6 +137,19 @@ with no phone connected, 1.6 % an hour with one connected.
    it goes back to the stock firmware by itself after 30 minutes, or at any
    restart before.
 
+6. Once, for the speaker: its amplifier needs a patch and settings that
+   are not in this repository. They are inside the stock app, which is
+   still on the watch. This fetches it, cuts the four small files out
+   on the computer and puts them on the watch. The watch asks five
+   times; tap ACCEPT each time:
+
+   ```sh
+   tools/ota.sh amplifier
+   ```
+
+   Without them the watch stays silent: no sounds, and no caller's voice
+   from the watch. Music to Bluetooth headphones does not need them.
+
 Later versions go on the same way with `tools/ota.sh send` and then
 `tools/ota.sh time`. They take seconds to send, and the watch asks first.
 
@@ -183,6 +196,7 @@ asks before it takes or gives anything.
 | `tools/ota.sh send` | installs the firmware |
 | `tools/ota.sh time` | sets the clock |
 | `tools/ota.sh log` | fetches the log into `target/rust.log` |
+| `tools/ota.sh amplifier` | puts the speaker amplifier's files on the watch, once |
 | `tools/ota.sh music FILE` | puts an MP3 or AAC file on the watch |
 | `tools/ota.sh music-ls`, `music-rm NAME` | lists and deletes music |
 | `tools/ota.sh stock` | goes back to the stock firmware |

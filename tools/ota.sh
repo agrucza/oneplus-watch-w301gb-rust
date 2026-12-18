@@ -14,6 +14,7 @@
 #   tools/ota.sh oldlog     fetch 3:log/rust.old (the log before the last fresh start) into target/rust.old
 #   tools/ota.sh clock      compare the watch's clock with this computer's (appends to target/clock.txt)
 #   tools/ota.sh put FILE NAME   put a small file into 3:log/ under a short name (Rust app only)
+#   tools/ota.sh amplifier   fetch the stock app from the watch, cut the speaker amplifier's files out of it and put them into 3:log/ (Rust app only)
 #   tools/ota.sh music FILE   send an .mp3 or .aac file to the watch's music player (Rust app only)
 #   tools/ota.sh music-ls     list the music files on the watch (Rust app only)
 #   tools/ota.sh music-rm NAME   delete a music file on the watch, by the name the list shows (Rust app only)
@@ -84,6 +85,15 @@ send)
 put) # a small file the firmware reads but does not carry
     python3 tools/offer.py PUT
     python3 tools/put.py "${2:?file}" "${3:?name}"
+    ;;
+amplifier) # the speaker amplifier's patch and settings, from the watch's own stock app
+    python3 tools/offer.py GET 1:packetA/stm32/stm32_app.bin
+    bt pull 1:packetA/stm32/stm32_app.bin target/stock_app.bin
+    python3 tools/amplifier_files.py target/stock_app.bin target/amplifier
+    for name in AW8896FD.BIN AW8896FE.BIN AW8896CF.BIN AW8896CV.BIN; do
+        python3 tools/offer.py PUT
+        python3 tools/put.py "target/amplifier/$name" "$name"
+    done
     ;;
 music) # a music file (.mp3 or .aac) for the watch's music player
     python3 tools/music.py "${2:?file}"

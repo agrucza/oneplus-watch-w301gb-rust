@@ -3,7 +3,8 @@
 short name of capitals and digits (8.3). Works with the Rust app only.
 
 For the files the firmware reads but does not carry: the speaker
-amplifier's patch and settings (see src/system/audio/files.rs).
+amplifier's patch and settings (see src/system/audio/files.rs), which
+`tools/ota.sh amplifier` puts there.
 
 usage: put.py FILE NAME       (settings: OPW_MAC, OPW_CHAN)
 exit:  0 written, 3 stock firmware is running, 1 failed
