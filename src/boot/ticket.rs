@@ -41,17 +41,16 @@ const SU_CRC: usize = SU + 0xF;
 const PART_USE_ALT_SRC: u8 = 3;
 
 /// Image file the bootloader installs (argument of its `WriteFlashBin`).
+/// It knows two more, which are not used here:
+/// 1 = `1:packetB/stm32/stm32_app.bin`, and
+/// 2 = `0:packet/stm32/stm32_app.bin` (factory copy, "System"; no fallback
+/// behind it).
 #[derive(Clone, Copy)]
 #[repr(u8)]
-#[allow(dead_code)]
 pub enum Source {
     /// `1:packetA/stm32/stm32_app.bin`; if writing it fails the bootloader
     /// retries it and then falls back to the System copy.
     PacketA = 0,
-    /// `1:packetB/stm32/stm32_app.bin`
-    PacketB = 1,
-    /// `0:packet/stm32/stm32_app.bin` (factory copy; no fallback behind it).
-    System = 2,
     /// `1:ota/stm32/stm32_app.bin` (where the stock OTA stages a new image).
     Ota = 3,
 }

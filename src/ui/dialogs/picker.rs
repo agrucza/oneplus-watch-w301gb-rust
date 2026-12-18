@@ -114,7 +114,6 @@ impl Picker {
     /// of day, or a length of time under a day), which now is `seconds`.
     /// Nothing opens it yet: no page of the firmware has a time with
     /// seconds to set.
-    #[allow(dead_code)]
     pub fn with_seconds(title: &'static str, seconds: u32) -> Self {
         let value = [(seconds / 3600 % 24) as i32, (seconds / 60 % 60) as i32, (seconds % 60) as i32];
         Self { title, wheels: 3, value, number: None, hold: None, run: None, turned: false }

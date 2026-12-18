@@ -269,7 +269,7 @@ pub struct RefreshStatus {
     /// The frame went out within the time limit.
     pub done: bool,
     /// The panel's tearing-effect pulse was seen before the frame was
-    /// started (see `refresh`).
+    /// started (see `refresh_layers`).
     pub in_step: bool,
     pub wisr: u32,
     pub isr0: u32,
@@ -317,6 +317,10 @@ pub async fn refresh_from(framebuffer: u32) -> RefreshStatus {
 /// once, and the host is started again; then the frame is requested.
 /// Stock changes only the frame's address that way; here the layers'
 /// windows go the same way.
+/// The panel gives the pulse once per picture, at the line set with its
+/// "tear scanline" command, so it never shows half an old and half a new
+/// frame (0x080ABE1A). Without a pulse within 40 ms the frame is sent
+/// anyway (`in_step` is then false).
 ///
 /// The pulse is answered in the interrupt handler, as in the stock app,
 /// and not by looking for it from the task: the frame has to start within
@@ -429,36 +433,5 @@ unsafe fn DSI() {
         if ARMED.swap(false, Ordering::Relaxed) {
             start_frame(cortex_m::interrupt::free(|cs| NEXT.borrow(cs).get()));
         }
-    }
-}
-
-/// Send the framebuffer to the panel once.
-///
-/// As the stock app (0x080ABE1A in B.70, its handler for the panel's
-/// tearing-effect pulse): the frame is started on that pulse, which the
-/// panel gives once per picture at the line set with its "tear scanline"
-/// command, so the panel never shows half an old and half a new frame.
-/// Without a pulse within 40 ms the frame is sent anyway (`in_step` is
-/// then false).
-pub async fn refresh() -> RefreshStatus {
-    frame_out().await;
-    DSIHOST.wifcr().write_value(dsi::Wifcr(0b11)); // clear "tearing effect" and "refresh done"
-    // WISR bit 0: tearing-effect pulse.
-    let in_step = wait_for(Duration::from_millis(40), || DSIHOST.wisr().read().0 & 1 != 0).await;
-    request_frame(in_step).await
-}
-
-/// Ask for one frame and wait until it has gone out (up to 200 ms).
-async fn request_frame(in_step: bool) -> RefreshStatus {
-    DSIHOST.wcr().modify(|w| w.0 |= 1 << 2); // request one frame
-    // WISR bit 1: end of refresh.
-    let done = wait_for(Duration::from_millis(200), || DSIHOST.wisr().read().0 & 1 << 1 != 0).await;
-    RefreshStatus {
-        done,
-        in_step,
-        wisr: DSIHOST.wisr().read().0,
-        isr0: DSIHOST.isr0().read().0,
-        isr1: DSIHOST.isr1().read().0,
-        psr: DSIHOST.psr().read().0,
     }
 }

@@ -266,13 +266,6 @@ impl Panel {
         }
     }
 
-    /// Send the framebuffer to the panel. `done` is false if the transfer
-    /// did not finish within 200 ms (for example no tearing-effect pulse).
-    #[allow(dead_code)] // `present` is what the app uses
-    pub async fn refresh(&mut self) -> dsi::RefreshStatus {
-        dsi::refresh().await
-    }
-
     /// Show one picture of a move from the page in frame `leaving` to the
     /// page in frame `coming`: each piece is a rectangle of one of the
     /// two, which the display controller shows straight from there.

@@ -21,11 +21,8 @@
   "src/ui/display/mod.rs": 2
  },
  "hidden": {
-  "src/boot/ticket.rs": 1,
   "src/drivers/apollo/messages/wrist.rs": 1,
-  "src/drivers/panel.rs": 1,
-  "src/system/input/bindings.rs": 1,
-  "src/ui/dialogs/picker.rs": 1
+  "src/system/input/bindings.rs": 1
  },
  "layers": {},
  "length": {}
