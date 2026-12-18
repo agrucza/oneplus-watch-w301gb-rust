@@ -14,15 +14,14 @@ cannot be deleted.
 usage: music.py FILE          send a file
        music.py --list        list the files: name and size
        music.py --delete NAME delete the file of that name
-       (settings: OPW_MAC, OPW_CHAN, OPW_DIR)
+       (settings: OPW_MAC, OPW_CHAN)
 exit:  0 done, 3 stock firmware is running, 1 failed
 """
 import os
 import sys
 import time
 
-sys.path.insert(0, os.environ["OPW_DIR"])
-import opw_bt  # noqa: E402
+import opw_bt
 
 NAME_MAX = 64
 

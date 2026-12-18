@@ -6,15 +6,14 @@ The Rust app answers the handshake with "W301RUST OK"; the stock app answers
 "OK". If it is the stock app, nothing is sent and the exit code is 3, so the
 caller can fall back to the stock procedure.
 
-usage: send.py PACKAGE        (settings: OPW_MAC, OPW_CHAN, OPW_DIR)
+usage: send.py PACKAGE        (settings: OPW_MAC, OPW_CHAN)
 exit:  0 install started, 3 stock firmware is running, 1 failed
 """
 import os
 import sys
 import time
 
-sys.path.insert(0, os.environ["OPW_DIR"])
-import opw_bt  # noqa: E402
+import opw_bt
 
 
 def connect():

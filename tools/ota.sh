@@ -17,7 +17,6 @@
 #   tools/ota.sh music FILE   send an .mp3 or .aac file to the watch's music player (Rust app only)
 #   tools/ota.sh music-ls     list the music files on the watch (Rust app only)
 #   tools/ota.sh music-rm NAME   delete a music file on the watch, by the name the list shows (Rust app only)
-#   tools/ota.sh pairings   copy the watch's pairing file (it holds keys) into $OPW_DIR/pairings/, outside the project
 #
 # `send` finds out which firmware is running. To the Rust app it sends a
 # compact package over a single connection (a few seconds). To the stock app
@@ -27,8 +26,6 @@
 # in the project root (see `local.env.example`):
 #   OPW_MAC       the watch's Bluetooth address (required)
 #   OPW_CHAN      RFCOMM channel                  (default 2)
-#   OPW_DIR       folder with opw_bt.py           (default ~/opwatch/work)
-#   OPW_TEMPLATE  known-good uncompressed package (default $OPW_DIR/B280STM32_ota.swdfull.bin)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -46,17 +43,15 @@ if [ -f local.env ]; then
     set +a
 fi
 : "${OPW_MAC:?set OPW_MAC (copy local.env.example to local.env)}"
-OPW_DIR=${OPW_DIR:-$HOME/opwatch/work}
-OPW_TEMPLATE=${OPW_TEMPLATE:-$OPW_DIR/B280STM32_ota.swdfull.bin}
 OPW_CHAN=${OPW_CHAN:-2}
 OUT=target/B280STM32_ota.rust.bin
 OUT_COMPACT=target/B280STM32_ota.rust.compact.bin
 
 cargo build --release
 cargo objcopy --release -- -O binary target/stm32_app.bin
-python3 tools/mkota.py "$OPW_TEMPLATE" target/stm32_app.bin "$OUT"
-python3 tools/mkota.py --compact "$OPW_TEMPLATE" target/stm32_app.bin "$OUT_COMPACT"
-export OPW_MAC OPW_CHAN OPW_DIR
+python3 tools/mkota.py target/stm32_app.bin "$OUT"
+python3 tools/mkota.py --compact target/stm32_app.bin "$OUT_COMPACT"
+export OPW_MAC OPW_CHAN
 
 # One opw_bt.py call = one RFCOMM connection. The watch needs a moment to
 # release the channel after the previous connection closes, so pause first
@@ -65,7 +60,7 @@ bt() {
     local try
     for try in 1 2 3 4 5; do
         sleep 3
-        if python3 "$OPW_DIR/opw_bt.py" "$@" --mac "$OPW_MAC" --chan "$OPW_CHAN"; then
+        if python3 tools/opw_bt.py "$@" --mac "$OPW_MAC" --chan "$OPW_CHAN"; then
             return 0
         fi
         echo "[ota.sh] '$1 ${2:-}' failed (try $try/5), retrying..." >&2
@@ -110,21 +105,6 @@ oldlog) # the previous generation of the log, kept when the log was started afre
     python3 tools/offer.py GET 3:log/rust.old
     bt pull 3:log/rust.old target/rust.old
     echo "[ota.sh] previous log: $PWD/target/rust.old"
-    ;;
-pairings) # a copy of the stored pairings, before anything writes that file
-    # The file holds the keys of every paired device: it goes to a folder
-    # outside the project, readable by its owner only.
-    mkdir -p "$OPW_DIR/pairings"
-    chmod 700 "$OPW_DIR/pairings"
-    copy="$OPW_DIR/pairings/bluethooth_pair-$(date +%Y%m%d-%H%M%S).cfg"
-    python3 tools/offer.py GET 2:bluethooth_pair.cfg
-    (umask 077; bt pull 2:bluethooth_pair.cfg "$copy")
-    size=$(stat -c %s "$copy")
-    if [ "$size" != 1575 ]; then
-        echo "[ota.sh] the copy has $size bytes where 1575 are expected: NOT a good copy ($copy)" >&2
-        exit 1
-    fi
-    echo "[ota.sh] pairing file copied, 1575 bytes: $copy"
     ;;
 time) # Rust app is running: set its clock to this computer's local time
     python3 tools/settime.py

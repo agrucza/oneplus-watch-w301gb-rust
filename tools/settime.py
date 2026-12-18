@@ -4,15 +4,14 @@
 Works only while the Rust app is running; the stock firmware takes its time
 from the phone. The watch asks its wearer first.
 
-usage: settime.py             (settings: OPW_MAC, OPW_CHAN, OPW_DIR)
+usage: settime.py             (settings: OPW_MAC, OPW_CHAN)
 exit:  0 clock set, 3 stock firmware is running, 1 failed
 """
 import os
 import sys
 import time
 
-sys.path.insert(0, os.environ["OPW_DIR"])
-import opw_bt  # noqa: E402
+import opw_bt
 
 
 def connect():

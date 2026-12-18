@@ -11,15 +11,14 @@ and sends only that file. STOCK is the return to the stock firmware,
 TEST a panic or a hang provoked from the PC.
 
 usage: offer.py GET <volume>:<path> | PUT | STOCK | TEST
-       (settings: OPW_MAC, OPW_CHAN, OPW_DIR)
+       (settings: OPW_MAC, OPW_CHAN)
 exit:  0 accepted or not needed, 1 denied or failed
 """
 import os
 import sys
 import time
 
-sys.path.insert(0, os.environ["OPW_DIR"])
-import opw_bt  # noqa: E402
+import opw_bt
 
 
 def connect():

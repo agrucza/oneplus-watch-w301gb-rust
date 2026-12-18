@@ -8,7 +8,7 @@ before and after a restart to see what a restart costs.
 
 Each run appends one line to target/clock.txt.
 
-usage: clock.py               (settings: OPW_MAC, OPW_CHAN, OPW_DIR)
+usage: clock.py               (settings: OPW_MAC, OPW_CHAN)
 exit:  0 done, 3 stock firmware is running, 1 failed
 """
 import datetime
@@ -17,8 +17,7 @@ import re
 import sys
 import time
 
-sys.path.insert(0, os.environ["OPW_DIR"])
-import opw_bt  # noqa: E402
+import opw_bt
 
 
 def connect():

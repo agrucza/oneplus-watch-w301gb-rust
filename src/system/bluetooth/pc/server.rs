@@ -1,6 +1,6 @@
 //! The PC's commands over the Bluetooth serial port, in the stock firmware's protocol.
 //!
-//! The PC-side tool (`opw_bt.py`, and `tools/ota.sh` on top of it) works
+//! The PC-side tool (`tools/opw_bt.py`, with `tools/ota.sh` on top) works
 //! unchanged against this app and against the stock app:
 //!
 //!   "00AT^BLUETOOTH"                 -> "W301RUST OK\r\n"  (handshake after
